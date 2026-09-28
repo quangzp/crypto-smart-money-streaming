@@ -5,8 +5,8 @@
 
 ## Tuần 1 — Nền tảng chung
 
-- [ ] T1.1 (All) Repo bootstrap: monorepo + pytest + ruff + CI + compose.dev
-- [ ] T1.2 (All) Boundary contract → code: pydantic `Transfer` v1 + golden fixtures  ⛔ blocker
+- [x] T1.1 (All) Repo bootstrap: monorepo + pytest + ruff + CI + compose.dev
+- [x] T1.2 (All) Boundary contract → code: pydantic `Transfer` v1 + golden fixtures  ⛔ blocker (code: `contracts/transfer.py`, fixtures: `tests/fixtures/transfer_v1/`)
 - [ ] T1.3 (A) Seed list từ eth-labels → `config/seed_addresses.yaml` (≥100 ví)
 - [ ] T1.4 (D) Cluster kind/k3d + Helm (Kafka/MinIO/Postgres) + topics + kiểm chứng RAM
 - [ ] T1.5 (B) Synthetic Generator v0: 4 kịch bản + expected outputs (deterministic)
