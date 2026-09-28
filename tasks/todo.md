@@ -1,0 +1,63 @@
+# Todo — Smart Money Data Platform
+
+> Task list chạy hàng ngày. Chi tiết AC/verification: `tasks/plan.md`. Owner: A = Data Simulator · B = Streaming · C = Batch & Storage · D = Platform & Serving.
+> Bắt đầu từ T1.1 + T1.2 (chặn mọi task khác).
+
+## Tuần 1 — Nền tảng chung
+
+- [ ] T1.1 (All) Repo bootstrap: monorepo + pytest + ruff + CI + compose.dev
+- [ ] T1.2 (All) Boundary contract → code: pydantic `Transfer` v1 + golden fixtures  ⛔ blocker
+- [ ] T1.3 (A) Seed list từ eth-labels → `config/seed_addresses.yaml` (≥100 ví)
+- [ ] T1.4 (D) Cluster kind/k3d + Helm (Kafka/MinIO/Postgres) + topics + kiểm chứng RAM
+- [ ] T1.5 (B) Synthetic Generator v0: 4 kịch bản + expected outputs (deterministic)
+- [ ] T1.6 (C) Bronze Delta/MinIO: schema + read/write + time travel
+- [ ] T1.7 (D) Pin version toàn bộ (helm chart, image, spark) → ghi vào `docs/design/versions.md` · **INFRA FREEZE từ đầu tuần 2**
+
+## Tuần 2–3 → CP1
+
+- [ ] T2.1 (A) Scraper/Backfill Etherscan → bronze (+ giá daily) — pace 5 req/s, resume
+- [ ] T2.2 (A) Replay Service → Kafka `transfers.v1` (1x/10x/100x, loop) · **deadline cứng cuối tuần 2**
+- [ ] T2.3 (B) Stream skeleton: SS consumer + checkpoint MinIO + test kill -9
+- [ ] T2.4 (C) Silver → Gold + GE validation vào CI
+- [ ] T2.5 (D) kube-prometheus-stack + Loki + Grafana skeleton + CI pytest/GE
+
+### ✅ Checkpoint 1 (cuối tuần 3)
+- [ ] Synthetic + replay thật chảy end-to-end trên K8s (nguồn → Kafka → stream → gold)
+- [ ] Grafana thấy dòng chảy; cả team review
+
+## Tuần 4–6 → CP2
+
+- [ ] T3.1 (B) Alert Job (Problem 1) + Label Registry + loại chuyển nội bộ
+- [ ] T3.2 (B) NetFlow Job (Problem 2) + determinism test + recovery drill tự động
+- [ ] T3.3 (C) Spark Batch: validation + alpha hit-rate + sweep + benchmark tuning trước/sau
+- [ ] T3.4 (A) Late-arriving policy + DLQ inspect/replay tool
+- [ ] T3.5 (D) HPA + load test (replay 100x loop) + resource tuning
+- [ ] T3.6 (D) RBAC + Secrets + MinIO policy + TLS + audit log
+
+### ✅ Checkpoint 2 (cuối tuần 6)
+- [ ] Alert đúng trên synthetic ground truth (① bắt · ② loại · ③④ đúng)
+- [ ] Benchmark tuning có số trước/sau; HPA scale thật; security baseline đạt
+
+## Tuần 7–8 → CP3
+
+- [ ] T4.1 (D) Drills: pod-kill (app + K8s), PVC backup/restore, node drain + DR runbook
+- [ ] T4.2 (B+C) Hot/cold policy (Postgres 30 ngày / Parquet cold) + Streamlit dashboard
+- [ ] T4.3 (All) RCA post-mortem từ failure tiêm có chủ đích
+- [ ] T4.4 (D) Grafana alert rules → Telegram/email
+
+### ✅ Checkpoint 3 (cuối tuần 8)
+- [ ] Kill-pod + restore + HPA chạy live trước cả team
+
+## Tuần 9 — Docs + tự chấm
+
+- [ ] T5.1 (All) Docs cuối: kiến trúc, ingestion, streaming (effectively-once nói đúng tên), storage, scaling study, compliance + **bảng tự chấm 11/11 rubric kèm link artifact**
+
+## Tuần 10 — Demo
+
+- [ ] T6.1 (All) Demo video ≤10 phút + slide + buffer: replay 100x → alert → HPA → Grafana → dashboard
+
+## Quy ước
+
+- Mỗi task xong: tick ở đây + 1 commit/mô tả rõ trong PR referencing task ID.
+- Task mới phát sinh: bổ sung vào file này, không sửa `plan.md` trừ khi đổi phạm vi lớn (hỏi cả team).
+- Trễ task chặn checkpoint: nêu tại CP review, quyết định cắt/đẩy theo ưu tiên rubric.
