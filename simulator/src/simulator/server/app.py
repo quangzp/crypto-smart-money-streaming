@@ -1,8 +1,9 @@
 """Mock Etherscan-replacement API server của Bài 1.
 
 Hai plane tách bạch theo Data API contract v1 (xem docs/design/boundary-contract.md):
-- Data plane   (mặc định port 8000): /v1/head · /v1/transfers · /healthz
-- Control plane (mặc định port 8001): /control/speed · /control/seek · /control/loop · /control/status
+- Data plane    (mặc định port 8000): /v1/head · /v1/transfers · /healthz
+- Control plane (mặc định port 8001): /control/speed · /control/seek · /control/loop
+  · /control/status
 
 Chạy:
     uvicorn simulator.server.app:data_app --port 8000
@@ -18,7 +19,13 @@ from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
 from simulator.clock import VirtualClock
-from simulator.db import TOKEN_WHITELIST, block_range, connect, fetch_transfers
+from simulator.db import (
+    TOKEN_WHITELIST,
+    block_range,
+    connect,
+    fetch_transfers,
+    get_seed_addresses,
+)
 
 SCHEMA_VERSION = "v1"
 CHAIN_ID = 1
@@ -30,6 +37,7 @@ CLOCK_BLOCKS_PER_SECOND_AT_1X = 1.0
 class SimulatorState:
     def __init__(self, db_path: str) -> None:
         self.conn = connect(db_path)
+        self.seed_addresses = get_seed_addresses(self.conn)
         lo, hi = block_range(self.conn)
         self.clock = VirtualClock(min_block=lo, max_block=hi, speed=CLOCK_BLOCKS_PER_SECOND_AT_1X)
 
@@ -60,6 +68,8 @@ def create_data_app(state: SimulatorState) -> FastAPI:
         to_block: int | None = Query(default=None, ge=0),
         limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     ) -> dict:
+        if address not in state.seed_addresses:
+            raise HTTPException(status_code=422, detail="unknown seed address")
         effective_to = state.clock.head() if to_block is None else min(to_block, state.clock.head())
         if from_block > effective_to:
             raise HTTPException(status_code=422, detail="from_block is beyond simulated head")

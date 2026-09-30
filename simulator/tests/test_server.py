@@ -47,8 +47,17 @@ def test_pagination_cursor(data_client: TestClient) -> None:
     assert not first_keys & second_keys
 
 
+def test_unknown_seed_address_rejected(data_client: TestClient) -> None:
+    response = data_client.get(
+        "/v1/transfers", params={"address": "0x" + "ff" * 20, "from_block": 0}
+    )
+    assert response.status_code == 422
+    assert "seed" in response.json()["detail"]
+
+
 def test_invalid_address_rejected(data_client: TestClient) -> None:
-    assert data_client.get("/v1/transfers", params={"address": "0x123", "from_block": 0}).status_code == 422
+    response = data_client.get("/v1/transfers", params={"address": "0x123", "from_block": 0})
+    assert response.status_code == 422
 
 
 def test_from_block_beyond_head_is_422(data_client: TestClient) -> None:
@@ -73,7 +82,9 @@ def test_control_loop_toggle(control_client: TestClient) -> None:
     assert body["loop"] is True
 
 
-def test_head_moves_at_configured_speed(state, data_client: TestClient, control_client: TestClient) -> None:
+def test_head_moves_at_configured_speed(
+    state, data_client: TestClient, control_client: TestClient
+) -> None:
     control_client.post("/control/seek", json={"block": 100})
     control_client.post("/control/speed", json={"speed": 100.0})
     before = data_client.get("/v1/head").json()["head_block"]

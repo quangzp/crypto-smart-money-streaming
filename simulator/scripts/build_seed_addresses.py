@@ -44,9 +44,14 @@ RULES: list[tuple[str, str, str, str, int]] = [
     # --- CEX: hot / deposit / cold wallets ---
     ("Binance", "CEX", "bilaxy", r"^Binance Dep:", 12),
     ("Binance", "CEX", "cold-wallet", r"^Binance 7$", 1),
-    ("Coinbase", "CEX", "coinbase",
-     r"^Coinbase( \d+)?$|^Coinbase( Cold \d+|: Deposit Funder \d+|: LINK Hot \d+"
-     r"| Prime \d+|: Commerce Fee \d+| Fees|: ERC20 Distributor)$", 18),
+    (
+        "Coinbase",
+        "CEX",
+        "coinbase",
+        r"^Coinbase( \d+)?$|^Coinbase( Cold \d+|: Deposit Funder \d+|: LINK Hot \d+"
+        r"| Prime \d+|: Commerce Fee \d+| Fees|: ERC20 Distributor)$",
+        18,
+    ),
     ("OKX", "CEX", "okx", r"^OKX( \d+)?$|^OKX: Deposit Funder \d+$", 10),
     ("Bybit", "CEX", "bitdao", r"^BitDAO: By[Bb]it (Locked \d+|Flexible|Contribution)$", 8),
     ("Kraken", "CEX", "kraken", r"^Kraken( \d+)?$|^Kraken: (Hot Wallet \d+|Cold Wallet)$", 6),
@@ -130,6 +135,7 @@ def curate(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                     "source_tag": row["nameTag"].strip(),
                 }
             )
+
     def sort_key(entry: dict[str, str]) -> tuple[int, str, str]:
         return (ENTITY_TYPE_ORDER[entry["entity_type"]], entry["entity_name"], entry["address"])
 
@@ -155,9 +161,7 @@ def validate(entries: list[dict[str, str]]) -> None:
     counts = Counter(entry["entity_name"] for entry in entries if entry["entity_type"] == "CEX")
     for cex in ("Binance", "Coinbase", "OKX", "Bybit"):
         n = sum(
-            count
-            for name, count in counts.items()
-            if name == cex or name.startswith(cex + " (")
+            count for name, count in counts.items() if name == cex or name.startswith(cex + " (")
         )
         if n < 5:
             errors.append(f"CEX {cex} has only {n} wallets (<5)")

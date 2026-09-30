@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from simulator.db import connect, upsert_transfers
+from simulator.db import connect, upsert_seed_addresses, upsert_transfers
 from simulator.server.app import SimulatorState, create_control_app, create_data_app
 
 ADDRESS_A = "0x" + "aa" * 20
@@ -14,6 +14,13 @@ ADDRESS_B = "0x" + "bb" * 20
 
 def _seed(db_path) -> None:
     conn = connect(db_path)
+    upsert_seed_addresses(
+        conn,
+        [
+            {"address": ADDRESS_A, "source_label": "test-fund"},
+            {"address": ADDRESS_B, "source_label": "test-cex"},
+        ],
+    )
     rows = [
         {
             "tx_hash": "0x" + f"{index:064x}",
