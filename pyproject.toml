@@ -9,6 +9,7 @@ description = "Smart Money Data Platform: ingestion, streaming, lakehouse, servi
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.9",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]

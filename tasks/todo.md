@@ -7,8 +7,8 @@
 
 - [x] T1.1 (All) Repo bootstrap: monorepo + pytest + ruff + CI + compose.dev
 - [x] T1.2 (All) Boundary contract → code: pydantic `Transfer` v1 + golden fixtures  ⛔ blocker (code: `contracts/transfer.py`, fixtures: `tests/fixtures/transfer_v1/`)
-- [ ] T1.3 (A) Seed list từ eth-labels → `config/seed_addresses.yaml` (≥100 ví)
-- [ ] T1.4 (D) Cluster kind/k3d + Helm (Kafka/MinIO/Postgres) + topics + kiểm chứng RAM
+- [x] T1.3 (A) Seed list từ eth-labels → `config/seed_addresses.yaml` (170 ví: FUND_MM 78 · CEX 88 · OTHER 4; Binance 13/Coinbase 18/OKX 10/Bybit 8) (code: `scripts/build_seed_addresses.py`, test: `tests/test_seed_addresses.py`)
+- [x] T1.4 (D) Cluster kind/k3d + Helm (Kafka/MinIO/Postgres) + topics + kiểm chứng RAM (kind v0.33 + node v1.34.0; manifests: `platform/k8s/`, values: `platform/helm/`, scripts: `scripts/cluster-up.ps1|.sh`; images pinned `bitnamilegacy` — chi tiết + số RAM: `docs/design/infra-ram.md`)
 - [ ] T1.5 (B) Synthetic Generator v0: 4 kịch bản + expected outputs (deterministic)
 - [ ] T1.6 (C) Bronze Delta/MinIO: schema + read/write + time travel
 - [ ] T1.7 (D) Pin version toàn bộ (helm chart, image, spark) → ghi vào `docs/design/versions.md` · **INFRA FREEZE từ đầu tuần 2**

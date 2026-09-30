@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: smart-money-quota
+  namespace: smart-money
+spec:
+  hard:
+    requests.cpu: "3"
+    requests.memory: 6Gi
+    limits.cpu: "6"
+    limits.memory: 9Gi
+    pods: "40"
+    persistentvolumeclaims: "12"
+    services.nodeports: "6"
