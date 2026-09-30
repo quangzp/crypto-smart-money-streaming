@@ -30,7 +30,7 @@ TRANSFER_KEYS = {
 
 def test_envelope_has_contract_keys() -> None:
     envelope = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    assert ENVELOPE_KEYS <= set(envelope)
+    assert set(envelope) >= ENVELOPE_KEYS
     assert envelope["schema_version"] == "v1"
     assert envelope["chain_id"] == 1
 
@@ -40,6 +40,6 @@ def test_transfers_have_contract_keys_in_order() -> None:
     transfers = envelope["transfers"]
     assert transfers, "golden fixture must contain at least one transfer"
     for transfer in transfers:
-        assert TRANSFER_KEYS <= set(transfer)
+        assert set(transfer) >= TRANSFER_KEYS
     blocks = [transfer["block_number"] for transfer in transfers]
     assert blocks == sorted(blocks), "event-time ordering must be ascending"

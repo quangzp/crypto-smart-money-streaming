@@ -5,8 +5,9 @@ Chạy:
         --addresses config/seed_addresses.yaml --db simulator.db \
         [--start-block 0] [--pace 5] [--offset 10000]
 
-Resume: chạy lại là an toàn — PK (tx_hash, log_index) + INSERT OR IGNORE
-đảm bảo không trùng; raw payload vẫn được ghi thêm để kiểm toán.
+Resume: chạy lại là an toàn — watermark ``backfill_progress`` tiếp tục từ block
+đã hoàn thành; PK (tx_hash, log_index) + INSERT OR IGNORE bảo đảm không trùng;
+raw payload vẫn được ghi thêm (nén zlib) để kiểm toán.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from pathlib import Path
 import yaml
 
 from simulator.backfill.etherscan import EtherscanClient, transform_token_tx, transform_tx
-from simulator.db import connect, save_raw, upsert_transfers
+from simulator.db import connect, get_progress, record_progress, save_raw, upsert_transfers
 
 END_BLOCK_SENTINEL = 99_999_999
 
@@ -31,19 +32,24 @@ def load_addresses(path: Path) -> list[str]:
 
 def backfill_module(client: EtherscanClient, conn, address: str, module: str, args) -> int:
     transform = transform_tx if module == "txlist" else transform_token_tx
+    done = get_progress(conn, address, module)
+    start_block = max(args.start_block, done + 1) if done is not None else args.start_block
     total = 0
     page = 1
     while True:
         if module == "txlist":
-            payload = client.account_txs(address, args.start_block, args.end_block, page, args.offset)
+            payload = client.account_txs(address, start_block, args.end_block, page, args.offset)
         else:
-            payload = client.token_transfers(address, args.start_block, args.end_block, page, args.offset)
+            payload = client.token_transfers(
+                address, start_block, args.end_block, page, args.offset
+            )
         save_raw(conn, address, module, payload)
         entries = payload.get("result") or []
         if str(payload.get("status")) == "0" or not entries:
             break
         rows = [row for entry in entries if (row := transform(entry)) is not None]
         total += upsert_transfers(conn, rows)
+        record_progress(conn, address, module, max(int(entry["blockNumber"]) for entry in entries))
         if len(entries) < args.offset:
             break
         page += 1
@@ -73,9 +79,7 @@ def main(argv: list[str] | None = None) -> int:
         tokens = backfill_module(client, conn, address, "tokentx", args)
         print(f"[{index}/{len(addresses)}] {address}: +{native} native, +{tokens} token (deduped)")
 
-    lo, hi = conn.execute(
-        "SELECT MIN(block_number), MAX(block_number) FROM transfers"
-    ).fetchone()
+    lo, hi = conn.execute("SELECT MIN(block_number), MAX(block_number) FROM transfers").fetchone()
     print(f"done: block range [{lo}, {hi}] in {args.db}")
     return 0
 

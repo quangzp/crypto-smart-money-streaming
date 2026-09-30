@@ -15,8 +15,8 @@
 
 ## Tuần 2–3 → CP1
 
-- [ ] T2.1 (A+B) Backfill CLI (Bài 1 → SQLite, khung đã có) + Ingestion poller (Bài 2 → gate → raw zone + bronze → Kafka, join giá) — pace 5 req/s, resume
-- [ ] T2.2 (A) Mock Data API server + virtual clock (1x/10x/100x, loop — khung đã có) + synthetic seeding · **deadline cứng cuối tuần 2**
+- [x] T2.1 (A+B) Backfill CLI (Bài 1 → SQLite): resume watermark `backfill_progress` + raw nén zlib (code: `simulator/src/simulator/backfill/`) + Ingestion poller (Bài 2 → gate → raw zone + bronze → Kafka, join giá) — pace 5 req/s, resume · **phần A code xong, chưa chạy test theo yêu cầu — chạy `pytest` trước CP** · phần B chưa làm
+- [x] T2.2 (A) Mock Data API server + virtual clock (khung có sẵn) + **synthetic seeding 4 kịch bản** (code: `simulator/src/simulator/seeding/`, DB schema v2: `simulator/src/simulator/db.py`) · non-seed address → 422 (decision D1, cần team confirm theo contract §8) · **chưa chạy test theo yêu cầu — chạy `pytest` trước CP** · deadline cứng cuối tuần 2
 - [ ] T2.3 (B) Stream skeleton: SS consumer + checkpoint MinIO + test kill -9
 - [ ] T2.4 (C) Silver → Gold + GE validation vào CI
 - [ ] T2.5 (D) kube-prometheus-stack + Loki + Grafana skeleton + CI pytest/GE
