@@ -47,6 +47,7 @@ Chart mới bắt buộc `global.security.allowInsecureImages: true` khi dùng i
 - ResourceQuota `smart-money-quota`: requests 3 CPU / 6Gi · limits 6 CPU / 9Gi · 40 pods · 12 PVC · 6 NodePort. LimitRange default: req 100m/128Mi, lim 1/1Gi.
 - Buckets MinIO: `bronze`, `silver`, `gold` (tự tạo lúc install).
 - Topics: `transfers.v1` (3 partition, RF1) · `transfers.v1.dlq` (1 partition, RF1) — tạo idempotent bằng Job `kafka-topics-init`.
+  > **Cập nhật 2026-09-30 (AD7):** `transfers.v1` nâng **3 → 12 partition** (trần parallelism cho HPA/dynamic allocation) khi cấu hình lại topics cho lần chạy production đầu (T2.1); RF giữ 1 trên single-node. Số đo RAM trong mục 4 là tại thời điểm T1.4, giữ nguyên làm mốc lịch sử; 12 partition không đổi RAM broker, chỉ tăng metadata + số consumer group channel.
 - NodePort ra ngoài host (qua `extraPortMappings` trong kind-config): MinIO `localhost:31000`, Postgres `localhost:31432`. Kafka external access (31092) **đã bỏ** từ kiến trúc v2: poller ingestion chạy trong cluster, mock Data API của Bài 1 chạy trên host — chiều pod→host giải quyết bằng k3d `host.k3d.internal` / CoreDNS rewrite (chốt ở T2.1).
 - In-cluster endpoints: `kafka:9092` · `minio:9000` · `postgresql:5432` (db `smart_money`, user `smart_money` — creds dev, secret thật ở T3.6).
 
