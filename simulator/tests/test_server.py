@@ -1,0 +1,84 @@
+"""Integration test Data Plane + Control Plane qua TestClient (không cần network)."""
+
+from __future__ import annotations
+
+import time
+
+from fastapi.testclient import TestClient
+
+from .conftest import ADDRESS_A
+
+
+def test_head_returns_max_block(data_client: TestClient) -> None:
+    body = data_client.get("/v1/head").json()
+    assert body["schema_version"] == "v1"
+    assert body["chain_id"] == 1
+    assert body["head_block"] == 105
+
+
+def test_transfers_sorted_and_filtered_by_address(data_client: TestClient) -> None:
+    body = data_client.get("/v1/transfers", params={"address": ADDRESS_A, "from_block": 0}).json()
+    blocks = [transfer["block_number"] for transfer in body["transfers"]]
+    assert blocks == sorted(blocks)
+    assert all(
+        ADDRESS_A in (transfer["from_address"], transfer["to_address"])
+        for transfer in body["transfers"]
+    )
+
+
+def test_to_block_capped_by_clock(data_client: TestClient) -> None:
+    body = data_client.get(
+        "/v1/transfers", params={"address": ADDRESS_A, "from_block": 0, "to_block": 999}
+    ).json()
+    assert body["to_block"] == 105
+
+
+def test_pagination_cursor(data_client: TestClient) -> None:
+    first = data_client.get(
+        "/v1/transfers", params={"address": ADDRESS_A, "from_block": 100, "limit": 1}
+    ).json()
+    assert first["next_cursor"] is not None
+    second = data_client.get(
+        "/v1/transfers",
+        params={"address": ADDRESS_A, "from_block": first["next_cursor"], "limit": 10},
+    ).json()
+    first_keys = {(t["tx_hash"], t["log_index"]) for t in first["transfers"]}
+    second_keys = {(t["tx_hash"], t["log_index"]) for t in second["transfers"]}
+    assert not first_keys & second_keys
+
+
+def test_invalid_address_rejected(data_client: TestClient) -> None:
+    assert data_client.get("/v1/transfers", params={"address": "0x123", "from_block": 0}).status_code == 422
+
+
+def test_from_block_beyond_head_is_422(data_client: TestClient) -> None:
+    response = data_client.get("/v1/transfers", params={"address": ADDRESS_A, "from_block": 500})
+    assert response.status_code == 422
+
+
+def test_control_speed_and_status(control_client: TestClient) -> None:
+    body = control_client.post("/control/speed", json={"speed": 100.0}).json()
+    assert body["speed"] == 100.0
+    status = control_client.get("/control/status").json()
+    assert status["max_block"] == 105
+
+
+def test_control_seek_clamped(control_client: TestClient) -> None:
+    body = control_client.post("/control/seek", json={"block": 999}).json()
+    assert body["head_block"] == 105
+
+
+def test_control_loop_toggle(control_client: TestClient) -> None:
+    body = control_client.post("/control/loop", json={"enabled": True}).json()
+    assert body["loop"] is True
+
+
+def test_head_moves_at_configured_speed(state, data_client: TestClient, control_client: TestClient) -> None:
+    control_client.post("/control/seek", json={"block": 100})
+    control_client.post("/control/speed", json={"speed": 100.0})
+    before = data_client.get("/v1/head").json()["head_block"]
+    time.sleep(0.03)
+    after = data_client.get("/v1/head").json()["head_block"]
+    assert before == 100
+    assert after > before
+    assert after <= 105

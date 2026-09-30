@@ -4,8 +4,8 @@ T1.3 (Owner A): curate >=100 labeled seed addresses (funds/MM + CEX hot/deposit)
 mapped to FUND_MM | CEX | OTHER, deterministic output.
 
 Usage:
-    python scripts/build_seed_addresses.py --csv <path to accounts.csv>
-        [--out config/seed_addresses.yaml]
+    python simulator/scripts/build_seed_addresses.py --csv <path to accounts.csv>
+        [--out config/seed_addresses.yaml]  (default: <repo root>/config/seed_addresses.yaml)
 
 Dataset: https://github.com/dawsbot/eth-labels (branch v1), file data/csv/accounts.csv,
 filtered to chainId=1. The CSV is not committed (12 MB); re-run this script to regenerate.
@@ -171,8 +171,8 @@ def render(entries: list[dict[str, str]]) -> str:
 
     lines = [
         "# Seed addresses for smart-money monitoring (T1.3, owner A).",
-        "# Curated from dawsbot/eth-labels via scripts/build_seed_addresses.py.",
-        "# Do not edit by hand: regenerate with scripts/build_seed_addresses.py.",
+        "# Curated from dawsbot/eth-labels via simulator/scripts/build_seed_addresses.py.",
+        "# Do not edit by hand: regenerate with simulator/scripts/build_seed_addresses.py.",
         "# entity_type mapping: FUND_MM = funds/market makers,",
         "#                       CEX = exchange hot/deposit/cold, OTHER = labeled misc.",
         "version: v1",
@@ -207,7 +207,11 @@ def render(entries: list[dict[str, str]]) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", type=Path, required=True, help="path to eth-labels accounts.csv")
-    parser.add_argument("--out", type=Path, default=Path("config/seed_addresses.yaml"))
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path(__file__).resolve().parents[2] / "config" / "seed_addresses.yaml",
+    )
     args = parser.parse_args()
 
     entries = curate(load_rows(args.csv))

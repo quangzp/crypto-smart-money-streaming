@@ -1,7 +1,15 @@
+# Dev stack — KHÔNG cần kind/K8s (xem docs/design/infra-ram.md).
+#   Bài 1 (simulator, owner A): KHÔNG cần service nào — SQLite local.
+#       backfill:  ETHERSCAN_API_KEY=... python -m simulator.backfill.cli --addresses config/seed_addresses.yaml
+#       serve:     uvicorn simulator.server.app:data_app --port 8000
+#                  uvicorn simulator.server.app:control_app --port 8001
+#   Bài 2 (platform):  docker compose --profile platform up -d
+# Version pinned KHỚP với cluster kind (T1.4): Kafka 4.0.0 · MinIO 2025.7.23 · Postgres 17.4.
 services:
   kafka:
-    image: apache/kafka:3.9.0
+    image: apache/kafka:4.0.0
     container_name: kafka
+    profiles: [platform]
     ports:
       - "9092:9092"
     environment:
@@ -23,7 +31,8 @@ services:
       retries: 10
 
   kafka-init:
-    image: apache/kafka:3.9.0
+    image: apache/kafka:4.0.0
+    profiles: [platform]
     depends_on:
       kafka:
         condition: service_healthy
@@ -34,8 +43,9 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic transfers.v1.dlq --partitions 1 --replication-factor 1
 
   minio:
-    image: minio/minio:RELEASE.2024-09-22T00-33-43Z
+    image: minio/minio:RELEASE.2025-07-23T15-54-02Z
     container_name: minio
+    profiles: [platform]
     command: server /data --console-address ":9001"
     ports:
       - "9000:9000"
@@ -52,8 +62,9 @@ services:
       retries: 10
 
   postgres:
-    image: postgres:16.4-alpine
+    image: postgres:17.4-alpine
     container_name: postgres
+    profiles: [platform]
     ports:
       - "5432:5432"
     environment:
@@ -65,7 +76,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U smart_money -d smart_money"]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 10
 
 volumes:

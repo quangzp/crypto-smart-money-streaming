@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from contracts import InvalidTransferError, parse_transfer
+from smplatform.contracts import InvalidTransferError, parse_transfer
 
 FIXTURES = Path(__file__).parent / "fixtures" / "transfer_v1"
 INVALID = sorted((FIXTURES / "invalid").glob("*.json"))

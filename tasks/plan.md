@@ -1,6 +1,6 @@
 # Implementation Plan — Smart Money Data Platform
 
-> Đội hình 4 người (A, B, C, D) · 10 tuần · Python · K8s bắt buộc · Spark bắt buộc.
+> Đội hình 4 người (A, B, C, D) · 10 tuần · Python · K8s bắt buộc (áp dụng cho Bài 2) · Spark bắt buộc.
 > Task list chạy hàng ngày: `tasks/todo.md`. Thiết kế: `docs/design/architecture.md` + `docs/design/boundary-contract.md`.
 
 ## Overview
@@ -9,10 +9,10 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 
 ## Architecture Decisions
 
-- **AD1 — Tách 2 bài con, biên giới Kafka:** cho phép A–D chạy song song; B/C/D phát triển trên synthetic ngay ngày 1, không chờ data thật. Bài 2 cấm biết nguồn sau Kafka.
+- **AD1 — Tách 2 bài con, biên giới Data API v1:** Bài 1 = mock data-source server (HTTP tự định nghĩa) + backfill; Bài 2 poll API như một nguồn ngoài thật (retry/circuit breaker đúng nghĩa production). Bài 2 cấm biết phía sau API là mock hay Etherscan thật. Cho phép A–D chạy song song; B/C/D phát triển ngay trên synthetic seed.
 - **AD2 — Spark Structured Streaming (không engine tự viết):** đúng yêu cầu môn học; exactly-once = checkpoint + foreachBatch idempotent sink.
 - **AD3 — Delta Lake trên MinIO:** time travel = versioning (rubric #1/#11), medallion architecture, partition + compression (rubric #4).
-- **AD4 — K8s kind/k3d single-node + Helm:** bắt buộc theo môn học; stateful qua Bitnami charts, app qua Deployment/CronJob; HPA thật cho rubric #8.
+- **AD4 — K8s kind/k3d single-node + Helm:** bắt buộc theo môn học; áp dụng cho **Bài 2** (bao gồm poller ingestion); stateful qua Bitnami charts, app qua Deployment; HPA thật cho rubric #8. **Bài 1 chạy hoàn toàn ngoài cluster, không Docker** — backfill CLI + mock Data API server (uvicorn) trên host; poller trỏ `API_BASE_URL` về host qua `host.k3d.internal`/CoreDNS (chốt T2.1).
 - **AD5 — Token whitelist v1:** ETH/USDT/USDC/WBTC — để `value_usd` có lịch sử giá sâu (CoinGecko/CryptoCompare free).
 - **AD6 — Infra freeze sau tuần 2:** pin version mọi thứ tuần 1; sau đó chỉ viết artifact.
 
@@ -22,10 +22,10 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 
 ### Phase 1 — Nền tảng chung (Tuần 1)
 
-- [ ] **T1.1 (All, S): Repo bootstrap.** Python 3.12 monorepo (`ingest/`, `stream/`, `batch/`, `platform/`, `serve/`, `tests/`), pytest, ruff, pre-commit, docker-compose.dev.yml.
+- [x] **T1.1 (All, S): Repo bootstrap.** Python 3.12 monorepo 2 module — `simulator/` (Bài 1, owner A) và `platform/` (Bài 2, owner B/C/D), build 2 image riêng; dùng chung `contracts/` + `config/` + `tests/fixtures/`; `infra/` (k8s + helm); pytest, ruff, pre-commit, docker-compose.dev.yml theo profiles.
   - AC: `pytest` chạy sạch từ repo mới clone; CI (GitHub Actions) xanh trên PR.
-- [ ] **T1.2 (All, S): Boundary contract + Transfer schema v1.** Chốt `boundary-contract.md` thành code: pydantic model `Transfer` + golden JSON fixtures + validator.
-  - AC: parse đúng fixture v1; message sai schema bị từ chối kèm lý do. *Đây là task chặn mọi task khác.*
+- [ ] **T1.2 (All, S): Boundary contract + Transfer schema v1.** Chốt `boundary-contract.md` thành code: v1 = pydantic `Transfer`; **v2.0 = Data API tự định nghĩa do Bài 1 phục vụ** — Transfer chuyển thành schema nội bộ Bài 2 (`platform/src/smplatform/contracts/`), golden fixtures theo theo hai phía (transfer_v1 nội bộ + data_api_v1 qua biên giới).
+  - AC: parse đúng fixture v1; message sai schema bị từ chối kèm lý do; mock server trả đúng shape data_api_v1. *Đây là task chặn mọi task khác.*
 - [ ] **T1.3 (A, M): Seed list từ eth-labels.** Pull dataset `dawsbot/eth-labels` (chainId=1), chọn ~100–300 ví (quỹ/MM + CEX hot/deposit), mapping sơ bộ `FUND_MM|CEX|OTHER`, xuất `config/seed_addresses.yaml` (address, entity_name, entity_type, source_label).
   - AC: ≥100 ví có nhãn; mỗi CEX lớn (Binance/Coinbase/OKX/Bybit) ≥5 ví; sample tay 20 nhãn map đúng.
 - [ ] **T1.4 (D, M): Cluster + stateful services.** kind/k3d cluster, Helm install Kafka (Bitnami), MinIO, Postgres; namespace + resource quota; kiểm chứng RAM.
@@ -37,10 +37,10 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 
 ### Phase 2 — Dữ liệu chảy end-to-end (Tuần 2–3) → CP1
 
-- [ ] **T2.1 (A, L): Scraper/Backfill.** Etherscan backfill per-address (normal txs + ERC-20 transfers) pace ≤5 req/s, retry/tenacity, resume; join giá daily CoinGecko → `value_usd`; ghi bronze; K8s CronJob incremental.
-  - AC: ≥90% seed ví có ≥8 tuần dữ liệu; không violate rate limit (log pacing); resume không trùng.
-- [ ] **T2.2 (A, M): Replay Service.** `ReplaySource` đọc bronze order by event-time → quality gate → Kafka `transfers.v1`; `--speed 1x/10x/100x`, `--from/--to`, `--loop`.
-  - AC: thứ tự event-time đúng trong partition; không trùng `tx_hash+log_index` trong một phiên; 100x đạt ≥1.000 events/s.
+- [ ] **T2.1 (A+B, L): Backfill + Ingestion.** (Bài 1) Backfill CLI scrape Etherscan thật → SQLite canonical (pace ≤5 req/s, retry/tenacity, resume — khung đã có). (Bài 2) Poller Deployment đọc Data API v1 → quality gate → raw zone + bronze → Kafka `transfers.v1`; join giá daily CoinGecko → `value_usd`.
+  - AC: ≥90% seed ví có ≥8 tuần dữ liệu; không violate rate limit (log pacing); resume không trùng; poller trong cluster với tới mock trên host được.
+- [ ] **T2.2 (A, M): Mock server + virtual clock.** Data API v1 (khung đã có: data plane `/v1/head` · `/v1/transfers`, control plane speed/seek/loop) + synthetic scenario seeding 4 kịch bản vào DB.
+  - AC: 100x đạt ≥1.000 events/s qua HTTP; determinism (serve cùng window ở 1x và 100x → kết quả identical); thứ tự (block_number, log_index) tăng dần.
   - **Deadline cứng: cuối tuần 2.**
 - [ ] **T2.3 (B, M): Stream skeleton.** Spark Structured Streaming consumer (checkpoint trên MinIO), parse Transfer v1, ghi silver; test với SyntheticSource.
   - AC: kill -9 giữa chừng → restart từ checkpoint, không mất event.
@@ -49,7 +49,7 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 - [ ] **T2.5 (D, M): Observability skeleton + CI.** kube-prometheus-stack + Loki + Grafana; metrics cơ bản (ingest rate, consumer lag); CI chạy pytest + GE.
   - AC: Grafana thấy metrics; CI red khi test fail.
 
-> **Checkpoint 1 (cuối tuần 3):** synthetic VÀ replay data thật chảy end-to-end K8s: nguồn → Kafka → stream → silver/gold → MinIO/Postgres. Grafana thấy dòng chảy. Review cả team.
+> **Checkpoint 1 (cuối tuần 3):** mock server (seed synthetic + data backfill) chảy end-to-end: Data API v1 → poller Bài 2 (trên K8s) → Kafka → stream → silver/gold → MinIO/Postgres. Grafana thấy dòng chảy. Review cả team.
 
 ### Phase 3 — Nghiệp vụ + tuning (Tuần 4–6) → CP2
 
@@ -101,6 +101,7 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 | Drift giữa dev và K8s | Med | Cùng image; config qua env; manifests trong repo từ tuần 1 |
 | Etherscan rate limit/API đổi | Med | Pace 5 req/s + tenacity; bronze immutable nên chỉ scrape 1 lần |
 | Exactly-once bị hỏi xoáy "thật không" | Med | Trình bày đúng thuật ngữ effectively-once + demo drill |
+| Mock server (host) chết giữa load test/demo | Med | poller retry + circuit breaker tự hồi phục; tắt sleep + chạy cùng máy với cluster |
 
 ## Open Questions
 

@@ -1,32 +1,3 @@
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[project]
-name = "crypto-smart-money-streaming"
-version = "0.1.0"
-description = "Smart Money Data Platform: ingestion, streaming, lakehouse, serving"
-requires-python = ">=3.12"
-dependencies = [
-    "pydantic>=2.9",
-    "pyyaml>=6.0",
-]
-
-[project.optional-dependencies]
-dev = [
-    "pytest>=8.3",
-    "ruff>=0.8",
-    "pre-commit>=4.0",
-]
-
-[tool.hatch.build.targets.wheel]
-packages = ["contracts", "ingest", "stream", "batch", "serve"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]
-addopts = "-q"
-
 [tool.ruff]
 line-length = 100
 target-version = "py312"
@@ -36,4 +7,4 @@ extend-exclude = ["docs"]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["contracts", "ingest", "stream", "batch", "serve"]
+known-first-party = ["smplatform", "simulator"]

@@ -16,7 +16,7 @@ step "1/9 kind cluster ($CLUSTER)"
 if kind get clusters | grep -qx "$CLUSTER"; then
     echo "cluster '$CLUSTER' already exists"
 else
-    kind create cluster --name "$CLUSTER" --config "$ROOT/platform/k8s/kind-config.yaml"
+    kind create cluster --name "$CLUSTER" --config "$ROOT/infra/k8s/kind-config.yaml"
 fi
 
 step "2/9 storage class local-path (default)"
@@ -33,9 +33,9 @@ fi
 echo "default storage class: $DEFAULT_SC"
 
 step "3/9 namespace + resourcequota + limitrange"
-kubectl apply -f "$ROOT/platform/k8s/00-namespace.yaml"
-kubectl apply -f "$ROOT/platform/k8s/01-resourcequota.yaml"
-kubectl apply -f "$ROOT/platform/k8s/02-limitrange.yaml"
+kubectl apply -f "$ROOT/infra/k8s/00-namespace.yaml"
+kubectl apply -f "$ROOT/infra/k8s/01-resourcequota.yaml"
+kubectl apply -f "$ROOT/infra/k8s/02-limitrange.yaml"
 
 step "4/9 helm repos"
 helm repo add bitnami https://charts.bitnami.com/bitnami --force-update
@@ -43,13 +43,13 @@ helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ -
 helm repo update
 
 step "5/9 install postgresql (chart $POSTGRESQL_CHART_VERSION)"
-helm upgrade --install postgresql bitnami/postgresql --version "$POSTGRESQL_CHART_VERSION" -n "$NS" -f "$ROOT/platform/helm/values-postgresql.yaml"
+helm upgrade --install postgresql bitnami/postgresql --version "$POSTGRESQL_CHART_VERSION" -n "$NS" -f "$ROOT/infra/helm/values-postgresql.yaml"
 
 step "6/9 install minio (chart $MINIO_CHART_VERSION)"
-helm upgrade --install minio bitnami/minio --version "$MINIO_CHART_VERSION" -n "$NS" -f "$ROOT/platform/helm/values-minio.yaml"
+helm upgrade --install minio bitnami/minio --version "$MINIO_CHART_VERSION" -n "$NS" -f "$ROOT/infra/helm/values-minio.yaml"
 
 step "7/9 install kafka (chart $KAFKA_CHART_VERSION)"
-helm upgrade --install kafka bitnami/kafka --version "$KAFKA_CHART_VERSION" -n "$NS" -f "$ROOT/platform/helm/values-kafka.yaml"
+helm upgrade --install kafka bitnami/kafka --version "$KAFKA_CHART_VERSION" -n "$NS" -f "$ROOT/infra/helm/values-kafka.yaml"
 
 step "8/9 install metrics-server (chart $METRICS_SERVER_CHART_VERSION)"
 helm upgrade --install metrics-server metrics-server/metrics-server --version "$METRICS_SERVER_CHART_VERSION" -n metrics-server --create-namespace --set args[0]=--kubelet-insecure-tls
@@ -66,7 +66,7 @@ done
 
 step "create topics (Job kafka-topics-init)"
 kubectl delete job kafka-topics-init -n "$NS" --ignore-not-found
-kubectl apply -f "$ROOT/platform/k8s/kafka-topics-job.yaml"
+kubectl apply -f "$ROOT/infra/k8s/kafka-topics-job.yaml"
 kubectl wait --for=condition=complete job/kafka-topics-init -n "$NS" --timeout=300s
 kubectl logs job/kafka-topics-init -n "$NS"
 

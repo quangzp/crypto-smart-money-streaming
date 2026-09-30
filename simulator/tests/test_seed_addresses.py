@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-SEED_FILE = Path(__file__).resolve().parents[1] / "config" / "seed_addresses.yaml"
+SEED_FILE = Path(__file__).resolve().parents[2] / "config" / "seed_addresses.yaml"
 ADDRESS_RE = re.compile(r"^0x[0-9a-f]{40}$")
 REQUIRED_FIELDS = ("address", "entity_name", "entity_type", "source_label", "source_tag")
 ENTITY_TYPES = ("FUND_MM", "CEX", "OTHER")

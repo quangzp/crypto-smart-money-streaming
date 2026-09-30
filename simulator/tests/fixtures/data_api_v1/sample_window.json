@@ -1,0 +1,34 @@
+{
+  "schema_version": "v1",
+  "chain_id": 1,
+  "address": "0x0000000000000000000000000000000000000001",
+  "from_block": 100,
+  "to_block": 105,
+  "transfers": [
+    {
+      "tx_hash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "log_index": 0,
+      "block_number": 100,
+      "block_time": 1727300100,
+      "from_address": "0x0000000000000000000000000000000000000001",
+      "to_address": "0x0000000000000000000000000000000000000002",
+      "token_symbol": "USDT",
+      "token_address": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+      "amount_raw": "15000000000",
+      "decimals": 6
+    },
+    {
+      "tx_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "log_index": 0,
+      "block_number": 103,
+      "block_time": 1727300110,
+      "from_address": "0x0000000000000000000000000000000000000002",
+      "to_address": "0x0000000000000000000000000000000000000001",
+      "token_symbol": "ETH",
+      "token_address": null,
+      "amount_raw": "5000000000000000000",
+      "decimals": 18
+    }
+  ],
+  "next_cursor": null
+}

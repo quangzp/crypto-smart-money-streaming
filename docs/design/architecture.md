@@ -13,22 +13,23 @@
 
 ```mermaid
 flowchart TB
-    subgraph BAI1["BÀI 1 — Data Simulator (owner A)"]
+    subgraph BAI1["BÀI 1 — Data Simulator (owner A) · host, 0 K8s, không Docker"]
         direction LR
-        SC["EtherscanSource · RpcSource · SyntheticSource"] --> QG["Quality Gate<br/>validate · dedup · quarantine"]
-        QG --> BR[(Bronze store<br/>Delta/Parquet — immutable)]
-        BR --> RS["ReplaySource<br/>1x / 10x / 100x"]
+        BF["Backfill CLI<br/>Etherscan thật · pace ≤5 req/s"] --> DB[(SQLite<br/>canonical + raw)]
+        DB --> MS["Mock Data API server<br/>+ virtual clock 1x/10x/100x"]
     end
-    subgraph BAI2["BÀI 2 — Platform (owner B · C · D)"]
+    subgraph BAI2["BÀI 2 — Platform (owner B · C · D) · K8s"]
         direction LR
-        SP["Spark Structured Streaming<br/>Alert + NetFlow, exactly-once"] --> LH["Delta Lakehouse<br/>silver → gold"]
+        IN["Poller Ingestion<br/>quality gate · raw zone · bronze"] --> K["Kafka transfers.v1<br/>(nội bộ Bài 2)"]
+        K --> SP["Spark Structured Streaming<br/>Alert + NetFlow, exactly-once"]
+        SP --> LH["Delta Lakehouse<br/>silver → gold"]
         LH --> SB["Spark Batch<br/>validation · alpha · tuning"]
         SB --> SV["Postgres + Streamlit"]
     end
-    RS -->|"Kafka: transfers.v1"| SP
+    MS -.->|"Data API v1 (HTTP)"| IN
 ```
 
-Biên giới duy nhất giữa hai bài là **Kafka topic `transfers.v1`** (chi tiết: `boundary-contract.md`). Bài 2 không biết nguồn phía sau là gì.
+Biên giới duy nhất giữa hai bài là **Data API v1** — HTTP API tự định nghĩa do Bài 1 phục vụ (chi tiết: `boundary-contract.md` v2.0). Bài 2 không biết phía sau API là mock hay Etherscan thật — đường code ingestion giống hệt production.
 
 ## 3. Kiến trúc chi tiết Bài 2
 
@@ -51,7 +52,7 @@ flowchart TB
 ### Vận hành (K8s + Observability)
 
 - Cluster: **kind/k3d single-node**; stateful (Kafka, MinIO, Postgres) qua **Helm charts (Bitnami)**, pin chart version.
-- App: Deployment (stream jobs), CronJob (backfill/incremental), ConfigMap/Secrets, liveness/readiness probes, resource requests/limits.
+- App: Deployment (poller ingestion + stream jobs — Bài 2), ConfigMap/Secrets, liveness/readiness probes, resource requests/limits. Bài 1 chạy ngoài cluster không Docker: backfill CLI + mock Data API server (uvicorn); poller trong cluster trỏ API_BASE_URL về host (k3d `host.k3d.internal` / CoreDNS rewrite — chốt ở T2.1).
 - **HPA** trên stream consumer + load test qua replay `--loop --speed 100x`.
 - Observability: **kube-prometheus-stack** (metrics: consumer lag, throughput, alert count, job duration) + **Loki** (log aggregation) + Grafana dashboards + alert rules (→ Telegram/email).
 - Security: RBAC, K8s Secrets, MinIO bucket policy + SSE, TLS in-transit, audit log (bảng + Kafka audit topic).
@@ -67,7 +68,7 @@ flowchart TB
 
 | # | Yêu cầu | Artifact |
 |---|---|---|
-| 1 | Data Ingestion | Bài 1: 3 nguồn qua `IngestSource`, quality gate, DLQ, late-arriving policy, bronze immutable = versioning |
+| 1 | Data Ingestion | Bài 2: poller Data API + RPC + synthetic seed, quality gate, DLQ, late-arriving policy, raw zone + bronze immutable = versioning |
 | 2 | Spark batch | `spark-jobs/`: validation + alpha; doc benchmark trước/sau: partition tuning, broadcast join, cache, AQE, executor memory, `ANALYZE`→CBO |
 | 3 | Stream Processing | Structured Streaming: exactly-once (checkpoint + idempotent foreachBatch), event-time windowing, managed state, recovery drill |
 | 4 | Data Storage | Delta medallion, partition `date`, snappy vs zstd benchmark, hot/cold policy |
@@ -83,7 +84,7 @@ flowchart TB
 
 | Lớp | Công nghệ |
 |---|---|
-| Ngôn ngữ | Python 3.12 · pytest · pydantic (schema v1) · httpx + tenacity |
+| Ngôn ngữ | Python 3.12 · pytest · pydantic (schema v1) · httpx + tenacity · FastAPI + uvicorn (mock server Bài 1) |
 | Messaging | Apache Kafka (Bitnami Helm) |
 | Compute | Spark 3.5 (Structured Streaming + PySpark) · Java 17 |
 | Storage | Delta Lake · MinIO (S3) · Postgres (serving) |

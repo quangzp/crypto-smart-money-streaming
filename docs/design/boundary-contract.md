@@ -1,102 +1,110 @@
 # Boundary Contract — Hợp đồng biên giới giữa Bài 1 (Data Simulator) và Bài 2 (Platform)
 
-> Tài liệu ràng buộc cả 4 thành viên. Chốt trong tuần 1. **Mọi thay đổi phải tăng version của mục tương ứng và cập nhật cả hai phía trong cùng một PR.**
+> **v2.0** — Đổi mô hình biên giới: Kafka topic `transfers.v1` (v1) chuyển thành **Data API v1 — HTTP API tự định nghĩa do Bài 1 phục vụ**. Quyết định của project owner; lý do và review kiến trúc xem lịch sử PR.
+> Tài liệu ràng buộc cả 4 thành viên. Mọi thay đổi phải tăng version và cập nhật cả hai phía trong cùng một PR.
 
 ## 1. Nguyên tắc
 
-- Bài 1 (Data Simulator) có đúng một trách nhiệm: khiến Bài 2 tin rằng nó đang tiêu thụ **dữ liệu blockchain live**.
-- Bài 2 chỉ được tiếp xúc với dữ liệu qua **Kafka topic `transfers.v1`**. Bài 2 **cấm biết** nguồn phía sau (Etherscan thật, replay từ bronze, hay synthetic) — đây là điều kiện để demo "live" và để hai bài chạy song song.
-- Mọi khối lượng nghiệp vụ (alert, netflow, giá) thuộc Bài 2. Bài 1 không chứa logic kinh doanh.
+- Bài 1 (Data Simulator) có đúng một trách nhiệm: phục vụ **Data API v1** — một HTTP API phát dữ liệu blockchain mô phỏng (do backfill thu thập từ Etherscan thật hoặc seed synthetic), khiến Bài 2 xử lý nó như một **nguồn dữ liệu ngoài thật**.
+- Bài 2 **không biết và không cần biết** phía sau API là mock server hay Etherscan thật — đường code ingestion của Bài 2 giống hệt production.
+- Bài 1 **không chứa logic kinh doanh** (alert, netflow, giá → Bài 2). Bài 1 không trả `value_usd`.
+- Tất cả những thứ sau là **nội bộ Bài 2**: Kafka `transfers.v1`, Transfer schema, raw zone, bronze/silver/gold, polling scheduler.
+- Bài 1 chạy hoàn toàn ngoài K8s (host/CI, không Docker image); việc poller trong cluster với tới API là cấu hình mạng hạ tầng (xem `docs/design/infra-ram.md`).
 
-## 2. Transfer Schema — v1
+## 2. Data plane (mặc định port 8000)
 
-Đơn vị dữ liệu di chuyển qua biên giới. Ghi dạng JSON trên Kafka (wire format); Avro/Schema Registry là nâng cấp tương lai, không bắt buộc MVP.
+### 2.1. `GET /v1/head`
+
+```jsonc
+{ "schema_version": "v1", "chain_id": 1, "head_block": 21000500 }
+```
+
+`head_block` = block mô phỏng hiện tại theo đồng hồ ảo (§5).
+
+### 2.2. `GET /v1/transfers`
+
+| Tham số | Bắt buộc | Ý nghĩa |
+|---|---|---|
+| `address` | ✓ | Địa chỉ seed (hex 40, lowercase). Poller pull per-address |
+| `from_block` | ✓ | Block tối thiểu (inclusive) |
+| `to_block` | | Block tối đa (inclusive). Bỏ qua → dùng `head_block`. **Bị chặn bởi đồng hồ**: lớn hơn head → rút về head |
+| `limit` | | Mặc định 500, tối đa 5000 |
 
 ```jsonc
 {
   "schema_version": "v1",
-  "tx_hash": "0xabc...",            // 66 ký tự hex, lowercase
-  "log_index": 3,                    // vị trí event trong tx; 0 nếu native ETH transfer
-  "block_number": 21000000,
-  "block_time": 1727300110,          // unix seconds UTC — EVENT TIME duy nhất của hệ thống
-  "from_address": "0xdbf49...",      // lowercase, không checksum
-  "to_address": "0x28c6c...",       // lowercase; null = contract creation (bị quarantine)
-  "token_symbol": "USDT",            // một trong: ETH | USDT | USDC | WBTC (v1 whitelist)
-  "token_address": "0xdac17...",    // lowercase; null với native ETH
-  "amount": "15000000.0",           // số lượng token, đơn vị human-readable, decimal string
-  "amount_raw": "15000000000000000000000000", // smallest unit, decimal string
-  "price_usd": 1.0,                  // giá token tại block_time
-  "value_usd": 15000000.0,           // = amount * price_usd
-  "source": "etherscan"             // etherscan | rpc | synthetic | replay
+  "chain_id": 1,
+  "address": "0x…",
+  "from_block": 100,
+  "to_block": 105,
+  "transfers": [
+    {
+      "tx_hash": "0x…",        // 66 hex lowercase
+      "log_index": 0,          // 0 với native ETH
+      "block_number": 100,
+      "block_time": 1727300100,// unix seconds UTC — event time duy nhất
+      "from_address": "0x…",
+      "to_address": "0x…",     // null = contract creation (Bài 2 tự quarantine)
+      "token_symbol": "USDT",  // whitelist v1: ETH | USDT | USDC | WBTC
+      "token_address": "0x…",  // null với native ETH
+      "amount_raw": "15000000",
+      "decimals": 6
+    }
+  ],
+  "next_cursor": 103           // block của bản ghi cuối khi còn data; null khi hết
 }
 ```
 
-Quy tắc schema:
-- `block_time` là **event time** duy nhất được dùng cho mọi windowing/ordering. Cấm dùng ingest-time làm event time.
-- Tiền tệ tính toán là `value_usd`. Sai `price_usd` = sai toàn bộ NetFlow.
-- Thêm field mới = giữ field cũ, tăng `schema_version` (v2) khi có breaking change.
-- Thông tin nhãn thực thể (FUND_MM/CEX/OTHER) **không nằm trong Transfer** — đó là việc của Label Registry phía Bài 2.
+Pagination: lần gọi tiếp theo dùng `from_block = next_cursor` — bản ghi trùng bị loại bởi dedup key (§4) phía Bài 2.
 
-## 3. Kafka
+### 2.3. `GET /v1/tokens`
 
-| Điều khoản | Giá trị |
+Trả whitelist token v1 của hợp đồng.
+
+### 2.4. Golden fixtures
+
+`simulator/tests/fixtures/data_api_v1/` — nguồn chân lý của shape; cả hai phía test gegen đây.
+
+## 3. Bảo chứng hợp đồng
+
+1. Kết quả sort theo `(block_number, log_index)` tăng dần.
+2. `tx_hash + log_index` duy nhất toàn cục (dedup key — Bài 2 dedup thêm 1 lớp).
+3. Response bất biến với cùng tham số (determinism — regardless of clock speed).
+4. `block_time` là event time duy nhất; cấm dùng ingest-time làm event time.
+5. `amount > 0`; `to_address = null` chỉ với contract creation.
+
+## 4. Phân việc hai bên (sau v2.0)
+
+| Thành phần | Thuộc bài |
 |---|---|
-| Topic dữ liệu | `transfers.v1` |
-| Topic dead-letter | `transfers.v1.dlq` (message lỗi schema/quality + lý do) |
-| Partition key | `from_address` — đảm bảo thứ tự event-time per-address trong partition |
-| Ordering | Event-time tăng dần trong mỗi partition (bảo đảm bởi producer) |
-| Delivery (producer → Kafka) | At-least-once; consumer phía Bài 2 phải idempotent (dedup thêm 1 lớp) |
-| Dedup key | `tx_hash + log_index` — duy nhất toàn cục |
-| Serialization | JSON, UTF-8 |
+| Backfill CLI (Etherscan thật → SQLite, pace ≤5 req/s, retry, resume) | 1 |
+| Mock server Data API + virtual clock (1x/10x/100x, loop, seek) | 1 |
+| Poller ingestion → quality gate → raw zone → bronze → Kafka producer | 2 |
+| Join giá daily CoinGecko → `value_usd` | 2 |
+| Kafka `transfers.v1` + `transfers.v1.dlq`, Transfer schema, spark, serving | 2 (nội bộ) |
+| Synthetic scenario seeding (4 kịch bản ground-truth) | 1 seed vào DB → Bài 2 test qua HTTP |
 
-## 4. IngestSource — interface duy nhất của mọi nguồn
+## 5. Control plane (mặc định port 8001) — Bài 2 KHÔNG phụ thuộc
 
-```python
-from typing import Iterator, Protocol
+`POST /control/speed {"speed": float}` · `POST /control/seek {"block": int}` · `POST /control/loop {"enabled": bool}` · `GET /control/status`.
 
-class IngestSource(Protocol):
-    """Mọi nguồn dữ liệu — live, replay, synthetic — hiện thực interface này."""
-    def name(self) -> str: ...
-    def stream(self) -> Iterator[Transfer]:  # Transfer = schema v1, đã qua parse
-        ...
-```
+Ngữ nghĩa tốc độ: **speed = số block/giây wall-time** (1x = 1 block/giây, 100x = 100 block/giây). Head chặn tại `max_block` (hoặc loop quay về `min_block`). Dùng cho demo load test và điều khiển từ Streamlit (T4.2).
 
-| Implementation | Thuộc bài | Ghi chú |
-|---|---|---|
-| `EtherscanSource` | 1 | REST poll/backfill theo địa chỉ seed |
-| `RpcSource` | 1 | Provider RPC (log Transfer events) |
-| `SyntheticSource` | 1 | Kịch bản giả lập có đáp án biết trước (deterministic, seed được) |
-| `ReplaySource` | 1 | Đọc bronze store theo event-time, tốc độ 1x/10x/100x, hỗ trợ from/to timestamp và loop |
+## 6. Lỗi
 
-Cả 4 đầu ra nối vào **Quality Gate → Kafka Producer** — cùng một đường ống. Bài 2 chỉ thấy Kafka.
-
-## 5. Replay Service — tham số vận hành
-
-| Tham số | Giá trị |
-|---|---|
-| `--speed` | `1x` (realtime) · `10x` · `100x` |
-| `--from` / `--to` | khoảng event-time phát lại |
-| `--loop` | phát lặp vô hạn (cho load test/HPA demo) |
-| `--source` | bronze (mặc định) |
-
-Replay giữ nguyên thứ tự event-time và không phát trùng `tx_hash+log_index` trong một phiên.
-
-## 6. Quality Gate (nằm phía Bài 1, trước Kafka)
-
-1. Bắt buộc non-null: `tx_hash, block_number, block_time, from_address, token_symbol, amount, value_usd`.
-2. Địa chỉ lowercase hex hợp lệ; `token_symbol` trong whitelist v1.
-3. `value_usd >= 0`; `amount > 0`.
-4. Dedup theo `tx_hash + log_index` (state của producer).
-5. Vi phạm → `transfers.v1.dlq` kèm lý do; không bao giờ drop lặng lẽ.
+- `422` — tham số sai (address không hợp lệ, `from_block` vượt head…).
+- `429` — reserved cho pace enforcement (không bật mặc định trong v1).
+- `503` — reserved cho failure injection (RCA T4.3).
 
 ## 7. Phạm vi dữ liệu v1
 
-- Chain: Ethereum mainnet. Token: ETH, USDT, USDC, WBTC.
-- Seed list: ~100–300 địa chỉ từ `eth-labels` (quỹ/MM: Wintermute, Jump, Cumberland, DWF… + ví nạp/hot CEX: Binance, Coinbase, OKX, Bybit…) — file `config/seed_addresses.yaml`, có `entity_name` + `entity_type` sơ bộ (`FUND_MM | CEX | OTHER`) để Bài 2 xây Label Registry.
-- Độ phủ lịch sử mục tiêu: ≥ 8 tuần (mở rộng khi free tier cho phép).
+- Chain: Ethereum mainnet. Token whitelist: ETH, USDT, USDC, WBTC.
+- `config/seed_addresses.yaml` là artifact dùng chung: Bài 1 backfill theo nó, Bài 2 poller + Label Registry tiêu thụ — sửa nội dung phải cập nhật test cả hai phía trong cùng PR.
+- DB của Bài 1 (SQLite) lưu canonical + raw payload; chỉ là nguồn cấp của Data API — không phải kho của project (kho = Delta Lakehouse phía Bài 2).
+- Độ phủ lịch sử mục tiêu: ≥ 8 tuần.
 
 ## 8. Quy trình thay đổi hợp đồng
 
-1. Mở PR sửa file này, ghi rõ mục + version thay đổi.
-2. Cập nhật fixtures test (`tests/fixtures/transfer_v1/`) và synthetic generator cùng PR.
+1. Mở PR sửa file này, ghi rõ mục + tăng version.
+2. Cập nhật golden fixtures (`simulator/tests/fixtures/data_api_v1/`) và test cả hai phía trong cùng PR.
 3. Cả 4 owner (A–D) approve trước khi merge. Không có hot-fix âm thầm.
