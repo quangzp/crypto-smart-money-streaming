@@ -15,6 +15,7 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 - **AD4 — K8s kind/k3d single-node + Helm:** bắt buộc theo môn học; áp dụng cho **Bài 2** (bao gồm poller ingestion); stateful qua Bitnami charts, app qua Deployment; HPA thật cho rubric #8. **Bài 1 chạy hoàn toàn ngoài cluster, không Docker** — backfill CLI + mock Data API server (uvicorn) trên host; poller trỏ `API_BASE_URL` về host qua `host.k3d.internal`/CoreDNS (chốt T2.1).
 - **AD5 — Token whitelist v1:** ETH/USDT/USDC/WBTC — để `value_usd` có lịch sử giá sâu (CoinGecko/CryptoCompare free).
 - **AD6 — Infra freeze sau tuần 2:** pin version mọi thứ tuần 1; sau đó chỉ viết artifact.
+- **AD7 — Scaling model (chốt 30/09, sau review):** HPA/KEDA chỉ cho tầng stateless (poller; tín hiệu CPU + Kafka lag). Job streaming stateful **cấm HPA theo replica** (một query = một checkpoint) — scale bằng Spark native: `SparkApplication` (spark-operator, cluster mode) + dynamic allocation (`shuffleTracking.enabled`, min 1/max 3 executors) + graceful decommission (state store được migrate trước khi thu hồi executor). Trần parallelism = 12 partition `transfers.v1` + produce `key=address` (chốt trước lần chạy production đầu). `maxOffsetsPerTrigger` = backpressure; lag = tín hiệu scale chung.
 
 ## Task List
 
@@ -37,7 +38,7 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 
 ### Phase 2 — Dữ liệu chảy end-to-end (Tuần 2–3) → CP1
 
-- [ ] **T2.1 (A+B, L): Backfill + Ingestion.** (Bài 1) Backfill CLI scrape Etherscan thật → SQLite canonical (pace ≤5 req/s, retry/tenacity, resume — khung đã có). (Bài 2) Poller Deployment đọc Data API v1 → quality gate → raw zone + bronze → Kafka `transfers.v1`; join giá daily CoinGecko → `value_usd`.
+- [ ] **T2.1 (A+B, L): Backfill + Ingestion.** (Bài 1) Backfill CLI scrape Etherscan thật → SQLite canonical (pace ≤5 req/s, retry/tenacity, resume — khung đã có). (Bài 2) Poller Deployment đọc Data API v1 → quality gate → raw zone + bronze → Kafka `transfers.v1` (produce `key=address`, topic **12 partition** theo AD7); join giá daily CoinGecko → `value_usd`.
   - AC: ≥90% seed ví có ≥8 tuần dữ liệu; không violate rate limit (log pacing); resume không trùng; poller trong cluster với tới mock trên host được.
 - [ ] **T2.2 (A, M): Mock server + virtual clock.** Data API v1 (khung đã có: data plane `/v1/head` · `/v1/transfers`, control plane speed/seek/loop) + synthetic scenario seeding 4 kịch bản vào DB.
   - AC: 100x đạt ≥1.000 events/s qua HTTP; determinism (serve cùng window ở 1x và 100x → kết quả identical); thứ tự (block_number, log_index) tăng dần.
@@ -46,7 +47,7 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
   - AC: kill -9 giữa chừng → restart từ checkpoint, không mất event.
 - [ ] **T2.4 (C, M): Silver → Gold.** Transform + bảng gold cho alert & netflow; GE validation suite cơ bản vào CI.
   - AC: gold có dữ liệu sau khi replay synthetic; GE bắt được fixture lỗi.
-- [ ] **T2.5 (D, M): Observability skeleton + CI.** kube-prometheus-stack + Loki + Grafana; metrics cơ bản (ingest rate, consumer lag); CI chạy pytest + GE.
+- [ ] **T2.5 (D, M): Observability skeleton + CI.** kube-prometheus-stack + Loki + Grafana; metrics cơ bản (ingest rate, consumer lag — bật **kafka-exporter/JMX**, hiện `metrics.jmx.enabled: false`); CI chạy pytest + GE.
   - AC: Grafana thấy metrics; CI red khi test fail.
 
 > **Checkpoint 1 (cuối tuần 3):** mock server (seed synthetic + data backfill) chảy end-to-end: Data API v1 → poller Bài 2 (trên K8s) → Kafka → stream → silver/gold → MinIO/Postgres. Grafana thấy dòng chảy. Review cả team.
@@ -61,8 +62,8 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
   - AC: bảng số trước/sau ≥2 chỉ số cải thiện có chú thích; hit-rate xuất CSV + markdown.
 - [ ] **T3.4 (A, S): Late-arriving + DLQ tooling.** Chính sách late data (watermark/dedup cửa sổ), tool inspect + replay DLQ.
   - AC: message lỗi vào DLQ kèm lý do; tool replay DLQ chạy được.
-- [ ] **T3.5 (D, M): HPA + load test.** HPA trên stream consumer; load test = replay `--loop --speed 100x`; tuning resource requests/limits.
-  - AC: Grafana chụp được số replica tăng khi load; không OOM.
+- [ ] **T3.5 (D, M): Autoscaling + load test (theo AD7).** Deploy stream job qua spark-operator (`SparkApplication`, cluster mode); HPA/KEDA trên poller (tín hiệu CPU + Kafka lag); dynamic allocation min 1/max 3 executors + graceful decommission cho stream job; load test = replay `--loop --speed 100x`; tuning resource requests/limits.
+  - AC: Grafana chụp được (a) poller replicas tăng và (b) executor Spark tăng khi load; consumer lag hồi phục sau load; không OOM; kill-executor giữa chừng không mất state (decommission migrate state store thành công).
 - [ ] **T3.6 (D, M): Security & Governance.** RBAC, K8s Secrets (không secret nào trong git), MinIO bucket policy + SSE, TLS in-transit, audit log (bảng + Kafka audit topic).
   - AC: scan repo không có secret; audit log ghi được event "ai chạy job nào khi nào".
 
