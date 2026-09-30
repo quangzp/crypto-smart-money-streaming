@@ -11,10 +11,11 @@ nodes:
           memory: 256Mi
         kubeReserved:
           memory: 256Mi
+    # Chỉ mở MinIO/Postgres ra host cho công cụ dev.
+    # 31092 (Kafka external) đã bỏ: kiến trúc v2 — poller ingestion chạy trong cluster,
+    # mock Data API của Bài 1 chạy trên host, pod trỏ tới host qua k3d host.k3d.internal
+    # hoặc CoreDNS rewrite (chốt ở T2.1). Chiều pod→host không dùng extraPortMappings.
     extraPortMappings:
-      - containerPort: 31092
-        hostPort: 31092
-        protocol: tcp
       - containerPort: 31000
         hostPort: 31000
         protocol: tcp
