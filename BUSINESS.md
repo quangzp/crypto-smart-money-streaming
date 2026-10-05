@@ -144,3 +144,39 @@ Hai bài toán được thiết kế để bổ trợ cho nhau ở hai cấp đ�
 1. **Độ chính xác định danh (Label Precision):** Toàn bộ giao dịch kích hoạt cảnh báo phải trỏ chính xác về tên quỹ và tên sàn, loại bỏ tối đa các giao dịch giữa các ví nhỏ lẻ thông thường.
 2. **Khả năng giảm thiểu cảnh báo giả (False Positive Reduction):** Thuật toán phân biệt được giữa việc "nạp sàn để bán" với việc "chuyển nội bộ giữa các ví lạnh của cùng một quỹ".
 3. **Tính kịp thời của chỉ số Net Flow:** Chỉ số Net Flow phải phản ánh liên tục trạng thái âm/dương theo từng bước trượt thời gian, giúp nhận diện sớm bước chuyển pha của dòng tiền Smart Money.
+
+---
+
+## 7. Phụ lục — Yêu cầu chất lượng & Mở rộng (Cập nhật 2026-10-05)
+
+> **Ngày cập nhật:** 05/10/2026.
+> **Lý do:** kết quả nghiên cứu sản phẩm nghiệp vụ thực tế (Whale Alert, Glassnode, CryptoQuant, Nansen, Arkham) và các hệ thống production (Uber, Twitter, Netflix) cho thấy ba bài toán gốc cần được bổ trợ bởi các **yêu cầu chất lượng đo được** để nền tảng dữ liệu chứng minh giá trị. Phần này **không thay đổi số bài toán nghiệp vụ (vẫn 3)** — mọi mở rộng đều là thuộc tính chất lượng gắn lên đầu ra hiện có.
+
+### 7.1. Nguyên tắc phân lớp
+
+- **Lớp nghiệp vụ:** 3 bài toán ở mục 3, 4 và alpha analysis giữ nguyên.
+- **Lớp hệ thống:** mỗi yêu cầu chất lượng dưới đây được hiện thực hóa bằng một cơ chế dữ liệu, không tạo sản phẩm nghiệp vụ mới.
+
+### 7.2. Yêu cầu chất lượng → Cơ chế hiện thực
+
+| Yêu cầu chất lượng | Cơ chế | Gắn với bài toán |
+|---|---|---|
+| Giảm cảnh báo giả (Success Metric #2) ở mức **đo định lượng được** | Ngưỡng động z-score theo baseline per entity: batch tính median/MAD theo giờ-trong-ngày → broadcast vào stream; severity theo z-score | Bài toán 1 |
+| Phát hiện **"dump qua trung gian"** (kịch bản seed số 3 hiện chưa bị rule gốc bắt được: `To = OTHER`) | Multi-hop path detection: session window theo địa chỉ trung gian, alert kèm **confidence score** (số hop, tỉ lệ value forward, độ trễ) | Bài toán 1 (mở rộng) |
+| Tín hiệu phải có **trạng thái tin cậy** (dữ liệu trễ/trùng, label thay đổi theo thời gian) | Signal lifecycle: `provisional → final`; batch cuối ngày đối soát lại từ dữ liệu gốc và đè lên bản provisional | Bài toán 1 & 2 |
+| Ngữ cảnh quyết định: "$1M là 1% hay 50% holdings của quỹ?" | Holdings snapshot per entity + enrich `exposure_pct` vào alert/NetFlow | Bài toán 1 & 2 |
+| Bức tranh dòng tiền **thị trường tổng thể** per token | Token NetFlow index — cùng công thức bài toán 2, chỉ đổi aggregation từ per-entity sang per-token — kèm percentile lịch sử 90 ngày | Bài toán 2 (mở rộng) |
+| Đo **độ tin cậy tín hiệu** thành chỉ số công bố được | Reliability score: tỉ lệ `% provisional == final` sau mỗi batch đối soát | Bài toán 3 (alpha) |
+
+### 7.3. Cơ sở thực tế của việc cập nhật (tóm tắt nghiên cứu)
+
+- **Glassnode** công bố dữ liệu exchange metrics của mình là *mutable: recent data points may revise as labels update* → restatement dữ liệu gần đây là chuẩn ngành, không phải điểm yếu.
+- **Whale Alert**: alert sai tháng 4/2022 (6.800 BTC "rời ví Mt.Gox" — thực chất là chuyển nội bộ giữa các ví sàn) gây hoang mang thị trường → chứng minh giá trị của việc loại chuyển nội bộ và của tầng đối soát tín hiệu.
+- **CryptoQuant**: công thức `NetFlow = Inflow − Outflow` khớp đúng bài toán 2; chỉ số Exchange Whale Ratio (top-10 inflow / tổng inflow) là byproduct rẻ tiền có thể thêm sau.
+- **Twitter**: nghiệm thu pipeline mới bằng tỉ lệ khớp stream-vs-batch (>95%) → tiền lệ trực tiếp cho Reliability Score.
+- **Nansen / Arkham**: label ví là suy diễn có mức độ tin cậy, cần phiên bản hóa → Label Registry nên lưu `label_version`/`confidence`.
+
+### 7.4. Điều chỉnh Success Metrics (bổ sung, không thay thế)
+
+4. **Tỉ lệ khớp provisional vs final ≥ 95%** sau mỗi chu kỳ đối soát (mẫu theo Twitter).
+5. **Giảm tỷ lệ cảnh báo giả đo được**: hit-rate của ngưỡng adaptive so với ngưỡng tĩnh $1M trong alpha analysis.
