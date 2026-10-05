@@ -108,3 +108,82 @@ Xem `tasks/plan.md` (chi tiết task, acceptance criteria) và `tasks/todo.md` (
 ## 8. Not Doing
 
 Multi-chain · Telegram trading bot · behavioral whale discovery / wallet clustering tự động · ML trên tín hiệu · API dữ liệu trả phí · K8s multi-node HA thật (HA chỉ ở mức config) · nâng cấp version giữa chừng (infra freeze).
+
+---
+
+## 9. Phụ lục cập nhật 2026-10-05 — Năng lực hệ thống, SLO, Load Profiles
+
+> **Ngày cập nhật:** 05/10/2026.
+> **Lý do:** (1) nghiên cứu case production thực tế — Uber (Kappa+/backfill), Twitter (nghiệm thu bằng % khớp stream-vs-batch), Netflix (side inputs), Glassnode/CryptoQuant (netflow methodology, restatement), Whale Alert (anti-pattern alert sai), Nansen/Arkham (label confidence), fraud-detection production (ING, PayPal, Kakao Games — pattern batch baseline → broadcast vào stream); (2) định hướng trình bày cho bài tập bigdata: **nghiệp vụ = workload generator, nền tảng = đóng góp chính**. Không đổi stack, không đổi biên giới Data API v1, không đổi 3 bài toán nghiệp vụ (xem phụ lục mục 7 BUSINESS.md cùng ngày). Phần này bổ sung kế hoạch kỹ thuật.
+
+### 9.1. Nguyên tắc trình bày: hệ thống là nhân vật chính
+
+- Mỗi chương báo cáo mở bằng **requirement hệ thống** (SLO), đóng bằng số đo; nghiệp vụ chỉ xuất hiện giữa chương như test case.
+- Mọi chart Grafana gắn **nhãn kép**: trục là metric hệ thống (lag, latency, executor count), annotation là sự kiện nghiệp vụ ("Wintermute burst", "late-data wave").
+- Đặt tên module theo năng lực (`stream/`, `reconciliation/`), không theo domain (`whale-detection/`). Domain chỉ nằm ở rule config và gold table.
+
+### 9.2. Workstream kỹ thuật: 3 nghiệp vụ + 4 cơ chế chất lượng
+
+| # | Workstream | Tầng | Năng lực hệ thống mua | Rubric | Owner | Ưu tiên |
+|---|---|---|---|---|---|---|
+| 1 | Whale-to-Exchange Alert (gốc) | Stream | Low-latency exactly-once detection — baseline đo mọi thứ khác | #3, #6 | C | P0 |
+| 2 | NetFlow Windowing (gốc) | Stream | Stateful event-time windowing + watermark, managed state | #3 | C | P0 |
+| 3 | Signal Lifecycle `provisional→final` ⭐ | Stream+Batch+Serving | Reconciliation 2 pipeline độc lập, MERGE idempotent, late-data policy, **bằng chứng correctness** | #1, #9, #11 | B+D | **P0 — điểm lambda** |
+| 4 | Adaptive threshold (z-score baseline) ⭐ | Batch→Stream | Batch nuôi stream: gold baseline broadcast join; benchmark broadcast vs shuffle | #2, #6, #9 | C+D | **P0 — điểm lambda** |
+| 5 | Multi-hop dump detection + confidence ⭐ | Stream | Sessionization stateful (`flatMapGroupsWithState`), DLQ có việc thật | #3, #9 | C | P1 |
+| 6 | Holdings snapshot + exposure % ⭐ | Batch+Serving | Full reprocessing master dataset, Delta time travel, benchmark partition/zstd | #2, #4, #11 | D | P1 |
+| 7 | Token NetFlow index + percentile + leaderboard ⭐ | Batch+Serving | Gold aggregation, hot/cold split, Redis cache có việc thật | #4, #6 | D | P2 |
+
+⭐ = bổ sung so với thiết kế gốc. Bài 3 + 4 + 6 là bộ ba khiến kiến trúc **phải là lambda** (batch view chính xác-trễ + speed view nhanh-có-thể-sai + serving merge — đúng định nghĩa Marz & Warren).
+
+**Thứ tự cắt nếu kẹt tiến độ:** 7 → 5 → 6. Tuyệt đối giữ 3 và 4.
+
+**Byproduct miễn phí** (nhắc trong demo, không tính scope): dormant-whale flag (từ bài 6), Exchange Whale Ratio top-10 (từ bài 2), whale cost-basis `cumsum(price×vol)/cumsum(vol)` (từ bronze, bổ trợ alpha).
+
+### 9.3. SLO của nền tảng (hệ thống hứa bằng số)
+
+| SLO | Mục tiêu | Đo ở đâu |
+|---|---|---|
+| E2E alert latency (event → dashboard) | p95 < 30s @ replay 100x | Prometheus theo stage |
+| NetFlow freshness (window đóng → serving) | p95 < 60s | Grafana |
+| Correctness | 0 duplicate / 0 mất qua pod-kill drill; `% provisional == final ≥ 95%` | Audit log + reliability score |
+| Throughput ceiling | max msg/s trước khi lag không hồi phục | Load test |
+| Recovery time (kill executor/broker giữa burst) | < 2 min, checkpoint khớp | Drill + Spark UI |
+| Elastic response | executor 1→3, poller replica ↑, lag hồi phục < 5 min sau burst | Grafana |
+
+Chi tiết đo lường sẽ tách thành `docs/design/slo.md` khi triển khai (T2).
+
+### 9.4. Load Profiles — "Market Event Day" (1 kịch bản replay duy nhất)
+
+Nghiệp vụ thiết kế hình dạng tải để test hệ thống, map thẳng vào 4 kịch bản seed có sẵn:
+
+| Giai đoạn | Kịch bản seed | Test năng lực hệ thống |
+|---|---|---|
+| Steady state | Chuyển nền đều | Baseline latency SLO |
+| Flash dump burst (10x / 2 phút) | Nhiều quỹ xả cùng lúc | HPA/KEDA poller, dynamic allocation, backpressure `maxOffsetsPerTrigger` |
+| Late-data wave (trễ 15–40 phút) | Sự kiện trễ do pace Etherscan | Watermark, event-time windowing, reconciliation |
+| Poison records | Schema lỗi, trùng `tx_hash` | Quality gate, DLQ + auto-replay |
+| Chaos drill | Kill executor/broker giữa burst | Exactly-once checkpoint, RTO < 2 min |
+| Nightly batch | Đối soát cuối ngày | Final rebuild, reliability % |
+
+Sẽ tách thành `docs/design/load-profiles.md` khi triển khai (T3).
+
+### 9.5. Ma trận bằng chứng định lượng theo rubric
+
+| # | Bằng chứng cần có |
+|---|---|
+| 1 | Dup rate sau quality gate ≈ 0%; late-data % xử lý đúng event-time; DLQ count + auto-replay |
+| 2 | Bảng benchmark AQE on/off, broadcast vs shuffle, zstd vs snappy |
+| 3 | Pod-kill drill: input count == output count; checkpoint restore time |
+| 4 | Kích thước/query time bronze→gold; hot/cold hit rate |
+| 5 | Circuit breaker mở khi mock API chết → poller sống; retry p95 |
+| 6 | Latency breakdown theo tầng; Redis hit % (before/after) |
+| 7 | RCA post-mortem có timeline từ Grafana/Loki |
+| 8 | Đồ thị burst: replicas/executors ↑, lag hồi phục < 5 min |
+| 9 | GE suite trong CI; determinism test; reliability % speed-vs-batch |
+| 10 | Audit log truy vết được; secret không nằm trong image |
+| 11 | RTO/RPO đo được mỗi drill; demo time-travel rebuild |
+
+### 9.6. Mở rộng mục Not Doing (theo nghiên cứu 2026-10-05)
+
+Bổ sung vào danh sách mục 8: stablecoin mint/burn monitoring (cần nguồn ngoài `transfers.v1`, phá biên giới Data API v1) · mempool surveillance kiểu Blocknative (cần node/websocket nguồn) · TimescaleDB (Postgres partition + Delta gold đủ ở scale này) · ML scoring / feature store (z-score baseline đã chiếm 80% giá trị "ML nhẹ" mà không cần model serving infra).
