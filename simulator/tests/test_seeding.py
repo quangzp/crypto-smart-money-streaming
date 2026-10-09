@@ -29,6 +29,7 @@ def _seed(tmp_path: Path, name: str, seed: int) -> None:
         seed=seed,
         addresses_path=SEED_YAML,
         out_path=tmp_path / f"{name}.json",
+        stream_path=tmp_path / f"{name}.jsonl",
         start_block=START_BLOCK,
     )
 

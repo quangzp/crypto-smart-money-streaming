@@ -1,4 +1,4 @@
-"""Ghi kịch bản synthetic vào SQLite + xuất expected outputs cho Bài 2."""
+"""Ghi kịch bản synthetic vào SQLite + xuất stream và expected outputs cho Bài 2."""
 
 from __future__ import annotations
 
@@ -7,6 +7,41 @@ from pathlib import Path
 
 from simulator.db import record_scenario, upsert_transfers
 from simulator.seeding.scenarios import Scenario
+
+STREAM_FIELDS = (
+    "tx_hash",
+    "log_index",
+    "block_number",
+    "block_time",
+    "from_address",
+    "to_address",
+    "token_symbol",
+    "token_address",
+    "amount_raw",
+    "decimals",
+)
+
+
+def stream_rows(scenarios: list[Scenario]) -> list[dict]:
+    """Toàn bộ transfer của 4 kịch bản theo thứ tự sự kiện (block_number, log_index)."""
+    rows: dict[tuple[str, int], dict] = {}
+    for scenario in scenarios:
+        for row in scenario.rows:
+            rows[(row["tx_hash"], row["log_index"])] = {field: row[field] for field in STREAM_FIELDS}
+    return sorted(
+        rows.values(),
+        key=lambda row: (row["block_number"], row["log_index"], row["tx_hash"]),
+    )
+
+
+def write_stream(scenarios: list[Scenario], path: Path) -> Path:
+    """Xuất stream JSONL — mỗi dòng 1 transfer, replay được không cần mock server."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        json.dumps(row, sort_keys=True, separators=(",", ":")) for row in stream_rows(scenarios)
+    ]
+    path.write_text("\n".join(lines) + "\n" if lines else "", encoding="utf-8")
+    return path
 
 
 def seed_scenarios(conn, scenarios: list[Scenario], seed: int) -> int:
