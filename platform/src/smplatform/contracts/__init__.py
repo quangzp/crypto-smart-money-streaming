@@ -1,4 +1,4 @@
-from contracts.transfer import (
+from smplatform.contracts.transfer import (
     SCHEMA_VERSION,
     SOURCES,
     TOKEN_WHITELIST,
