@@ -25,16 +25,16 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 
 - [x] **T1.1 (All, S): Repo bootstrap.** Python 3.12 monorepo 2 module — `simulator/` (Bài 1, owner A) và `platform/` (Bài 2, owner B/C/D), build 2 image riêng; dùng chung `contracts/` + `config/` + `tests/fixtures/`; `infra/` (k8s + helm); pytest, ruff, pre-commit, docker-compose.dev.yml theo profiles.
   - AC: `pytest` chạy sạch từ repo mới clone; CI (GitHub Actions) xanh trên PR.
-- [ ] **T1.2 (All, S): Boundary contract + Transfer schema v1.** Chốt `boundary-contract.md` thành code: v1 = pydantic `Transfer`; **v2.0 = Data API tự định nghĩa do Bài 1 phục vụ** — Transfer chuyển thành schema nội bộ Bài 2 (`platform/src/smplatform/contracts/`), golden fixtures theo theo hai phía (transfer_v1 nội bộ + data_api_v1 qua biên giới).
-  - AC: parse đúng fixture v1; message sai schema bị từ chối kèm lý do; mock server trả đúng shape data_api_v1. *Đây là task chặn mọi task khác.*
-- [ ] **T1.3 (A, M): Seed list từ eth-labels.** Pull dataset `dawsbot/eth-labels` (chainId=1), chọn ~100–300 ví (quỹ/MM + CEX hot/deposit), mapping sơ bộ `FUND_MM|CEX|OTHER`, xuất `config/seed_addresses.yaml` (address, entity_name, entity_type, source_label).
-  - AC: ≥100 ví có nhãn; mỗi CEX lớn (Binance/Coinbase/OKX/Bybit) ≥5 ví; sample tay 20 nhãn map đúng.
-- [ ] **T1.4 (D, M): Cluster + stateful services.** kind/k3d cluster, Helm install Kafka (Bitnami), MinIO, Postgres; namespace + resource quota; kiểm chứng RAM.
-  - AC: pod tất cả services Ready; tạo topic `transfers.v1` + `transfers.v1.dlq` thành công; ghi RAM thực tế vào doc.
-- [ ] **T1.5 (B, M): Synthetic Generator v0.** 4 kịch bản: ① dump trực tiếp $5M ② chuyển nội bộ cùng quỹ ③ dump qua ví trung gian ④ inflow+outflow hỗn hợp; deterministic (seed), xuất stream + expected outputs JSON.
-  - AC: cùng seed → cùng output; ② phải được đánh dấu "phải bị loại" trong expected.
-- [ ] **T1.6 (C, M): Bronze trên Delta/MinIO.** Schema bronze + write/read util (partition `date`), nạp sample synthetic.
-  - AC: đọc lại byte-identical; time travel đọc được phiên cũ.
+- [x] **T1.2 (All, S): Boundary contract + Transfer schema v1.** Chốt `boundary-contract.md` thành code: v1 = pydantic `Transfer`; **v2.0 = Data API tự định nghĩa do Bài 1 phục vụ** — Transfer chuyển thành schema nội bộ Bài 2 (`platform/src/smplatform/contracts/`), golden fixtures theo theo hai phía (transfer_v1 nội bộ + data_api_v1 qua biên giới).
+  - AC: parse đúng fixture v1; message sai schema bị từ chối kèm lý do; mock server trả đúng shape data_api_v1. *Đây là task chặn mọi task khác.* ✅ verified: fixtures 4 valid + 12 invalid, `test_transfer_v1_valid/invalid.py` + `test_data_api_contract.py` xanh (py3.12, 2026-10-10).
+- [x] **T1.3 (A, M): Seed list từ eth-labels.** Pull dataset `dawsbot/eth-labels` (chainId=1), chọn ~100–300 ví (quỹ/MM + CEX hot/deposit), mapping sơ bộ `FUND_MM|CEX|OTHER`, xuất `config/seed_addresses.yaml` (address, entity_name, entity_type, source_label).
+  - AC: ≥100 ví có nhãn; mỗi CEX lớn (Binance/Coinbase/OKX/Bybit) ≥5 ví; sample tay 20 nhãn map đúng. ✅ verified: 170 ví (FUND_MM 78 · CEX 88 · OTHER 4; Binance 13/Coinbase 18/OKX 10/Bybit 8), `test_seed_addresses.py` assert trọn AC.
+- [x] **T1.4 (D, M): Cluster + stateful services.** kind/k3d cluster, Helm install Kafka (Bitnami), MinIO, Postgres; namespace + resource quota; kiểm chứng RAM.
+  - AC: pod tất cả services Ready; tạo topic `transfers.v1` + `transfers.v1.dlq` thành công; ghi RAM thực tế vào doc. ✅ verified: `docs/design/infra-ram.md` ĐẠT 2026-09-28 (~1.6 GiB idle, smoke produce/consume OK).
+- [x] **T1.5 (B, M): Synthetic Generator v0.** 4 kịch bản: ① dump trực tiếp $5M ② chuyển nội bộ cùng quỹ ③ dump qua ví trung gian ④ inflow+outflow hỗn hợp; deterministic (seed), seed vào SQLite của simulator (Bài 1, theo AD1/AD4) + xuất expected outputs JSON qua `simulator.seeding.cli` (code: `simulator/src/simulator/seeding/`).
+  - AC: cùng seed → cùng output; ② phải được đánh dấu "phải bị loại" trong expected. ✅ verified: `test_seeding.py` + `test_determinism.py` (12 test) xanh 2026-10-09.
+- [x] **T1.6 (C, M): Bronze trên Delta/MinIO.** Schema bronze + write/read util (partition `date`), nạp sample synthetic — delta-rs (`deltalake`), Delta protocol chuẩn để Spark T2.3/T2.4 đọc cùng bảng; CLI `smplatform.ingest.bronze_cli` (code: `platform/src/smplatform/ingest/bronze.py`).
+  - AC: đọc lại byte-identical; time travel đọc được phiên cũ. ✅ verified: `test_bronze.py` (5 test: roundtrip identical · time travel v0 · partition prune · append-only · CLI) xanh trên Python 3.12, 2026-10-10.
 
 ### Phase 2 — Dữ liệu chảy end-to-end (Tuần 2–3) → CP1
 

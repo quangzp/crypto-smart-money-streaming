@@ -9,9 +9,9 @@
 - [x] T1.2 (All) Boundary contract → code: pydantic `Transfer` v1 + golden fixtures  ⛔ blocker (code: `platform/src/smplatform/contracts/`, fixtures: `platform/tests/fixtures/transfer_v1/`) · **v2.0: biên giới đổi sang Data API tự định nghĩa (`boundary-contract.md`), fixtures biên giới: `simulator/tests/fixtures/data_api_v1/`**
 - [x] T1.3 (A) Seed list từ eth-labels → `config/seed_addresses.yaml` (170 ví: FUND_MM 78 · CEX 88 · OTHER 4; Binance 13/Coinbase 18/OKX 10/Bybit 8) (code: `scripts/build_seed_addresses.py`, test: `tests/test_seed_addresses.py`)
 - [x] T1.4 (D) Cluster kind/k3d + Helm (Kafka/MinIO/Postgres) + topics + kiểm chứng RAM (kind v0.33 + node v1.34.0; manifests: `infra/k8s/`, values: `infra/helm/`, scripts: `scripts/cluster-up.ps1|.sh`; images pinned `bitnamilegacy` — chi tiết + số RAM: `docs/design/infra-ram.md`)
-- [ ] T1.5 (B) Synthetic Generator v0: 4 kịch bản + expected outputs (deterministic)
-- [ ] T1.6 (C) Bronze Delta/MinIO: schema + read/write + time travel
-- [ ] T1.7 (D) Pin version toàn bộ (helm chart, image, spark) → ghi vào `docs/design/versions.md` · **INFRA FREEZE từ đầu tuần 2**
+- [x] T1.5 (B) Synthetic Generator v0: 4 kịch bản + expected outputs (deterministic) (code: `simulator/src/simulator/seeding/`, CLI: `python -m simulator.seeding.cli --out config/expected_outputs.json`, test: `simulator/tests/test_seeding.py` + `test_determinism.py` — 12/12 xanh; seed vào SQLite + xuất JSON theo AD1/AD4)
+- [x] T1.6 (C) Bronze Delta/MinIO: schema + read/write + time travel (code: `platform/src/smplatform/ingest/bronze.py` — delta-rs, partition `date`, time travel theo `version`; CLI: `python -m smplatform.ingest.bronze_cli --input <fixtures> --uri s3://bronze/transfers`; test: `platform/tests/test_bronze.py` 5/5 xanh trên py3.12)
+- [x] T1.7 (D) Pin version toàn bộ (helm chart, image, spark) → ghi vào `docs/design/versions.md` · **INFRA FREEZE từ đầu tuần 2** (spark: mục tiêu Spark 3.5.x + delta-spark, chốt chính thức tại T2.3 trước lần chạy production đầu)
 
 ## Tuần 2–3 → CP1
 
