@@ -1,84 +1,112 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Dựng toàn bộ hạ tầng Smart Money Platform (idempotent — chạy lại an toàn).
+#
+#   ./scripts/cluster-up.sh            # staging: kind 1 control-plane + 3 worker trên máy này
+#   ./scripts/cluster-up.sh prod       # prod: kubectl context đang trỏ GKE, REGISTRY=<Artifact Registry>
+#
+# Thứ tự (theo phụ thuộc):
+#   0. cluster + registry (staging)  →  build/push image tự dựng
+#   1. Namespace, PriorityClass  →  Secret ngẫu nhiên
+#   2. monitoring (CRD ServiceMonitor phải có trước các chart khác)
+#   3. kho dữ liệu: ZooKeeper, Kafka, Cassandra, Redis, Postgres, MinIO + spark-operator, Loki, Alloy
+#   4. HDFS HA + Hive Metastore + RBAC + Job khởi tạo (kustomize overlay theo môi trường)
+#   5. Airflow + kafka-exporter
+#   6. chờ mọi thứ Ready → Job topic/HDFS/schema hoàn tất → in endpoint
+# Kiểm tra sau khi dựng: ./scripts/smoke-test.sh
+source "$(dirname "$0")/lib/common.sh"
+source "$ROOT/scripts/lib/secrets.sh"
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CLUSTER="smart-money"
-NS="smart-money"
-KAFKA_CHART_VERSION="32.4.3"
-MINIO_CHART_VERSION="17.0.21"
-POSTGRESQL_CHART_VERSION="16.4.14"
-METRICS_SERVER_CHART_VERSION="3.14.0"
-LOCAL_PATH_VERSION="v0.0.30"
+ENV_NAME="${1:-${ENV_NAME:-staging}}"
+export ENV_NAME
+[ -d "$ROOT/infra/k8s/overlays/$ENV_NAME" ] || die "môi trường '$ENV_NAME' không tồn tại (staging|prod)"
+need kubectl
+need helm
+need docker
 
-step() { printf '\n==> %s\n' "$*"; }
-
-step "1/9 kind cluster ($CLUSTER)"
-if kind get clusters | grep -qx "$CLUSTER"; then
-    echo "cluster '$CLUSTER' already exists"
+if [ "$ENV_NAME" = "staging" ]; then
+    need kind
+    source "$ROOT/scripts/lib/kind.sh"
+    ensure_registries
+    ensure_kind_cluster
+    configure_node_registries
+    size_worker_nodes
+    "$ROOT/scripts/build-images.sh"
 else
-    kind create cluster --name "$CLUSTER" --config "$ROOT/infra/k8s/kind-config.yaml"
+    ctx="$(kubectl config current-context)"
+    [[ "$ctx" != kind-* ]] || die "ENV=prod nhưng context hiện tại là '$ctx'"
+    [ "$REGISTRY" != "localhost:5001" ] || die "prod cần REGISTRY=<Artifact Registry> (xem deployment.md §Prod)"
+    warn "prod: chưa kiểm chứng trên cloud — đọc docs/design/deployment.md trước khi chạy"
 fi
 
-step "2/9 storage class local-path (default)"
-SC_NAMES="$(kubectl get sc -o jsonpath='{range .items[*]}{.provisioner}{"\n"}{end}')"
-if ! echo "$SC_NAMES" | grep -q 'rancher.io/local-path'; then
-    kubectl apply -f "https://raw.githubusercontent.com/rancher/local-path-provisioner/$LOCAL_PATH_VERSION/deploy/local-path-storage.yaml"
-fi
-DEFAULT_SC="$(kubectl get sc -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}' | head -n 1)"
-if [ -z "$DEFAULT_SC" ]; then
-    TARGET="$(kubectl get sc -o jsonpath='{range .items[*]}{.metadata.name}={.provisioner}{"\n"}{end}' | grep 'rancher.io/local-path' | head -n 1 | cut -d= -f1)"
-    kubectl annotate sc "$TARGET" storageclass.kubernetes.io/is-default-class=true --overwrite
-    DEFAULT_SC="$TARGET"
-fi
-echo "default storage class: $DEFAULT_SC"
-
-step "3/9 namespace + resourcequota + limitrange"
-kubectl apply -f "$ROOT/infra/k8s/00-namespace.yaml"
-kubectl apply -f "$ROOT/infra/k8s/01-resourcequota.yaml"
-kubectl apply -f "$ROOT/infra/k8s/02-limitrange.yaml"
-
-step "4/9 helm repos"
-helm repo add bitnami https://charts.bitnami.com/bitnami --force-update
-helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ --force-update
-helm repo update
-
-step "5/9 install postgresql (chart $POSTGRESQL_CHART_VERSION)"
-helm upgrade --install postgresql bitnami/postgresql --version "$POSTGRESQL_CHART_VERSION" -n "$NS" -f "$ROOT/infra/helm/values-postgresql.yaml"
-
-step "6/9 install minio (chart $MINIO_CHART_VERSION)"
-helm upgrade --install minio bitnami/minio --version "$MINIO_CHART_VERSION" -n "$NS" -f "$ROOT/infra/helm/values-minio.yaml"
-
-step "7/9 install kafka (chart $KAFKA_CHART_VERSION)"
-helm upgrade --install kafka bitnami/kafka --version "$KAFKA_CHART_VERSION" -n "$NS" -f "$ROOT/infra/helm/values-kafka.yaml"
-
-step "8/9 install metrics-server (chart $METRICS_SERVER_CHART_VERSION)"
-helm upgrade --install metrics-server metrics-server/metrics-server --version "$METRICS_SERVER_CHART_VERSION" -n metrics-server --create-namespace --set args[0]=--kubelet-insecure-tls
-
-step "9/9 wait for pods ready in $NS"
-deadline=$((SECONDS + 600))
-while true; do
-    total=$(kubectl get pods -n "$NS" --no-headers 2>/dev/null | grep -c . || true)
-    ready=$(kubectl get pods -n "$NS" --no-headers 2>/dev/null | awk '$2 ~ /^[0-9]+\/[0-9]+$/ { split($2, a, "/"); if (($3 == "Running" && a[1] == a[2] && a[1] > 0) || $3 == "Completed") c++ } END { print c + 0 }')
-    if [ "$total" -gt 0 ] && [ "$ready" -eq "$total" ]; then echo "all $total pods ready"; break; fi
-    if [ "$SECONDS" -gt "$deadline" ]; then kubectl get pods -n "$NS"; echo "timeout waiting for pods ready" >&2; exit 1; fi
-    sleep 5
+step "kiểm tra tag image overlay khớp infra/versions.env"
+for ref in "$IMG_HADOOP" "$IMG_HIVE_METASTORE"; do
+    grep -q "newTag: ${ref##*:}" "$ROOT/infra/k8s/overlays/$ENV_NAME/kustomization.yaml" \
+        || die "overlays/$ENV_NAME lệch tag với versions.env ($ref)"
 done
+grep -q "tag: ${IMG_AIRFLOW##*:}" "$ROOT/infra/helm/airflow/values.yaml" || die "airflow tag lệch versions.env"
+info "OK"
 
-step "create topics (Job kafka-topics-init)"
-kubectl delete job kafka-topics-init -n "$NS" --ignore-not-found
-kubectl apply -f "$ROOT/infra/k8s/kafka-topics-job.yaml"
-kubectl wait --for=condition=complete job/kafka-topics-init -n "$NS" --timeout=300s
-kubectl logs job/kafka-topics-init -n "$NS"
+step "1. Namespace + PriorityClass"
+kubectl apply -k "$ROOT/infra/k8s/cluster" >/dev/null
+ensure_secrets
 
-step "smoke produce/consume transfers.v1"
-KPOD="$(kubectl get pods -n "$NS" -l app.kubernetes.io/name=kafka -o jsonpath='{.items[0].metadata.name}')"
-kubectl exec -n "$NS" "$KPOD" -- bash -c "echo smoke-test-message | kafka-console-producer.sh --bootstrap-server localhost:9092 --topic transfers.v1"
-GOT="$(kubectl exec -n "$NS" "$KPOD" -- kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic transfers.v1 --partition 0 --offset earliest --max-messages 1 --timeout-ms 30000)"
-echo "consumed: $GOT"
-if [ "$GOT" != "smoke-test-message" ]; then echo "smoke test failed" >&2; exit 1; fi
+step "helm repos"
+helm repo add bitnami https://charts.bitnami.com/bitnami --force-update >/dev/null
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update >/dev/null
+helm repo add grafana https://grafana.github.io/helm-charts --force-update >/dev/null
+helm repo add spark-operator https://kubeflow.github.io/spark-operator --force-update >/dev/null
+helm repo add apache-airflow https://airflow.apache.org --force-update >/dev/null
+helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ --force-update >/dev/null
+helm repo update >/dev/null
 
-step "summary"
-kubectl get all -n "$NS"
-kubectl describe resourcequota -n "$NS"
-echo
-echo "T1.4 cluster is up. Topics: transfers.v1, transfers.v1.dlq"
+step "2. monitoring (Prometheus Operator CRD trước)"
+[ "$ENV_NAME" = "staging" ] && helm_up metrics-server metrics-server/metrics-server "$CHART_METRICS_SERVER" kube-system metrics-server
+helm_up kube-prometheus-stack prometheus-community/kube-prometheus-stack "$CHART_KUBE_PROMETHEUS_STACK" "$MON_NS" kube-prometheus-stack \
+    --wait --timeout 10m
+
+step "3. kho dữ liệu + spark-operator + log"
+helm_up zookeeper bitnami/zookeeper "$CHART_ZOOKEEPER" "$NS" zookeeper
+helm_up kafka bitnami/kafka "$CHART_KAFKA" "$NS" kafka
+helm_up cassandra bitnami/cassandra "$CHART_CASSANDRA" "$NS" cassandra
+helm_up redis bitnami/redis "$CHART_REDIS" "$NS" redis
+helm_up postgresql bitnami/postgresql "$CHART_POSTGRESQL" "$NS" postgresql
+helm_up minio bitnami/minio "$CHART_MINIO" "$NS" minio
+helm_up spark-operator spark-operator/spark-operator "$CHART_SPARK_OPERATOR" "$SPARK_OP_NS" spark-operator
+helm_up loki grafana/loki "$CHART_LOKI" "$MON_NS" loki
+helm_up alloy grafana/alloy "$CHART_ALLOY" "$MON_NS" alloy
+
+step "4. HDFS HA + Hive Metastore + Job khởi tạo (overlays/$ENV_NAME)"
+# Job là bất biến → xóa bản cũ (nếu còn) để áp lại được
+kubectl delete job -n "$NS" -l app.kubernetes.io/component=bootstrap --ignore-not-found >/dev/null
+kubectl apply -k "$ROOT/infra/k8s/overlays/$ENV_NAME" >/dev/null
+info "đã áp manifest"
+
+step "5. Airflow + kafka-exporter"
+helm_up airflow apache-airflow/airflow "$CHART_AIRFLOW" "$NS" airflow \
+    --set "createUserJob.defaultUser.password=$(secret_value "$NS" airflow-secrets admin-password)"
+helm_up kafka-exporter prometheus-community/prometheus-kafka-exporter "$CHART_KAFKA_EXPORTER" "$MON_NS" kafka-exporter
+
+step "6. chờ toàn bộ workload Ready (lần đầu ~10–15 phút: kéo image + Cassandra khởi động tuần tự)"
+for ns in "$NS" "$SPARK_OP_NS" "$MON_NS"; do
+    for res in $(kubectl get statefulset,deployment -n "$ns" -o name); do
+        wait_rollout "$ns" "$res" 1200s
+    done
+done
+wait_job "$NS" kafka-topics-init
+wait_job "$NS" hdfs-bootstrap
+wait_job "$NS" hive-metastore-schema
+
+step "xong — cluster $ENV_NAME"
+kubectl get pods -n "$NS" -o wide --sort-by=.spec.nodeName | awk '{print $1, $2, $3, $7}' | column -t
+if [ "$ENV_NAME" = "staging" ]; then
+    cat <<EOF
+
+  Grafana     http://localhost:30300   (./scripts/credentials.sh để xem mật khẩu)
+  Airflow     http://localhost:30880
+  MinIO       http://localhost:31001   (console) · API localhost:31000
+  Cassandra   localhost:30942          (cqlsh)
+  HDFS UI     kubectl -n $NS port-forward hdfs-namenode-0 9870
+
+  Kiểm tra:   ./scripts/smoke-test.sh
+EOF
+fi

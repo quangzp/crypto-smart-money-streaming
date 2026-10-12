@@ -1,0 +1,56 @@
+# SparkApplication chạy infra/k8s/smoke/spark_smoke.py (script mount từ ConfigMap spark-smoke).
+# __SPARK_IMAGE__ / __RUN_ID__ được scripts/smoke-test.sh thay trước khi apply.
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: infra-smoke-__RUN_ID__
+  namespace: smart-money
+  labels:
+    app.kubernetes.io/part-of: smart-money-platform
+    smart-money.io/purpose: smoke
+spec:
+  type: Python
+  pythonVersion: "3"
+  mode: cluster
+  image: __SPARK_IMAGE__
+  imagePullPolicy: IfNotPresent
+  mainApplicationFile: local:///opt/smoke/spark_smoke.py
+  sparkVersion: 3.5.9
+  hadoopConfigMap: hadoop-config # core-site/hdfs-site → HADOOP_CONF_DIR (nameservice HA)
+  restartPolicy:
+    type: Never
+  sparkConf:
+    spark.sql.extensions: io.delta.sql.DeltaSparkSessionExtension
+    spark.sql.catalog.spark_catalog: org.apache.spark.sql.delta.catalog.DeltaCatalog
+    spark.sql.catalogImplementation: hive
+    spark.hadoop.hive.metastore.uris: thrift://hive-metastore.smart-money.svc.cluster.local:9083
+    spark.sql.warehouse.dir: hdfs://smartmoney/warehouse
+    spark.cassandra.connection.host: cassandra.smart-money.svc.cluster.local
+    spark.cassandra.auth.username: cassandra
+    spark.cassandra.output.consistency.level: LOCAL_QUORUM
+    spark.cassandra.input.consistency.level: LOCAL_QUORUM
+    spark.sql.adaptive.enabled: "true"
+    spark.ui.prometheus.enabled: "true"
+  volumes:
+    - name: smoke
+      configMap: { name: spark-smoke }
+  driver:
+    cores: 1
+    coreRequest: 200m
+    coreLimit: "1"
+    memory: 768m
+    serviceAccount: spark
+    priorityClassName: smart-money-batch
+    env:
+      - { name: SMOKE_RUN_ID, value: "__RUN_ID__" }
+      - name: SPARK_CASSANDRA_PW
+        valueFrom: { secretKeyRef: { name: cassandra-credentials, key: cassandra-password } }
+    volumeMounts:
+      - { name: smoke, mountPath: /opt/smoke }
+  executor:
+    instances: 2
+    cores: 1
+    coreRequest: 200m
+    coreLimit: "1"
+    memory: 768m
+    priorityClassName: smart-money-batch

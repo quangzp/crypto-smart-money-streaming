@@ -1,0 +1,36 @@
+# Base cho các thành phần KHÔNG có Helm chart phù hợp (HDFS HA, Hive Metastore) + chính sách chung.
+# Namespace/PriorityClass nằm ở infra/k8s/cluster (áp trước).
+# Kích thước trong base = staging; overlays/prod vá tài nguyên, storageClass, registry image.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: smart-money
+
+resources:
+  - limitrange.yaml
+  - hdfs/rbac.yaml
+  - hdfs/journalnode.yaml
+  - hdfs/namenode.yaml
+  - hdfs/datanode.yaml
+  - hive-metastore/hive-metastore.yaml
+  - rbac/airflow-spark.yaml
+  - monitoring.yaml
+  - jobs/kafka-topics.yaml
+  - jobs/hdfs-bootstrap.yaml
+  - jobs/hive-metastore-schema.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true # tên cố định: spark-operator (hadoopConfigMap) tham chiếu theo tên
+  labels:
+    app.kubernetes.io/part-of: smart-money-platform
+
+configMapGenerator:
+  - name: hadoop-config # core-site + hdfs-site dùng chung: HDFS, Hive Metastore, Spark
+    files:
+      - hdfs/core-site.xml
+      - hdfs/hdfs-site.xml
+  - name: hdfs-scripts
+    files:
+      - hdfs/namenode-init.sh
+  - name: hive-metastore-config
+    files:
+      - hive-metastore/hive-site.xml.tmpl

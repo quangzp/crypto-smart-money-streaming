@@ -1,0 +1,57 @@
+# Prometheus scrape các thành phần tự dựng (HDFS + Hive Metastore) qua JMX exporter :9102.
+# (Kafka/Cassandra/Redis/ZooKeeper/Postgres có ServiceMonitor từ Helm chart.)
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: hadoop-jmx
+spec:
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [hdfs-namenode, hdfs-datanode, hdfs-journalnode, hive-metastore]
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+---
+# Cảnh báo vận hành tối thiểu cho tầng lưu trữ (T4.4 sẽ nối Alertmanager → Telegram/email).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: smart-money-storage
+spec:
+  groups:
+    - name: hdfs
+      rules:
+        - alert: HdfsNoActiveNameNode
+          expr: sum(hadoop_namenode_ha_state{state="active"}) < 1
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: "HDFS không có NameNode active"
+        - alert: HdfsMissingBlocks
+          expr: max(hadoop_namenode_fsnamesystem_missingblocks) > 0
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: "HDFS có block mất toàn bộ bản sao"
+        - alert: HdfsUnderReplicatedBlocks
+          expr: max(hadoop_namenode_fsnamesystem_underreplicatedblocks) > 0
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: "HDFS có block thiếu bản sao > 15 phút (node chết chưa được thay?)"
+    - name: kafka
+      rules:
+        - alert: KafkaConsumerLagHigh
+          expr: sum by (consumergroup, topic) (kafka_consumergroup_lag) > 10000
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "Consumer group {{ $labels.consumergroup }} tụt hậu > 10k message trên {{ $labels.topic }}"
+        - alert: KafkaUnderMinIsr
+          expr: sum(kafka_topic_partition_under_replicated_partition) > 0
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "Có partition Kafka thiếu bản sao in-sync"

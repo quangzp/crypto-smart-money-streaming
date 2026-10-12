@@ -1,0 +1,28 @@
+# Postgres 17 — CHỈ là metadata DB cho Hive Metastore (db metastore) và Airflow (db airflow).
+# KHÔNG phục vụ dữ liệu nghiệp vụ: serving layer là Cassandra (NoSQL — yêu cầu đề bài).
+# User/DB tạo bởi initdb script trong Secret postgresql-initdb (sinh bởi scripts/lib/secrets.sh,
+# mật khẩu ngẫu nhiên, không nằm trong git).
+global:
+  security:
+    allowInsecureImages: true
+image:
+  repository: bitnamilegacy/postgresql
+  tag: 17.4.0-debian-12-r2
+auth:
+  existingSecret: postgresql-credentials # key: postgres-password
+architecture: standalone
+primary:
+  priorityClassName: smart-money-critical
+  initdb:
+    scriptsSecret: postgresql-initdb
+metrics:
+  enabled: true
+  image:
+    repository: bitnamilegacy/postgres-exporter
+    tag: 0.17.1-debian-12-r6
+  serviceMonitor:
+    enabled: true
+volumePermissions:
+  image:
+    repository: bitnamilegacy/os-shell
+    tag: 12-debian-12-r43

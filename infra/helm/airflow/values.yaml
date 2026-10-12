@@ -1,0 +1,60 @@
+# Airflow 3.2 — orchestration batch layer. KubernetesExecutor: mỗi task = 1 pod (scale theo tải,
+# không có worker idle chiếm RAM); task Spark tạo SparkApplication qua spark-operator.
+# Metadata DB = Postgres dùng chung (db airflow), không dùng Postgres/Redis kèm chart.
+executor: KubernetesExecutor
+
+images:
+  airflow:
+    tag: 3.2.2-1 # khớp IMG_AIRFLOW trong infra/versions.env; repository đặt theo môi trường
+    pullPolicy: IfNotPresent
+
+postgresql:
+  enabled: false
+redis:
+  enabled: false
+data:
+  metadataSecretName: airflow-metadata # key: connection (scripts/lib/secrets.sh)
+
+# Khóa/secret sinh ngẫu nhiên lúc dựng cluster, không nằm trong git
+fernetKeySecretName: airflow-secrets
+apiSecretKeySecretName: airflow-secrets
+jwtSecretName: airflow-secrets
+webserverSecretKeySecretName: airflow-secrets
+
+# Job migrate/create-user là resource thường (không phải Helm hook) → helm không chặn chờ Postgres
+migrateDatabaseJob:
+  useHelmHooks: false
+createUserJob:
+  useHelmHooks: false
+
+secret:
+  - envName: AIRFLOW_CONN_MINIO_LOGS
+    secretName: airflow-secrets
+    secretKey: minio-logs-conn
+
+env:
+  # SparkKubernetesOperator dùng in-cluster config (SA airflow-worker, Role airflow-spark-submitter)
+  - name: AIRFLOW_CONN_KUBERNETES_DEFAULT
+    value: '{"conn_type": "kubernetes", "extra": {"in_cluster": true}}'
+
+config:
+  core:
+    load_examples: "False"
+  api:
+    workers: 1
+  logging:
+    # Pod task bị xóa sau khi xong → log đẩy về MinIO (bucket airflow-logs) để UI vẫn xem được
+    remote_logging: "True"
+    remote_base_log_folder: s3://airflow-logs
+    remote_log_conn_id: minio_logs
+  kubernetes_executor:
+    delete_worker_pods: "True"
+    delete_worker_pods_on_failure: "False" # giữ pod lỗi để debug
+
+triggerer:
+  persistence:
+    enabled: false
+dagProcessor:
+  enabled: true
+
+priorityClasses: []

@@ -1,0 +1,19 @@
+# JMX → Prometheus cho HDFS daemon + Hive Metastore (javaagent, cổng 9102).
+# Chỉ số quan trọng cho dashboard/alert: CapacityRemaining, UnderReplicatedBlocks, MissingBlocks,
+# NumLiveDataNodes/NumDeadDataNodes, tag.HAState (active/standby), JournalNode sync latency.
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+rules:
+  # Hadoop:service=NameNode,name=FSNamesystem → hadoop_namenode_fsnamesystem_<attr>
+  - pattern: 'Hadoop<service=(\w+), name=(\w+)><>(\w+): (\d+)'
+    name: hadoop_$1_$2_$3
+    type: GAUGE
+  # HAState là chuỗi → nhãn
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>tag.HAState: (\w+)'
+    name: hadoop_namenode_ha_state
+    value: 1
+    labels:
+      state: $1
+  - pattern: 'java.lang<type=Memory><HeapMemoryUsage>(\w+): (\d+)'
+    name: jvm_heap_$1_bytes
+    type: GAUGE

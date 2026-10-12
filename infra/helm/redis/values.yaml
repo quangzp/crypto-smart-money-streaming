@@ -1,0 +1,42 @@
+# Redis 8.2 + Sentinel — cache truy vấn nóng của Metrics API / dashboard (rubric Performance).
+# 3 pod, mỗi pod = redis + sentinel; Sentinel quorum 2/3 tự failover khi master chết.
+# Client phải kết nối qua Sentinel (master set "mymaster"), không trỏ cứng vào pod.
+global:
+  security:
+    allowInsecureImages: true
+image:
+  repository: bitnamilegacy/redis
+  tag: 8.2.1-debian-12-r0
+architecture: replication
+auth:
+  enabled: true
+  existingSecret: redis-credentials
+  existingSecretPasswordKey: redis-password
+sentinel:
+  enabled: true
+  image:
+    repository: bitnamilegacy/redis-sentinel
+    tag: 8.2.1-debian-12-r0
+  masterSet: mymaster
+  quorum: 2
+replica:
+  replicaCount: 3
+  podAntiAffinityPreset: hard
+  priorityClassName: smart-money-critical
+  pdb:
+    create: true
+    maxUnavailable: 1
+metrics:
+  enabled: true
+  image:
+    repository: bitnamilegacy/redis-exporter
+    tag: 1.76.0-debian-12-r0
+  serviceMonitor:
+    enabled: true
+volumePermissions:
+  image:
+    repository: bitnamilegacy/os-shell
+    tag: 12-debian-12-r51
+kubectl:
+  image:
+    repository: bitnamilegacy/kubectl

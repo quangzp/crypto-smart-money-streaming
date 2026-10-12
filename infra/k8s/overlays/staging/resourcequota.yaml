@@ -1,0 +1,16 @@
+# Ngân sách namespace smart-money trên staging (3 worker × ~6 GiB / 2.5 CPU allocatable = 18 GiB / 7.5 CPU).
+# Chừa ~3 GiB cho monitoring + spark-operator + daemon hệ thống. Vượt quota → pod bị từ chối ngay khi
+# tạo (thay vì Pending/OOM khó hiểu) — tài liệu hóa trong docs/design/infra-ram.md.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: smart-money-quota
+spec:
+  hard:
+    requests.cpu: "6"
+    requests.memory: 15Gi
+    limits.cpu: "32"
+    limits.memory: 32Gi
+    pods: "80"
+    persistentvolumeclaims: "30"
+    services.nodeports: "8"

@@ -1,0 +1,13 @@
+jvm:
+  maxHeapSize: 512M
+  newHeapSize: 128M
+resources:
+  requests: { cpu: 250m, memory: 960Mi }
+  limits: { cpu: "1500m", memory: 1536Mi }
+persistence:
+  size: 4Gi
+# cqlsh từ máy host: localhost:30942 (map trong infra/kind/staging.yaml)
+service:
+  type: NodePort
+  nodePorts:
+    cql: "30942"

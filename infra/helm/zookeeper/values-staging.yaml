@@ -1,0 +1,6 @@
+heapSize: 128
+resources:
+  requests: { cpu: 50m, memory: 192Mi }
+  limits: { cpu: 500m, memory: 320Mi }
+persistence:
+  size: 1Gi

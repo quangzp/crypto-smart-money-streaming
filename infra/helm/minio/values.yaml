@@ -1,0 +1,25 @@
+# MinIO (S3-compatible) — vai trò mới: kho BACKUP / ARCHIVE "offsite" cho
+#   hdfs-backup      : snapshot HDFS (distcp) → diễn tập backup/restore (rubric Fault Tolerance)
+#   cassandra-backup : nodetool snapshot của keyspace smart_money
+#   airflow-logs     : remote logging task Airflow (pod KubernetesExecutor bị xóa vẫn còn log)
+# Lưu trữ chính của lakehouse là HDFS (bronze/silver/gold + checkpoint) — xem deployment.md.
+global:
+  security:
+    allowInsecureImages: true
+image:
+  repository: bitnamilegacy/minio
+  tag: 2025.7.23-debian-12-r3
+clientImage:
+  repository: bitnamilegacy/minio-client
+  tag: 2025.7.21-debian-12-r2
+console:
+  image:
+    repository: bitnamilegacy/minio-object-browser
+    tag: 2.0.2-debian-12-r3
+auth:
+  existingSecret: minio-credentials # keys: root-user, root-password
+defaultBuckets: hdfs-backup, cassandra-backup, airflow-logs
+volumePermissions:
+  image:
+    repository: bitnamilegacy/os-shell
+    tag: 12-debian-12-r50

@@ -1,0 +1,40 @@
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    retentionSize: 4GB
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { cpu: "1", memory: 1Gi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests: { storage: 5Gi }
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 48Mi }
+      limits: { cpu: 100m, memory: 128Mi }
+grafana:
+  service:
+    type: NodePort
+    nodePort: 30300 # http://localhost:30300
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { cpu: 500m, memory: 384Mi }
+prometheusOperator:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { cpu: 200m, memory: 192Mi }
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 48Mi }
+    limits: { cpu: 100m, memory: 128Mi }
+prometheus-node-exporter:
+  # Docker Desktop: "/" không phải shared mount → node-exporter lỗi khi mount rootfs host
+  hostRootFsMount:
+    enabled: false
+  resources:
+    requests: { cpu: 10m, memory: 24Mi }
+    limits: { cpu: 100m, memory: 64Mi }

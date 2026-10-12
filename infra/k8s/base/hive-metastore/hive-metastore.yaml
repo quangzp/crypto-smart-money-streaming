@@ -1,0 +1,105 @@
+# Hive Metastore — stateless (trạng thái nằm ở Postgres) → 2 replica sau 1 Service, mất 1 pod
+# Spark vẫn tra catalog được. Schema Postgres khởi tạo bởi Job hive-metastore-schema.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive-metastore
+  labels: { app.kubernetes.io/name: hive-metastore }
+spec:
+  selector: { app.kubernetes.io/name: hive-metastore }
+  ports:
+    - { name: thrift, port: 9083 }
+    - { name: metrics, port: 9102 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hive-metastore
+  labels: { app.kubernetes.io/name: hive-metastore }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/name: hive-metastore }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: hive-metastore }
+    spec:
+      priorityClassName: smart-money-critical
+      nodeSelector: { smart-money.io/pool: data }
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: { app.kubernetes.io/name: hive-metastore }
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: wait-schema
+          image: smart-money/hive-metastore
+          args: ["wait-schema"]
+          env:
+            - name: HIVE_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: postgresql-credentials, key: hive-password } }
+            - { name: HADOOP_USER_NAME, value: hive }
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /config/core-site.xml, subPath: core-site.xml, readOnly: true }
+            - { name: config, mountPath: /config/hdfs-site.xml, subPath: hdfs-site.xml, readOnly: true }
+            - { name: hive-config, mountPath: /config/hive-site.xml.tmpl, subPath: hive-site.xml.tmpl, readOnly: true }
+      containers:
+        - name: metastore
+          image: smart-money/hive-metastore
+          args: ["metastore"]
+          env:
+            - name: HIVE_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: postgresql-credentials, key: hive-password } }
+            - { name: HADOOP_USER_NAME, value: hive }
+            - { name: HADOOP_HEAPSIZE, value: "256" }
+            - name: HADOOP_OPTS
+              value: "-javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9102:/opt/jmx/hadoop.yaml"
+          ports:
+            - { name: thrift, containerPort: 9083 }
+            - { name: metrics, containerPort: 9102 }
+          readinessProbe:
+            tcpSocket: { port: thrift }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: thrift }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 100m, memory: 320Mi }
+            limits: { cpu: "1", memory: 640Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /config/core-site.xml, subPath: core-site.xml, readOnly: true }
+            - { name: config, mountPath: /config/hdfs-site.xml, subPath: hdfs-site.xml, readOnly: true }
+            - { name: hive-config, mountPath: /config/hive-site.xml.tmpl, subPath: hive-site.xml.tmpl, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: hadoop-config }
+        - name: hive-config
+          configMap: { name: hive-metastore-config }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hive-metastore
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: hive-metastore }

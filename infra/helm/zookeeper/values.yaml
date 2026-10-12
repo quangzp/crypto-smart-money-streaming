@@ -1,0 +1,25 @@
+# ZooKeeper 3 node — CHỈ phục vụ HDFS NameNode HA (ZKFC bầu active NameNode).
+# Kafka 4.0 đã dùng KRaft, không cần ZooKeeper. Quorum 2/3 → chịu được mất 1 node.
+global:
+  security:
+    allowInsecureImages: true
+image:
+  repository: bitnamilegacy/zookeeper
+  tag: 3.9.3-debian-12-r21
+replicaCount: 3
+podAntiAffinityPreset: hard
+priorityClassName: smart-money-critical
+auth:
+  client:
+    enabled: false # chỉ truy cập trong cluster; NetworkPolicy ở T3.6
+pdb:
+  create: true
+  maxUnavailable: 1
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+volumePermissions:
+  image:
+    repository: bitnamilegacy/os-shell
+    tag: 12-debian-12-r50

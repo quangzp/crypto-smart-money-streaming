@@ -1,0 +1,125 @@
+# 2 NameNode (active/standby) — mỗi pod = namenode + ZKFC sidecar.
+# ZKFC giữ "khóa" trên ZooKeeper; active chết → ZKFC của standby giành khóa và promote (~vài chục giây).
+# Client dùng nameservice hdfs://smartmoney nên tự chuyển sang NameNode mới, không đổi cấu hình.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hdfs-namenode
+  labels: { app.kubernetes.io/name: hdfs-namenode, app.kubernetes.io/part-of: hdfs }
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app.kubernetes.io/name: hdfs-namenode }
+  ports:
+    - { name: rpc, port: 8020 }
+    - { name: http, port: 9870 }
+    - { name: metrics, port: 9102 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hdfs-namenode
+  labels: { app.kubernetes.io/name: hdfs-namenode, app.kubernetes.io/part-of: hdfs }
+spec:
+  serviceName: hdfs-namenode
+  replicas: 2
+  podManagementPolicy: OrderedReady # nn-1 bootstrapStandby cần nn-0 đã format và đang chạy
+  selector:
+    matchLabels: { app.kubernetes.io/name: hdfs-namenode }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: hdfs-namenode, app.kubernetes.io/part-of: hdfs }
+    spec:
+      priorityClassName: smart-money-critical
+      serviceAccountName: hdfs
+      nodeSelector: { smart-money.io/pool: data }
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: { app.kubernetes.io/name: hdfs-namenode }
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: format-or-bootstrap
+          image: smart-money/hadoop
+          command: ["bash", "/opt/hdfs-scripts/namenode-init.sh"]
+          env:
+            - { name: HADOOP_HEAPSIZE_MAX, value: "256m" }
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: scripts, mountPath: /opt/hdfs-scripts, readOnly: true }
+            - { name: data, mountPath: /data }
+      containers:
+        - name: namenode
+          image: smart-money/hadoop
+          command: ["bash", "-c", "/opt/scripts/load-config.sh && exec hdfs namenode"]
+          env:
+            - name: HDFS_NAMENODE_OPTS
+              value: "-Xmx384m -javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9102:/opt/jmx/hadoop.yaml"
+          ports:
+            - { name: rpc, containerPort: 8020 }
+            - { name: http, containerPort: 9870 }
+            - { name: metrics, containerPort: 9102 }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: rpc }
+            initialDelaySeconds: 90
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 100m, memory: 448Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: data, mountPath: /data }
+        - name: zkfc
+          image: smart-money/hadoop
+          command: ["bash", "-c", "/opt/scripts/load-config.sh && exec hdfs zkfc"]
+          env:
+            - { name: HDFS_ZKFC_OPTS, value: "-Xmx96m" }
+          resources:
+            requests: { cpu: 20m, memory: 128Mi }
+            limits: { cpu: 300m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: hadoop-config }
+        - name: scripts
+          configMap: { name: hdfs-scripts, defaultMode: 0555 }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 2Gi }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hdfs-namenode
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: hdfs-namenode }

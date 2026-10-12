@@ -13,3 +13,6 @@ build/
 .coverage
 htmlcov/
 .env
+
+# artefact tải sẵn cho docker build (scripts/build-images.sh)
+.cache/

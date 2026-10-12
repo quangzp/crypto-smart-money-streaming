@@ -1,0 +1,6 @@
+singleBinary:
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  persistence:
+    size: 5Gi

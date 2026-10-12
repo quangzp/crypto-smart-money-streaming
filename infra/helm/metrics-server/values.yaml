@@ -1,0 +1,6 @@
+# metrics-server — nguồn CPU/RAM cho HPA và `kubectl top`.
+args:
+  - --kubelet-insecure-tls # kind: kubelet dùng cert tự ký
+resources:
+  requests: { cpu: 20m, memory: 48Mi }
+  limits: { cpu: 200m, memory: 128Mi }

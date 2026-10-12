@@ -1,0 +1,14 @@
+# Prod: 3 node × 16 GB / 4 vCPU (≈ 42 GiB / 11 CPU allocatable sau khi trừ hệ thống GKE).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: smart-money-quota
+spec:
+  hard:
+    requests.cpu: "9"
+    requests.memory: 36Gi
+    limits.cpu: "30"
+    limits.memory: 60Gi
+    pods: "120"
+    persistentvolumeclaims: "40"
+    services.nodeports: "0" # prod: không NodePort — truy cập qua Ingress/IAP

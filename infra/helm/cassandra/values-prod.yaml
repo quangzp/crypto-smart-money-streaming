@@ -1,0 +1,9 @@
+jvm:
+  maxHeapSize: 2G
+  newHeapSize: 400M
+resources:
+  requests: { cpu: "1", memory: 3Gi }
+  limits: { cpu: "2", memory: 4Gi }
+persistence:
+  size: 50Gi
+  storageClass: premium-rwo
