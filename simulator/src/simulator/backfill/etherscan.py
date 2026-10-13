@@ -19,7 +19,12 @@ from tenacity import (
 
 from simulator.db import TOKEN_WHITELIST
 
-DEFAULT_BASE_URL = os.environ.get("ETHERSCAN_API_BASE", "https://api.etherscan.io/api")
+# API V1 (https://api.etherscan.io/api) đã ngừng: trả status=0 "deprecated V1 endpoint"
+# → bắt buộc V2 + chainid
+DEFAULT_BASE_URL = os.environ.get("ETHERSCAN_API_BASE", "https://api.etherscan.io/v2/api")
+CHAIN_ID = 1  # Ethereum mainnet
+# status=0 hợp lệ (không phải lỗi): ví không có giao dịch trong khoảng block đã hỏi
+NO_DATA_MESSAGES = ("No transactions found", "No records found", "No token transfers found")
 
 
 class EtherscanError(RuntimeError):
@@ -61,12 +66,34 @@ class EtherscanClient:
     )
     def _get(self, params: dict) -> dict:
         self._bucket.wait()
-        response = self._client.get(self._base_url, params={**params, "apikey": self._api_key})
+        response = self._client.get(
+            self._base_url, params={"chainid": CHAIN_ID, **params, "apikey": self._api_key}
+        )
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict) or str(payload.get("status")) not in {"0", "1"}:
             raise EtherscanError(f"unexpected envelope: {payload!r}")
+        # status=0 KHÔNG phải lúc nào cũng là "hết dữ liệu": rate limit / key sai / endpoint cũ cũng
+        # trả status=0 → phải raise (tenacity retry) thay vì lặng lẽ bỏ qua cả ví
+        if str(payload.get("status")) == "0" and not str(payload.get("message", "")).startswith(
+            NO_DATA_MESSAGES
+        ):
+            raise EtherscanError(
+                f"Etherscan lỗi: {payload.get('message')} — {payload.get('result')}"
+            )
         return payload
+
+    def block_by_time(self, timestamp: int) -> int:
+        """Block gần nhất ≤ timestamp (dùng cho --days)."""
+        payload = self._get(
+            {
+                "module": "block",
+                "action": "getblocknobytime",
+                "timestamp": timestamp,
+                "closest": "before",
+            }
+        )
+        return int(payload["result"])
 
     def account_txs(
         self, address: str, start_block: int, end_block: int, page: int, offset: int

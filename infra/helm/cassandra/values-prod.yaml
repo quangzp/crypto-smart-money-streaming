@@ -1,9 +1,8 @@
 jvm:
-  maxHeapSize: 2G
-  newHeapSize: 400M
+  maxHeapSize: 1G
+  newHeapSize: 256M
 resources:
-  requests: { cpu: "1", memory: 3Gi }
-  limits: { cpu: "2", memory: 4Gi }
+  requests: { cpu: 500m, memory: 2Gi }
+  limits: { cpu: "2", memory: 2560Mi }
 persistence:
-  size: 50Gi
-  storageClass: premium-rwo
+  size: 10Gi

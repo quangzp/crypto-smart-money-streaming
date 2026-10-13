@@ -1,5 +1,6 @@
 # Hive Metastore — stateless (trạng thái nằm ở Postgres) → 2 replica sau 1 Service, mất 1 pod
 # Spark vẫn tra catalog được. Schema Postgres khởi tạo bởi Job hive-metastore-schema.
+# Warehouse trên MinIO (s3a://lakehouse/warehouse) — HMS cần S3A để tạo/kiểm thư mục bảng.
 apiVersion: v1
 kind: Service
 metadata:
@@ -46,7 +47,10 @@ spec:
           env:
             - name: HIVE_DB_PASSWORD
               valueFrom: { secretKeyRef: { name: postgresql-credentials, key: hive-password } }
-            - { name: HADOOP_USER_NAME, value: hive }
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: lakehouse-s3, key: access-key } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: lakehouse-s3, key: secret-key } }
           resources:
             requests: { cpu: 50m, memory: 256Mi }
             limits: { cpu: 500m, memory: 512Mi }
@@ -54,8 +58,7 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
           volumeMounts:
-            - { name: config, mountPath: /config/core-site.xml, subPath: core-site.xml, readOnly: true }
-            - { name: config, mountPath: /config/hdfs-site.xml, subPath: hdfs-site.xml, readOnly: true }
+            - { name: hive-config, mountPath: /config/core-site.xml, subPath: core-site.xml, readOnly: true }
             - { name: hive-config, mountPath: /config/hive-site.xml.tmpl, subPath: hive-site.xml.tmpl, readOnly: true }
       containers:
         - name: metastore
@@ -64,10 +67,13 @@ spec:
           env:
             - name: HIVE_DB_PASSWORD
               valueFrom: { secretKeyRef: { name: postgresql-credentials, key: hive-password } }
-            - { name: HADOOP_USER_NAME, value: hive }
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: lakehouse-s3, key: access-key } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: lakehouse-s3, key: secret-key } }
             - { name: HADOOP_HEAPSIZE, value: "256" }
             - name: HADOOP_OPTS
-              value: "-javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9102:/opt/jmx/hadoop.yaml"
+              value: "-javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9102:/opt/jmx/hms.yaml"
           ports:
             - { name: thrift, containerPort: 9083 }
             - { name: metrics, containerPort: 9102 }
@@ -86,12 +92,9 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
           volumeMounts:
-            - { name: config, mountPath: /config/core-site.xml, subPath: core-site.xml, readOnly: true }
-            - { name: config, mountPath: /config/hdfs-site.xml, subPath: hdfs-site.xml, readOnly: true }
+            - { name: hive-config, mountPath: /config/core-site.xml, subPath: core-site.xml, readOnly: true }
             - { name: hive-config, mountPath: /config/hive-site.xml.tmpl, subPath: hive-site.xml.tmpl, readOnly: true }
       volumes:
-        - name: config
-          configMap: { name: hadoop-config }
         - name: hive-config
           configMap: { name: hive-metastore-config }
 ---

@@ -8,10 +8,10 @@
 #   0. cluster + registry (staging)  →  build/push image tự dựng
 #   1. Namespace, PriorityClass  →  Secret ngẫu nhiên
 #   2. monitoring (CRD ServiceMonitor phải có trước các chart khác)
-#   3. kho dữ liệu: ZooKeeper, Kafka, Cassandra, Redis, Postgres, MinIO + spark-operator, Loki, Alloy
-#   4. HDFS HA + Hive Metastore + RBAC + Job khởi tạo (kustomize overlay theo môi trường)
+#   3. kho dữ liệu: Kafka (KRaft), MinIO (lakehouse), Cassandra, Redis, Postgres + spark-operator, Loki, Alloy
+#   4. Hive Metastore + RBAC + Job khởi tạo (kustomize overlay theo môi trường)
 #   5. Airflow + kafka-exporter
-#   6. chờ mọi thứ Ready → Job topic/HDFS/schema hoàn tất → in endpoint
+#   6. chờ mọi thứ Ready → Job topic/MinIO/schema hoàn tất → in endpoint
 # Kiểm tra sau khi dựng: ./scripts/smoke-test.sh
 source "$(dirname "$0")/lib/common.sh"
 source "$ROOT/scripts/lib/secrets.sh"
@@ -34,12 +34,12 @@ if [ "$ENV_NAME" = "staging" ]; then
 else
     ctx="$(kubectl config current-context)"
     [[ "$ctx" != kind-* ]] || die "ENV=prod nhưng context hiện tại là '$ctx'"
-    [ "$REGISTRY" != "localhost:5001" ] || die "prod cần REGISTRY=<Artifact Registry> (xem deployment.md §Prod)"
-    warn "prod: chưa kiểm chứng trên cloud — đọc docs/design/deployment.md trước khi chạy"
+    [ "$REGISTRY" != "localhost:5001" ] || die "prod cần REGISTRY=<Artifact Registry> (terraform output registry)"
+    info "context: $ctx · registry: $REGISTRY (image build bằng ./scripts/gcp.sh build)"
 fi
 
 step "kiểm tra tag image overlay khớp infra/versions.env"
-for ref in "$IMG_HADOOP" "$IMG_HIVE_METASTORE"; do
+for ref in "$IMG_HIVE_METASTORE" "$IMG_PLATFORM" "$IMG_SIMULATOR" "$IMG_SPARK_JOBS"; do
     grep -q "newTag: ${ref##*:}" "$ROOT/infra/k8s/overlays/$ENV_NAME/kustomization.yaml" \
         || die "overlays/$ENV_NAME lệch tag với versions.env ($ref)"
 done
@@ -65,20 +65,22 @@ helm_up kube-prometheus-stack prometheus-community/kube-prometheus-stack "$CHART
     --wait --timeout 10m
 
 step "3. kho dữ liệu + spark-operator + log"
-helm_up zookeeper bitnami/zookeeper "$CHART_ZOOKEEPER" "$NS" zookeeper
 helm_up kafka bitnami/kafka "$CHART_KAFKA" "$NS" kafka
+helm_up minio bitnami/minio "$CHART_MINIO" "$NS" minio
 helm_up cassandra bitnami/cassandra "$CHART_CASSANDRA" "$NS" cassandra
 helm_up redis bitnami/redis "$CHART_REDIS" "$NS" redis
 helm_up postgresql bitnami/postgresql "$CHART_POSTGRESQL" "$NS" postgresql
-helm_up minio bitnami/minio "$CHART_MINIO" "$NS" minio
 helm_up spark-operator spark-operator/spark-operator "$CHART_SPARK_OPERATOR" "$SPARK_OP_NS" spark-operator
 helm_up loki grafana/loki "$CHART_LOKI" "$MON_NS" loki
 helm_up alloy grafana/alloy "$CHART_ALLOY" "$MON_NS" alloy
 
-step "4. HDFS HA + Hive Metastore + Job khởi tạo (overlays/$ENV_NAME)"
+step "4. Hive Metastore + Job khởi tạo (overlays/$ENV_NAME)"
 # Job là bất biến → xóa bản cũ (nếu còn) để áp lại được
 kubectl delete job -n "$NS" -l app.kubernetes.io/component=bootstrap --ignore-not-found >/dev/null
-kubectl apply -k "$ROOT/infra/k8s/overlays/$ENV_NAME" >/dev/null
+# schema Cassandra: 1 nguồn duy nhất trong code (platform/src/smplatform/serve/schema.cql)
+kubectl create configmap cassandra-schema -n "$NS" --from-file=schema.cql="$ROOT/platform/src/smplatform/serve/schema.cql" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl kustomize "$ROOT/infra/k8s/overlays/$ENV_NAME" | render_registry | kubectl apply -f - >/dev/null
 info "đã áp manifest"
 
 step "5. Airflow + kafka-exporter"
@@ -93,8 +95,9 @@ for ns in "$NS" "$SPARK_OP_NS" "$MON_NS"; do
     done
 done
 wait_job "$NS" kafka-topics-init
-wait_job "$NS" hdfs-bootstrap
+wait_job "$NS" minio-setup
 wait_job "$NS" hive-metastore-schema
+wait_job "$NS" cassandra-schema
 
 step "xong — cluster $ENV_NAME"
 kubectl get pods -n "$NS" -o wide --sort-by=.spec.nodeName | awk '{print $1, $2, $3, $7}' | column -t
@@ -103,9 +106,9 @@ if [ "$ENV_NAME" = "staging" ]; then
 
   Grafana     http://localhost:30300   (./scripts/credentials.sh để xem mật khẩu)
   Airflow     http://localhost:30880
-  MinIO       http://localhost:31001   (console) · API localhost:31000
+  MinIO       http://localhost:31001   (console, lakehouse) · API localhost:31000
   Cassandra   localhost:30942          (cqlsh)
-  HDFS UI     kubectl -n $NS port-forward hdfs-namenode-0 9870
+  Dashboard   kubectl -n $NS port-forward svc/metrics-api 8080:80   → http://localhost:8080
 
   Kiểm tra:   ./scripts/smoke-test.sh
 EOF

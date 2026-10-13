@@ -1,15 +1,12 @@
-# Prometheus scrape các thành phần tự dựng (HDFS + Hive Metastore) qua JMX exporter :9102.
-# (Kafka/Cassandra/Redis/ZooKeeper/Postgres có ServiceMonitor từ Helm chart.)
+# Prometheus scrape thành phần tự dựng (Hive Metastore) qua JMX exporter :9102.
+# (Kafka/MinIO/Cassandra/Redis/Postgres có ServiceMonitor từ Helm chart.)
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-  name: hadoop-jmx
+  name: hive-metastore-jmx
 spec:
   selector:
-    matchExpressions:
-      - key: app.kubernetes.io/name
-        operator: In
-        values: [hdfs-namenode, hdfs-datanode, hdfs-journalnode, hive-metastore]
+    matchLabels: { app.kubernetes.io/name: hive-metastore }
   podMetricsEndpoints:
     - port: metrics
       interval: 30s
@@ -21,26 +18,27 @@ metadata:
   name: smart-money-storage
 spec:
   groups:
-    - name: hdfs
+    - name: minio
       rules:
-        - alert: HdfsNoActiveNameNode
-          expr: sum(hadoop_namenode_ha_state{state="active"}) < 1
+        # MinIO 4 drive EC:2: mất 1 → vẫn ghi; mất 2 → CHỈ ĐỌC (Spark stream ghi lỗi, retry tới khi đủ quorum)
+        - alert: MinioDriveOffline
+          expr: max(minio_cluster_drive_offline_total) > 0
           for: 2m
+          labels: { severity: warning }
+          annotations:
+            summary: "MinIO có {{ $value }} drive offline — còn chịu thêm được tối đa 1 drive trước khi mất quyền ghi"
+        - alert: MinioWriteQuorumLost
+          expr: max(minio_cluster_drive_online_total) < 3
+          for: 1m
           labels: { severity: critical }
           annotations:
-            summary: "HDFS không có NameNode active"
-        - alert: HdfsMissingBlocks
-          expr: max(hadoop_namenode_fsnamesystem_missingblocks) > 0
-          for: 5m
-          labels: { severity: critical }
-          annotations:
-            summary: "HDFS có block mất toàn bộ bản sao"
-        - alert: HdfsUnderReplicatedBlocks
-          expr: max(hadoop_namenode_fsnamesystem_underreplicatedblocks) > 0
+            summary: "MinIO chỉ còn {{ $value }}/4 drive online → mất write quorum, lakehouse chỉ đọc"
+        - alert: MinioCapacityLow
+          expr: max(minio_cluster_capacity_usable_free_bytes) / max(minio_cluster_capacity_usable_total_bytes) < 0.15
           for: 15m
           labels: { severity: warning }
           annotations:
-            summary: "HDFS có block thiếu bản sao > 15 phút (node chết chưa được thay?)"
+            summary: "MinIO còn < 15% dung lượng dùng được (VACUUM Delta / ILM bản cũ / tăng PVC)"
     - name: kafka
       rules:
         - alert: KafkaConsumerLagHigh

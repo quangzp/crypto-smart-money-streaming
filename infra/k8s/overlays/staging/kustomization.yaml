@@ -7,9 +7,15 @@ resources:
   - ../../base
   - resourcequota.yaml
 images:
-  - name: smart-money/hadoop
-    newName: localhost:5001/smart-money/hadoop
-    newTag: 3.3.6-1
   - name: smart-money/hive-metastore
     newName: localhost:5001/smart-money/hive-metastore
-    newTag: 3.1.3-1
+    newTag: 3.1.3-2
+  - name: smart-money/platform
+    newName: localhost:5001/smart-money/platform
+    newTag: 0.2.0-1
+  - name: smart-money/simulator
+    newName: localhost:5001/smart-money/simulator
+    newTag: 0.1.0-1
+  - name: smart-money/spark-jobs
+    newName: localhost:5001/smart-money/spark-jobs
+    newTag: 0.2.0-2

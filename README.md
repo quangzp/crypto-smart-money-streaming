@@ -83,6 +83,9 @@ flowchart TB
 
 ## Chạy nhanh
 
+**Dashboard ETH kiểu CryptoQuant (demo trên laptop, không cần cluster):** xem [`Doc/APP.md`](Doc/APP.md) §4.
+
+
 ```bash
 # Bài 1 — Simulator (không cần Docker)
 ETHERSCAN_API_KEY=... python -m simulator.backfill.cli --addresses config/seed_addresses.yaml

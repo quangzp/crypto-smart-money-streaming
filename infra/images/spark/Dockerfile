@@ -10,6 +10,10 @@ ARG DELTA_VERSION=3.3.2
 ARG KAFKA_CLIENTS_VERSION=3.4.1
 ARG SCC_VERSION=3.5.1
 ARG GRAPHFRAMES_VERSION=0.9.3
+# S3A (lakehouse trên MinIO): hadoop-aws PHẢI cùng version Hadoop client đóng gói trong Spark 3.5
+# (3.3.4); aws-java-sdk-bundle = bản hadoop-aws 3.3.4 khai báo phụ thuộc.
+ARG HADOOP_AWS_VERSION=3.3.4
+ARG AWS_SDK_BUNDLE_VERSION=1.12.262
 
 ENV SPARK_HOME=/opt/spark \
     JAVA_HOME=/usr/lib/jvm/java-17-openjdk \
@@ -48,6 +52,8 @@ RUN set -eux; \
       "org/apache/commons/commons-pool2/2.11.1/commons-pool2-2.11.1.jar" \
       "com/datastax/spark/spark-cassandra-connector-assembly_2.12/${SCC_VERSION}/spark-cassandra-connector-assembly_2.12-${SCC_VERSION}.jar" \
       "io/graphframes/graphframes-spark3_2.12/${GRAPHFRAMES_VERSION}/graphframes-spark3_2.12-${GRAPHFRAMES_VERSION}.jar" \
+      "org/apache/hadoop/hadoop-aws/${HADOOP_AWS_VERSION}/hadoop-aws-${HADOOP_AWS_VERSION}.jar" \
+      "com/amazonaws/aws-java-sdk-bundle/${AWS_SDK_BUNDLE_VERSION}/aws-java-sdk-bundle-${AWS_SDK_BUNDLE_VERSION}.jar" \
     ; do curl -fsSL -o "$J/$(basename "$a")" "$M/$a"; done
 
 # Python: numpy<2 (PySpark 3.5 chưa tương thích hoàn toàn numpy 2) · pyarrow cho pandas UDF /
@@ -61,8 +67,7 @@ RUN set -eux; \
 
 ENV PYTHONPATH=/opt/spark/python:/opt/spark/python/lib/py4j-0.10.9.7-src.zip
 
-# uid 185 = quy ước image Spark chính thức; tên user "spark" → HDFS UGI nhận user "spark"
-# (core-site ánh xạ tĩnh spark → group hadoop).
+# uid 185 = quy ước image Spark chính thức.
 RUN groupadd -g 185 spark && useradd -u 185 -g spark -m -d /home/spark -s /bin/bash spark \
     && mkdir -p /opt/spark/work-dir && chown -R spark:spark /opt/spark/work-dir
 

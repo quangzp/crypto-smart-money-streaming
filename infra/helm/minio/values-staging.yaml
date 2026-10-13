@@ -1,9 +1,9 @@
-mode: standalone
+# Staging (kind 3 worker): 4 pod trên 3 node — vẫn đủ để diễn tập mất 1 pod / mất quorum ghi.
 resources:
-  requests: { cpu: 50m, memory: 192Mi }
+  requests: { cpu: 50m, memory: 256Mi }
   limits: { cpu: 500m, memory: 512Mi }
 persistence:
-  size: 10Gi
+  size: 8Gi
 service:
   type: NodePort
   nodePorts:

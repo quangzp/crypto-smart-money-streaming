@@ -1,9 +1,9 @@
-# Prod (GKE regional, 3 node × 16 GB — chưa kiểm chứng trên cloud, xem docs/design/deployment.md).
+# Prod GKE (3 × e2-standard-4, ngân sách credit $300): ổ pd-balanced (storageClass mặc định
+# standard-rwo của GKE) thay SSD — đủ cho tải replay của simulator, rẻ ~40%.
 controller:
-  heapOpts: -Xms1g -Xmx1g
+  heapOpts: -Xms768m -Xmx768m
   resources:
-    requests: { cpu: 500m, memory: 1536Mi }
-    limits: { cpu: "2", memory: 2Gi }
+    requests: { cpu: 300m, memory: 1Gi }
+    limits: { cpu: "2", memory: 1536Mi }
   persistence:
-    size: 50Gi
-    storageClass: premium-rwo
+    size: 10Gi

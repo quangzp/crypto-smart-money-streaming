@@ -1,8 +1,12 @@
-# MinIO (S3-compatible) — vai trò mới: kho BACKUP / ARCHIVE "offsite" cho
-#   hdfs-backup      : snapshot HDFS (distcp) → diễn tập backup/restore (rubric Fault Tolerance)
+# MinIO (S3-compatible) — LƯU TRỮ CHÍNH của lakehouse, thay HDFS ("HDFS hoặc tương đương"):
+#   lakehouse        : Delta bronze/silver/gold + checkpoint Structured Streaming + Hive warehouse (S3A)
 #   cassandra-backup : nodetool snapshot của keyspace smart_money
 #   airflow-logs     : remote logging task Airflow (pod KubernetesExecutor bị xóa vẫn còn log)
-# Lưu trữ chính của lakehouse là HDFS (bronze/silver/gold + checkpoint) — xem deployment.md.
+# Bucket/versioning/ILM/user quyền tối thiểu: Job infra/k8s/base/jobs/minio-setup.yaml.
+#
+# Phân tán: 4 pod × 1 drive = 1 erasure set EC:2 (2 data + 2 parity mỗi object) thay cho replication 3
+# của HDFS: tốn 2× dung lượng (HDFS 3×), mất 1 pod vẫn đọc + ghi, mất 2 pod vẫn ĐỌC (ghi cần quorum 3/4).
+# Không cần NameNode/JournalNode/ZooKeeper: metadata nằm cùng object trên từng drive.
 global:
   security:
     allowInsecureImages: true
@@ -18,7 +22,28 @@ console:
     tag: 2.0.2-debian-12-r3
 auth:
   existingSecret: minio-credentials # keys: root-user, root-password
-defaultBuckets: hdfs-backup, cassandra-backup, airflow-logs
+mode: distributed
+statefulset:
+  replicaCount: 4
+  drivesPerNode: 1
+  podManagementPolicy: Parallel # distributed: mọi pod phải lên cùng lúc mới đủ quorum khởi động
+priorityClassName: smart-money-critical
+# 4 pod / 3 zone: rải đều nhất có thể (2-1-1), không bắt buộc (hard sẽ để 1 pod Pending)
+podAntiAffinityPreset: soft
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels: { app.kubernetes.io/name: minio, app.kubernetes.io/instance: minio }
+pdb:
+  create: true
+  maxUnavailable: 1 # drain node: luôn giữ ≥3/4 drive → còn write quorum
+metrics:
+  enabled: true
+  prometheusAuthType: public # Prometheus scrape /minio/v2/metrics/{cluster,node} không cần token
+  serviceMonitor:
+    enabled: true
 volumePermissions:
   image:
     repository: bitnamilegacy/os-shell

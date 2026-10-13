@@ -1,5 +1,5 @@
-# PROD — GKE regional 3 zone (CHƯA kiểm chứng trên cloud; xem docs/design/deployment.md §Prod).
-# Khác staging: image từ Artifact Registry, đĩa SSD (premium-rwo), tài nguyên lớn hơn, quota lớn hơn.
+# PROD — GKE zonal, node pool "data" rải 3 zone (infra/gcp/terraform). Đĩa: storageClass mặc định
+# standard-rwo (pd-balanced). Registry PROJECT_ID được cluster-up.sh thay bằng $REGISTRY lúc áp.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: smart-money
@@ -7,17 +7,15 @@ resources:
   - ../../base
   - resourcequota.yaml
 images:
-  - name: smart-money/hadoop
-    newName: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/hadoop
-    newTag: 3.3.6-1
   - name: smart-money/hive-metastore
     newName: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/hive-metastore
-    newTag: 3.1.3-1
-patches:
-  - path: hdfs-resources.yaml
-  # đĩa SSD cho mọi PVC của HDFS
-  - target: { kind: StatefulSet, labelSelector: "app.kubernetes.io/part-of=hdfs" }
-    patch: |-
-      - op: add
-        path: /spec/volumeClaimTemplates/0/spec/storageClassName
-        value: premium-rwo
+    newTag: 3.1.3-2
+  - name: smart-money/platform
+    newName: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/platform
+    newTag: 0.2.0-1
+  - name: smart-money/simulator
+    newName: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/simulator
+    newTag: 0.1.0-1
+  - name: smart-money/spark-jobs
+    newName: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark-jobs
+    newTag: 0.2.0-2

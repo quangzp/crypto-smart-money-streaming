@@ -4,6 +4,8 @@
 #   market.v1         giá + funding + open interest (Binance) cho speed layer
 #   audit.v1          audit log (ai chạy job nào khi nào) — rubric Security & Governance
 #   infra.smoke.v1    chỉ cho smoke test hạ tầng
+#   infra.drill.v1    diễn tập lỗi Kafka/node (scripts/drills/01,02,08)
+#   infra.drill.eo.v1 diễn tập exactly-once Spark Streaming (scripts/drills/09)
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -37,6 +39,8 @@ spec:
               mk market.v1 3
               mk audit.v1 3 --config retention.ms=7776000000
               mk infra.smoke.v1 3 --config retention.ms=86400000
+              mk infra.drill.v1 3 --config retention.ms=86400000
+              mk infra.drill.eo.v1 6 --config retention.ms=86400000
               kafka-topics.sh --bootstrap-server $BS --describe --topic transfers.v1
           resources:
             requests: { cpu: 50m, memory: 256Mi }

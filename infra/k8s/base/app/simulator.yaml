@@ -1,0 +1,92 @@
+# Nguồn dữ liệu (Bài 1) chạy như một dịch vụ "bên ngoài" platform: platform CHỈ biết URL Data API
+# (http://simulator:8000) — đổi sang Etherscan/node thật chỉ cần đổi DATA_API_URL.
+# Lần đầu: init container sinh dữ liệu tổng hợp 60 ngày (SIM_MODE=synthetic) hoặc backfill Etherscan
+# thật (SIM_MODE=backfill + Secret etherscan-api-key).
+apiVersion: v1
+kind: Service
+metadata:
+  name: simulator
+  labels: { app.kubernetes.io/name: simulator }
+spec:
+  selector: { app.kubernetes.io/name: simulator }
+  ports:
+    - { name: data, port: 8000 }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: simulator-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests: { storage: 2Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: simulator
+  labels: { app.kubernetes.io/name: simulator }
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # SQLite trên PVC RWO: 1 writer
+  selector:
+    matchLabels: { app.kubernetes.io/name: simulator }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: simulator }
+    spec:
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: prepare-data
+          image: smart-money/simulator
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -e
+              if [ -s /data/simulator.db ]; then echo "đã có dữ liệu"; exit 0; fi
+              if [ "$SIM_MODE" = backfill ]; then
+                python -m simulator.backfill.cli --addresses /app/config/seed_addresses.yaml --db /data/simulator.db
+              else
+                python -m simulator.seeding.market --db /data/simulator.db --addresses /app/config/seed_addresses.yaml --days "$SIM_DAYS"
+              fi
+          env:
+            - { name: SIM_MODE, value: synthetic }
+            - { name: SIM_DAYS, value: "60" }
+            - name: ETHERSCAN_API_KEY
+              valueFrom: { secretKeyRef: { name: etherscan-api-key, key: api-key, optional: true } }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      containers:
+        - name: data-api
+          image: smart-money/simulator
+          env:
+            - { name: SIM_START_AT, value: min } # phát lại từ đầu lịch sử
+            - { name: SIM_SPEED, value: "600" } # 600 block/s ≈ 2 giờ chain / giây → 60 ngày trong ~12 phút
+          ports:
+            - { name: data, containerPort: 8000 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: data }
+          livenessProbe:
+            httpGet: { path: /healthz, port: data }
+            initialDelaySeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: simulator-data }

@@ -1,6 +1,6 @@
 # Prometheus + Alertmanager + Grafana + node-exporter + kube-state-metrics (namespace monitoring).
 # Prometheus nhận MỌI ServiceMonitor/PodMonitor/PrometheusRule trong cluster (không cần label
-# release) → chart Kafka/Cassandra/Redis… và manifest tự viết (HDFS) tự được scrape.
+# release) → chart Kafka/Cassandra/Redis… và manifest tự viết (Hive Metastore) tự được scrape.
 prometheus:
   prometheusSpec:
     serviceMonitorSelectorNilUsesHelmValues: false

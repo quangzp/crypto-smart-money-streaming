@@ -1,5 +1,5 @@
 # Thứ tự ưu tiên khi cluster thiếu tài nguyên (rubric Scaling — resource planning):
-#   critical  : tầng lưu trữ có trạng thái (Kafka, HDFS, Cassandra, ZooKeeper, Postgres, Redis)
+#   critical  : tầng lưu trữ có trạng thái (Kafka, MinIO, Cassandra, Postgres, Redis)
 #   streaming : job Spark Structured Streaming (speed layer — trễ là mất SLA)
 #   batch     : job Spark batch / Airflow task — bị preempt trước, chạy lại được
 apiVersion: scheduling.k8s.io/v1

@@ -1,14 +1,14 @@
-# Prod: 3 node × 16 GB / 4 vCPU (≈ 42 GiB / 11 CPU allocatable sau khi trừ hệ thống GKE).
+# Prod: 3 × e2-standard-4 (≈ 3 × 13 GiB / 3.9 CPU allocatable sau phần GKE giữ lại) + pool Spot.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
   name: smart-money-quota
 spec:
   hard:
-    requests.cpu: "9"
-    requests.memory: 36Gi
-    limits.cpu: "30"
-    limits.memory: 60Gi
+    requests.cpu: "10"
+    requests.memory: 32Gi
+    limits.cpu: "40"
+    limits.memory: 56Gi
     pods: "120"
     persistentvolumeclaims: "40"
-    services.nodeports: "0" # prod: không NodePort — truy cập qua Ingress/IAP
+    services.nodeports: "0" # prod: không NodePort — truy cập UI qua kubectl port-forward

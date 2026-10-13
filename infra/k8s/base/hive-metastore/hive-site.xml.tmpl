@@ -7,7 +7,7 @@
   <property><name>javax.jdo.option.ConnectionUserName</name><value>hive</value></property>
   <property><name>javax.jdo.option.ConnectionPassword</name><value>__HIVE_DB_PASSWORD__</value></property>
 
-  <property><name>hive.metastore.warehouse.dir</name><value>hdfs://smartmoney/warehouse</value></property>
+  <property><name>hive.metastore.warehouse.dir</name><value>s3a://lakehouse/warehouse</value></property>
   <property><name>hive.metastore.schema.verification</name><value>true</value></property>
   <property><name>datanucleus.autoCreateSchema</name><value>false</value></property>
   <!-- Spark (Hive client 2.3.9) không gửi thông tin notification → tắt kiểm quyền API này -->

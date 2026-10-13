@@ -52,6 +52,22 @@ CREATE DATABASE airflow OWNER airflow;
             --from-literal=root-user="admin" --from-literal=root-password="$(_rand)" >/dev/null
         info "minio-credentials"
     fi
+    # user MinIO quyền tối thiểu (chỉ bucket lakehouse) cho Spark + Hive Metastore — tạo bởi Job minio-setup
+    if ! _has_secret "$NS" lakehouse-s3; then
+        kubectl create secret generic lakehouse-s3 -n "$NS" \
+            --from-literal=access-key="lakehouse" --from-literal=secret-key="$(_rand 32)" >/dev/null
+        info "lakehouse-s3"
+    fi
+    # Etherscan API key (tùy chọn): đọc từ .env ở gốc repo (gitignored) — không bao giờ vào git
+    if ! _has_secret "$NS" etherscan-api-key && [ -f "$ROOT/.env" ]; then
+        local es_key
+        es_key="$(sed -n 's/^ETHERSCAN_API_KEY=//p' "$ROOT/.env" | tail -1)"
+        if [ -n "$es_key" ]; then
+            kubectl create secret generic etherscan-api-key -n "$NS" \
+                --from-literal=api-key="$es_key" >/dev/null
+            info "etherscan-api-key (từ .env)"
+        fi
+    fi
 
     if ! _has_secret "$NS" airflow-metadata; then
         kubectl create secret generic airflow-metadata -n "$NS" \

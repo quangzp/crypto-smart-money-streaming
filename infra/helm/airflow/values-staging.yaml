@@ -7,6 +7,8 @@ env:
     value: '{"conn_type": "kubernetes", "extra": {"in_cluster": true}}'
   - name: AIRFLOW_VAR_SPARK_IMAGE
     value: localhost:5001/smart-money/spark:3.5.9-2
+  - name: AIRFLOW_VAR_SPARK_JOBS_IMAGE
+    value: localhost:5001/smart-money/spark-jobs:0.2.0-1
 
 apiServer:
   service:

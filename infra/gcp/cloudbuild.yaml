@@ -1,0 +1,32 @@
+# Build 4 image tự dựng (linux/amd64 — node GKE e2 là x86) ngay trên Cloud Build, push vào
+# Artifact Registry. Laptop không tốn CPU/RAM/đĩa (bài học staging), mạng GCP tải Apache nhanh.
+#   ./scripts/gcp.sh build      (gọi: gcloud builds submit --config infra/gcp/cloudbuild.yaml)
+# Free tier Cloud Build: 2.500 build-phút/tháng trên máy mặc định (e2-standard-2).
+steps:
+  - id: fetch-apache
+    name: gcr.io/cloud-builders/gcloud
+    entrypoint: bash
+    args: ["-c", "FETCH_ONLY=1 ./scripts/build-images.sh"]
+
+  - id: build-push
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    env:
+      - REGISTRY=${_REGISTRY}
+      - PLATFORMS=linux/amd64
+      - SKIP_FETCH=1
+      - FORCE=${_FORCE}
+    args:
+      - -c
+      - |
+        set -e
+        docker buildx create --name smart-money --driver docker-container --use
+        ./scripts/build-images.sh
+
+substitutions:
+  _REGISTRY: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money
+  _FORCE: "0"
+
+timeout: 3600s
+options:
+  logging: CLOUD_LOGGING_ONLY # bắt buộc khi build bằng service account riêng

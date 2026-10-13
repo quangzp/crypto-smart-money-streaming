@@ -7,19 +7,21 @@
 #       REGISTRY=asia-southeast1-docker.pkg.dev/<project>/smart-money PLATFORMS=linux/amd64,linux/arm64 \
 #           ./scripts/build-images.sh
 #   FORCE=1 để build lại dù image đã có trên registry.
+#   FETCH_ONLY=1 chỉ tải tarball · SKIP_FETCH=1 bỏ bước tải (Cloud Build: 2 step riêng — infra/gcp/cloudbuild.yaml)
 #
 # Tarball Apache được tải trên HOST rồi đưa vào build qua named context "apache"
-# (xem infra/images/hadoop/Dockerfile — archive.apache.org không tới được qua IPv4 từ một số mạng).
+# (xem infra/images/hive-metastore/Dockerfile — archive.apache.org không tới được qua IPv4 từ một số mạng).
 source "$(dirname "$0")/lib/common.sh"
 
-need docker
-need curl
 PLATFORMS="${PLATFORMS:-}"
 FORCE="${FORCE:-0}"
 CACHE="$ROOT/.cache/apache"
 
+_sha() { # <algo> <file> — macOS có shasum, Linux (Cloud Build) có sha512sum/sha256sum
+    if command -v "sha$1sum" >/dev/null 2>&1; then "sha$1sum" "$2"; else shasum -a "$1" "$2"; fi
+}
 sha_ok() { # <file> <algo 256|512> <expected>
-    [ -f "$1" ] && [ "$(shasum -a "$2" "$1" | cut -d' ' -f1)" = "$3" ]
+    [ -f "$1" ] && [ "$(_sha "$2" "$1" | cut -d' ' -f1)" = "$3" ]
 }
 
 fetch() { # <file> <algo> <sha> <url...>
@@ -61,20 +63,28 @@ build() { # <image-ref> <dockerfile> <context> [extra args...]
     fi
 }
 
-step "tarball Apache → $CACHE"
-# shellcheck disable=SC2086
-fetch "$APACHE_HADOOP_FILE" 512 "$APACHE_HADOOP_SHA512" $APACHE_HADOOP_URLS
-# shellcheck disable=SC2086
-fetch "$APACHE_SPARK_FILE" 512 "$APACHE_SPARK_SHA512" $APACHE_SPARK_URLS
-# shellcheck disable=SC2086
-fetch "$APACHE_HIVE_FILE" 256 "$APACHE_HIVE_SHA256" $APACHE_HIVE_URLS
+if [ "${SKIP_FETCH:-0}" != 1 ]; then
+    need curl
+    step "tarball Apache → $CACHE"
+    # shellcheck disable=SC2086
+    fetch "$APACHE_HADOOP_FILE" 512 "$APACHE_HADOOP_SHA512" $APACHE_HADOOP_URLS
+    # shellcheck disable=SC2086
+    fetch "$APACHE_SPARK_FILE" 512 "$APACHE_SPARK_SHA512" $APACHE_SPARK_URLS
+    # shellcheck disable=SC2086
+    fetch "$APACHE_HIVE_FILE" 256 "$APACHE_HIVE_SHA256" $APACHE_HIVE_URLS
+fi
+[ "${FETCH_ONLY:-0}" = 1 ] && exit 0
+need docker
 
 I="$ROOT/infra/images"
-build "$IMG_HADOOP" "$I/hadoop/Dockerfile" "$I/hadoop"
-build "$IMG_HIVE_METASTORE" "$I/hive-metastore/Dockerfile" "$I/hive-metastore" \
-    --build-arg HADOOP_IMAGE="$(img "$IMG_HADOOP")"
+build "$IMG_HIVE_METASTORE" "$I/hive-metastore/Dockerfile" "$I/hive-metastore"
 build "$IMG_SPARK" "$I/spark/Dockerfile" "$I/spark"
 build "$IMG_AIRFLOW" "$I/airflow/Dockerfile" "$ROOT"
+build "$IMG_SPARK_JOBS" "$I/spark-jobs/Dockerfile" "$ROOT" --build-arg SPARK_IMAGE="$(img "$IMG_SPARK")"
+build "$IMG_PLATFORM" "$ROOT/platform/Dockerfile" "$ROOT"
+build "$IMG_SIMULATOR" "$ROOT/simulator/Dockerfile" "$ROOT"
 
 step "xong — image trên $REGISTRY:"
-for r in "$IMG_HADOOP" "$IMG_HIVE_METASTORE" "$IMG_SPARK" "$IMG_AIRFLOW"; do info "$(img "$r")"; done
+for r in "$IMG_HIVE_METASTORE" "$IMG_SPARK" "$IMG_AIRFLOW" "$IMG_SPARK_JOBS" "$IMG_PLATFORM" "$IMG_SIMULATOR"; do
+    info "$(img "$r")"
+done

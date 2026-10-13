@@ -37,6 +37,17 @@ SOURCE_NOTES = (
 
 ADDRESS_RE = re.compile(r"^0x[0-9a-f]{40}$")
 
+# Nguồn bổ sung: ví NÓNG của sàn (eth-labels v1 không có Binance 14/15/16…, Bybit) — Dune Spellbook,
+# chọn ví đang hoạt động bằng simulator/scripts/scan_cex_activity.py → config/cex_hot_wallets.txt
+SPELLBOOK_DATASET = "duneanalytics/spellbook"
+SPELLBOOK_COMMIT = "e98fc1f2aa08bb84bb87768e6e12fc5c183d28a4"
+SPELLBOOK_URL = (
+    "https://raw.githubusercontent.com/duneanalytics/spellbook/"
+    f"{SPELLBOOK_COMMIT}/dbt_subprojects/hourly_spellbook/models/_sector/cex/addresses/chains/"
+    "cex_evms_addresses.sql"
+)
+DEFAULT_HOT_WALLETS = Path(__file__).resolve().parents[2] / "config" / "cex_hot_wallets.txt"
+
 Rule = tuple[str, str, "re.Pattern[str]", int]
 
 # (entity_name, entity_type, nameTag regex on rows already filtered by label, cap)
@@ -143,6 +154,34 @@ def curate(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return selected
 
 
+def load_hot_wallets(path: Path) -> list[dict[str, str]]:
+    """Allowlist ví nóng (address, sàn, tên Spellbook) — chọn theo mức hoạt động, commit git."""
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        address, cex, name = line.split("\t")[:3]
+        out.append(
+            {
+                "address": address.strip().lower(),
+                "entity_name": cex.strip(),
+                "entity_type": "CEX",
+                "source_label": "dune-spellbook",
+                "source_tag": name.strip(),
+            }
+        )
+    return out
+
+
+def merge(entries: list[dict[str, str]], extra: list[dict[str, str]]) -> list[dict[str, str]]:
+    seen = {entry["address"] for entry in entries}
+    merged = entries + [e for e in extra if e["address"] not in seen]
+    merged.sort(key=lambda e: (ENTITY_TYPE_ORDER[e["entity_type"]], e["entity_name"], e["address"]))
+    return merged
+
+
 def validate(entries: list[dict[str, str]]) -> None:
     errors: list[str] = []
     if len(entries) < 100:
@@ -190,6 +229,14 @@ def render(entries: list[dict[str, str]]) -> str:
         "  notes: >-",
     ]
     lines += ["    " + line for line in textwrap.wrap(SOURCE_NOTES, width=92)]
+    if any(entry["source_label"] == "dune-spellbook" for entry in entries):
+        lines += [
+            "extra_sources:",
+            f"  - dataset: {SPELLBOOK_DATASET}",
+            f"    commit: {SPELLBOOK_COMMIT}",
+            f"    url: {SPELLBOOK_URL}",
+            "    selection: config/cex_hot_wallets.txt (simulator/scripts/scan_cex_activity.py)",
+        ]
     lines += [
         "entity_types:",
         "  - FUND_MM",
@@ -216,9 +263,12 @@ def main() -> None:
         type=Path,
         default=Path(__file__).resolve().parents[2] / "config" / "seed_addresses.yaml",
     )
+    parser.add_argument(
+        "--hot-wallets", type=Path, default=DEFAULT_HOT_WALLETS, help="allowlist ví nóng sàn"
+    )
     args = parser.parse_args()
 
-    entries = curate(load_rows(args.csv))
+    entries = merge(curate(load_rows(args.csv)), load_hot_wallets(args.hot_wallets))
     validate(entries)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)

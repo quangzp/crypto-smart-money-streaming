@@ -1,0 +1,73 @@
+# Speed layer — Spark Structured Streaming chạy liên tục (smplatform/stream/job.py).
+# Scaling theo AD7: KHÔNG HPA theo replica (1 query = 1 checkpoint) mà Spark dynamic allocation
+# (1..3 executor theo backlog) + graceful decommission (di chuyển state store trước khi thu hồi executor).
+# Chịu lỗi: driver chết → operator chạy lại (restartPolicy Always) → đọc checkpoint trên MinIO (s3a://lakehouse/checkpoints), không mất/không trùng.
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: smart-money-stream
+  labels: { app.kubernetes.io/name: smart-money-stream, app.kubernetes.io/part-of: smart-money-app }
+spec:
+  type: Python
+  pythonVersion: "3"
+  mode: cluster
+  image: smart-money/spark-jobs
+  imagePullPolicy: IfNotPresent
+  mainApplicationFile: local:///opt/app/smplatform/stream/job.py
+  sparkVersion: 3.5.9
+  restartPolicy:
+    type: Always
+    onFailureRetryInterval: 10
+    onSubmissionFailureRetryInterval: 20
+  dynamicAllocation:
+    enabled: true
+    initialExecutors: 1
+    minExecutors: 1
+    maxExecutors: 3
+    shuffleTrackingTimeout: 600
+  sparkConf:
+    # Lakehouse trên MinIO qua S3A — khóa lấy từ env AWS_* (Secret lakehouse-s3, user quyền tối thiểu)
+    spark.hadoop.fs.s3a.endpoint: http://minio.smart-money.svc.cluster.local:9000
+    spark.hadoop.fs.s3a.path.style.access: "true"
+    spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
+    spark.hadoop.fs.s3a.aws.credentials.provider: com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+    spark.sql.extensions: io.delta.sql.DeltaSparkSessionExtension
+    spark.sql.catalog.spark_catalog: org.apache.spark.sql.delta.catalog.DeltaCatalog
+    spark.cassandra.connection.host: cassandra.smart-money.svc.cluster.local
+    spark.cassandra.auth.username: cassandra
+    spark.cassandra.output.consistency.level: LOCAL_QUORUM
+    spark.dynamicAllocation.shuffleTracking.enabled: "true"
+    spark.decommission.enabled: "true"
+    spark.storage.decommission.enabled: "true"
+    spark.storage.decommission.rddBlocks.enabled: "true"
+    spark.storage.decommission.shuffleBlocks.enabled: "true"
+    spark.sql.streaming.stateStore.providerClass: org.apache.spark.sql.execution.streaming.state.RocksDBStateStoreProvider
+    spark.sql.adaptive.enabled: "false" # AQE không áp dụng cho streaming
+    spark.ui.prometheus.enabled: "true"
+  driver:
+    cores: 1
+    coreRequest: 250m
+    memory: 1g
+    serviceAccount: spark
+    priorityClassName: smart-money-streaming
+    env:
+      - name: AWS_ACCESS_KEY_ID
+        valueFrom: { secretKeyRef: { name: lakehouse-s3, key: access-key } }
+      - name: AWS_SECRET_ACCESS_KEY
+        valueFrom: { secretKeyRef: { name: lakehouse-s3, key: secret-key } }
+      - name: CASSANDRA_PASSWORD
+        valueFrom: { secretKeyRef: { name: cassandra-credentials, key: cassandra-password } }
+      - { name: MAX_OFFSETS_PER_TRIGGER, value: "20000" }
+      - { name: SHUFFLE_PARTITIONS, value: "12" }
+  executor:
+    cores: 1
+    coreRequest: 250m
+    memory: 1g
+    priorityClassName: smart-money-streaming
+    env:
+      - name: AWS_ACCESS_KEY_ID
+        valueFrom: { secretKeyRef: { name: lakehouse-s3, key: access-key } }
+      - name: AWS_SECRET_ACCESS_KEY
+        valueFrom: { secretKeyRef: { name: lakehouse-s3, key: secret-key } }
+      - name: CASSANDRA_PASSWORD
+        valueFrom: { secretKeyRef: { name: cassandra-credentials, key: cassandra-password } }

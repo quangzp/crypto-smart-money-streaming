@@ -1,0 +1,62 @@
+variable "project_id" {
+  description = "GCP project ID (tạo trong console, đã gắn billing account dùng thử $300)"
+  type        = string
+}
+
+variable "region" {
+  description = "Region gần VN nhất: Singapore"
+  type        = string
+  default     = "asia-southeast1"
+}
+
+variable "zones" {
+  description = "3 zone = 3 failure domain thật cho Kafka/Cassandra (RF=3), MinIO (EC:2). Zone đầu chứa control-plane."
+  type        = list(string)
+  default     = ["asia-southeast1-a", "asia-southeast1-b", "asia-southeast1-c"]
+}
+
+variable "cluster_name" {
+  type    = string
+  default = "smart-money"
+}
+
+variable "data_machine_type" {
+  description = "Máy cho node pool dữ liệu (1 node mỗi zone). e2-standard-4 = 4 vCPU / 16 GB."
+  type        = string
+  default     = "e2-standard-4"
+}
+
+variable "data_disk_gb" {
+  description = "Boot disk mỗi node (image + log). PV dữ liệu là PD riêng."
+  type        = number
+  default     = 50
+}
+
+variable "spot_pool_enabled" {
+  description = "Node pool Spot cho Spark executor (batch) — rẻ ~60-90%, có thể bị thu hồi bất cứ lúc nào."
+  type        = bool
+  default     = true
+}
+
+variable "spot_machine_type" {
+  type    = string
+  default = "e2-standard-4"
+}
+
+variable "spot_max_nodes" {
+  description = "Trần autoscale của pool Spot. Tổng vCPU = 3×data + max×spot phải nằm trong quota CPUS của project."
+  type        = number
+  default     = 1
+}
+
+variable "billing_account_id" {
+  description = "Billing account (dạng XXXXXX-XXXXXX-XXXXXX) để tạo budget cảnh báo. Để trống = không tạo budget."
+  type        = string
+  default     = ""
+}
+
+variable "budget_usd" {
+  description = "Ngưỡng budget — cảnh báo email ở 50/80/100%."
+  type        = number
+  default     = 250
+}

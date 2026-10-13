@@ -21,23 +21,22 @@ kx kafka-controller-1 -c kafka -- bash -c "echo $msg | kafka-console-producer.sh
     && kx kafka-controller-2 -c kafka -- kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic infra.smoke.v1 --from-beginning --timeout-ms 20000 | grep -q "$msg" \
     && pass "produce (broker 1, acks=all) → consume (broker 2)" || fail "Kafka produce/consume"
 
-step "HDFS — NameNode HA, 3 DataNode, rack awareness"
-NN="kx hdfs-namenode-0 -c namenode --"
-states="$($NN hdfs haadmin -getAllServiceState)"
-echo "$states" | sed 's/^/    /'
-[ "$(echo "$states" | grep -c active)" = 1 ] && [ "$(echo "$states" | grep -c standby)" = 1 ] && pass "1 active + 1 standby" || fail "trạng thái HA"
-live="$($NN hdfs dfsadmin -report -live | grep -c '^Name:')"
-[ "$live" = 3 ] && pass "3 DataNode live" || fail "DataNode live=$live"
-racks="$($NN hdfs dfsadmin -printTopology | grep -c '^Rack:')"
-[ "$racks" = 3 ] && pass "rack awareness: 3 rack (zone-a/b/c)" || fail "rack=$racks (script topology?)"
-$NN bash -c 'head -c 1048576 /dev/urandom > /tmp/s && HADOOP_USER_NAME=spark hdfs dfs -put -f /tmp/s /tmp/smoke-blk' >/dev/null
-fsck="$($NN hdfs fsck /tmp/smoke-blk -files -blocks -racks)"
-echo "$fsck" | grep -q "HEALTHY" && echo "$fsck" | grep -q "Live_repl=3" && pass "file mới: 3 bản sao, HEALTHY" || fail "fsck: $(echo "$fsck" | grep -E 'Status|repl' | head -2)"
-
-step "ZooKeeper — quorum 3 node"
-modes="$(for i in 0 1 2; do kx "zookeeper-$i" -- bash -c 'echo srvr | nc localhost 2181' | grep Mode; done)"
-echo "$modes" | sed 's/^/    /'
-[ "$(echo "$modes" | grep -c leader)" = 1 ] && [ "$(echo "$modes" | grep -c follower)" = 2 ] && pass "1 leader + 2 follower" || fail "ZK modes"
+step "MinIO — lakehouse distributed 4 node (EC:2), versioning, quyền tối thiểu"
+ready="$(kubectl get statefulset minio -n "$NS" -o jsonpath='{.status.readyReplicas}')"
+[ "$ready" = 4 ] && pass "minio 4/4 pod Ready" || fail "minio ready=$ready"
+ru="$(secret_value "$NS" minio-credentials root-user)"; rp="$(secret_value "$NS" minio-credentials root-password)"
+lk="$(secret_value "$NS" lakehouse-s3 access-key)"; ls_="$(secret_value "$NS" lakehouse-s3 secret-key)"
+MC="kx minio-0 -c minio -- env MC_CONFIG_DIR=/tmp/.mc"
+$MC mc alias set root http://minio:9000 "$ru" "$rp" >/dev/null && $MC mc alias set lh http://minio:9000 "$lk" "$ls_" >/dev/null
+drives="$($MC mc admin info root --json | grep -o '"state":"ok"' | wc -l | tr -d ' ')"
+[ "${drives:-0}" -ge 4 ] && pass "$drives drive online" || fail "drive online=$drives"
+$MC mc version info root/lakehouse | grep -q enabled && pass "bucket lakehouse: versioning bật" || fail "lakehouse versioning"
+key="smoke/$(date +%s).bin"
+$MC bash -c "head -c 1048576 /dev/urandom > /tmp/s && mc cp -q /tmp/s lh/lakehouse/$key >/dev/null && mc cat lh/lakehouse/$key | cmp -s - /tmp/s" \
+    && pass "user lakehouse ghi + đọc lại 1 MiB khớp (s3://lakehouse/$key)" || fail "ghi/đọc lakehouse"
+$MC bash -c "echo x | mc pipe lh/cassandra-backup/smoke.txt" >/dev/null 2>&1 \
+    && fail "user lakehouse ghi được cassandra-backup (policy quá rộng)" || pass "user lakehouse bị từ chối ngoài bucket lakehouse"
+$MC mc rm -q --versions --force "root/lakehouse/$key" >/dev/null 2>&1 || true
 
 step "Cassandra — 3 node UN, keyspace RF=3"
 st="$(kx cassandra-0 -c cassandra -- nodetool status)"
@@ -64,13 +63,25 @@ q() { kubectl exec -n "$MON_NS" "$PROM" -c prometheus -- wget -qO- "http://local
 up1="$(q 'count(up==1)' | sed -E 's/.*"value":\[[^,]+,"([0-9]+)".*/\1/')"
 up0="$(q 'count(up==0)' | sed -E 's/.*"value":\[[^,]+,"([0-9]+)".*/\1/;s/.*"result":\[\].*/0/')"
 [ "${up0:-0}" = 0 ] && pass "$up1 target UP, 0 DOWN" || fail "$up1 UP / $up0 DOWN"
-for m in hadoop_namenode_ha_state kafka_consumergroup_lag cassandra_ redis_up; do
+for m in minio_cluster_drive_online kafka_consumergroup_lag cassandra_ redis_up; do
     n="$(q "count({__name__=~\"$m.*\"})" | sed -E 's/.*"value":\[[^,]+,"([0-9]+)".*/\1/;s/.*"result":\[\].*/0/')"
     [ "${n:-0}" -gt 0 ] 2>/dev/null && pass "metric $m* có dữ liệu ($n series)" || warn "metric $m* chưa có (có thể chưa có consumer group)"
 done
 
+step "Ứng dụng ETH dashboard — simulator → poller → Kafka → stream → Cassandra → API"
+api_health="$(kx deploy/metrics-api -c api -- python -c 'import urllib.request;print(urllib.request.urlopen("http://localhost:8080/api/v1/health").read().decode())')"
+echo "$api_health" | grep -q '"status":"ok"' && pass "metrics-api health: $api_health" || fail "metrics-api health"
+ready="$(kubectl get deploy metrics-api -n "$NS" -o jsonpath='{.status.readyReplicas}')"
+[ "${ready:-0}" -ge 3 ] && pass "metrics-api $ready replica Ready (sau Service, HPA 3–6)" || fail "metrics-api ready=$ready"
+state="$(kubectl get sparkapplication smart-money-stream -n "$NS" -o jsonpath='{.status.applicationState.state}')"
+[ "$state" = RUNNING ] && pass "SparkApplication smart-money-stream RUNNING" || fail "stream state=${state:-?}"
+rows="$(kx cassandra-0 -c cassandra -- cqlsh -u cassandra -p "$cpw" -e "SELECT count(*) FROM smart_money.metric_points;" | awk 'NR==4 {print $1}')"
+[ "${rows:-0}" -gt 0 ] && pass "Cassandra metric_points: $rows điểm" || warn "metric_points chưa có dữ liệu (stream mới chạy?)"
+produced="$(kx kafka-controller-0 -c kafka -- kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic transfers.v1 --time -1 | awk -F: '{s+=$3} END {print s+0}')"
+[ "${produced:-0}" -gt 0 ] && pass "transfers.v1: $produced bản ghi từ poller" || fail "transfers.v1 trống — xem log poller"
+
 if [ "${SKIP_SPARK:-0}" != 1 ]; then
-    step "Spark — job tích hợp (Delta/HDFS, Hive bucketing, Kafka, Cassandra, MLlib, GraphFrames)"
+    step "Spark — job tích hợp (Delta trên MinIO/S3A, Hive bucketing, Kafka, Cassandra, MLlib, GraphFrames)"
     run="$(date +%s)"
     kubectl create configmap spark-smoke -n "$NS" --from-file="$ROOT/infra/k8s/smoke/spark_smoke.py" \
         --dry-run=client -o yaml | kubectl apply -f - >/dev/null

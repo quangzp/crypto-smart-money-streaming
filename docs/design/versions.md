@@ -14,12 +14,11 @@
 
 | Chart | App | Ghi chú |
 |---|---|---|
-| bitnami/kafka 32.4.3 | Kafka 4.0.0 (KRaft) | Không cần ZooKeeper cho Kafka |
-| bitnami/zookeeper 13.8.7 | 3.9.3 | Chỉ cho HDFS NameNode HA (ZKFC) |
+| bitnami/kafka 32.4.3 | Kafka 4.0.0 (KRaft) | KRaft — không cần ZooKeeper |
 | bitnami/cassandra 12.3.11 | 5.0.5 | Bản cuối có image trong `bitnamilegacy` |
 | bitnami/redis 22.0.7 | 8.2.1 + Sentinel | Chart 23.x trỏ tag `latest` (catalog mới, không công khai) |
 | bitnami/postgresql 16.4.14 | 17.4 | Chart 18.x đi với PG 18.6 (không có trong legacy) |
-| bitnami/minio 17.0.21 | 2025.7.23 | |
+| bitnami/minio 17.0.21 | 2025.7.23 | Lưu trữ chính lakehouse (distributed 4 node, EC:2) |
 | kubeflow/spark-operator 2.5.2 | | CRD `SparkApplication` v1beta2 |
 | apache-airflow/airflow 1.22.0 | Airflow 3.2.2 | Airflow 2.x đã hết hỗ trợ |
 | kube-prometheus-stack 91.9.0 | Prometheus Operator 0.94.1 | |
@@ -34,12 +33,14 @@
 
 | Image | Base | Lý do |
 |---|---|---|
-| `hadoop:3.3.6-1` | eclipse-temurin:8-jre | `apache/hadoop` chỉ có amd64; Java 8 để dùng chung với HMS 3.1.3; khớp Hadoop client 3.3.4 của Spark |
-| `hive-metastore:3.1.3-1` | hadoop:3.3.6-1 | HMS 4.x bỏ Thrift API mà Spark 3.5 (Hive client 2.3.9) cần; thay guava-19 → guava-27 |
-| `spark:3.5.9-2` | python:3.12-slim-bookworm | Python 3.12 đồng bộ `platform/`; 3.5.9 có trên CDN; `-2` = thêm setuptools (shim distutils cho pyspark.ml) |
+| `hive-metastore:3.1.3-2` | eclipse-temurin:8-jre-jammy | HMS 4.x bỏ Thrift API mà Spark 3.5 (Hive client 2.3.9) cần; thay guava-19 → guava-27; Java 8 (HMS 3.1.3 chỉ hỗ trợ Java 8); tarball Hadoop 3.3.6 chỉ lấy thư viện client + `hadoop-aws` (warehouse `s3a://lakehouse/warehouse`) |
+| `spark:3.5.9-3` | python:3.12-slim-bookworm | Python 3.12 đồng bộ `platform/`; 3.5.9 có trên CDN; `-2` = thêm setuptools (shim distutils cho pyspark.ml); `-3` = thêm `hadoop-aws` 3.3.4 + `aws-java-sdk-bundle` 1.12.262 (S3A → MinIO) |
+| `spark-jobs:0.2.0-2` | spark:3.5.9-3 | Runtime Spark + code `smplatform` + danh bạ ví; tách để đổi code job không build lại tầng JDK/jar |
 | `airflow:3.2.2-1` | apache/airflow:3.2.2-python3.12 | DAG đóng gói trong image |
 
-Jar trong image Spark: Delta 3.3.2 · spark-sql-kafka 3.5.9 + kafka-clients 3.4.1 · Spark Cassandra Connector 3.5.1 · GraphFrames 0.9.3.
+Đã bỏ (13/10/2026): chart `bitnami/zookeeper` và image `hadoop` — lakehouse chuyển sang MinIO, lý do ở [`Doc/ARCHITECTURE.md` §8](../../Doc/ARCHITECTURE.md).
+
+Jar trong image Spark: Delta 3.3.2 · spark-sql-kafka 3.5.9 + kafka-clients 3.4.1 · Spark Cassandra Connector 3.5.1 · GraphFrames 0.9.3 · hadoop-aws 3.3.4 + aws-java-sdk-bundle 1.12.262 (khớp Hadoop client 3.3.4 đi kèm Spark 3.5).
 Python: numpy 1.26.4 (PySpark 3.5 chưa hợp numpy 2) · pandas 2.2.3 · pyarrow 17.0.0.
 
 ## Nguồn tải tarball

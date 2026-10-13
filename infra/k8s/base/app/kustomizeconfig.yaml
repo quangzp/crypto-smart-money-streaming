@@ -1,0 +1,5 @@
+# Cho transformer `images:` của kustomize thay cả trường image của CRD SparkApplication
+# (mặc định kustomize chỉ biết containers[].image của workload chuẩn).
+images:
+  - path: spec/image
+    kind: SparkApplication

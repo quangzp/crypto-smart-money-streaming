@@ -23,12 +23,22 @@ need() { command -v "$1" >/dev/null 2>&1 || die "thiếu công cụ '$1' (xem do
 
 img() { printf '%s/%s' "$REGISTRY" "$1"; }  # img "$IMG_SPARK" → localhost:5001/smart-money/spark:...
 
+# File cấu hình prod ghi registry dạng placeholder (không lộ project ID trong git):
+#   asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money → $REGISTRY lúc áp
+PROD_REGISTRY_PLACEHOLDER="asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money"
+render_registry() { sed "s|$PROD_REGISTRY_PLACEHOLDER|$REGISTRY|g"; }
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
 # helm_up <release> <chart> <version> <namespace> <values-dir> [extra helm args...]
 # values chung + values-<env> → tách cấu hình theo môi trường (yêu cầu báo cáo §3).
 helm_up() {
     local release="$1" chart="$2" version="$3" ns="$4" dir="$5"; shift 5
     local args=(-f "$ROOT/infra/helm/$dir/values.yaml")
-    [ -f "$ROOT/infra/helm/$dir/values-$ENV_NAME.yaml" ] && args+=(-f "$ROOT/infra/helm/$dir/values-$ENV_NAME.yaml")
+    local env_values="$ROOT/infra/helm/$dir/values-$ENV_NAME.yaml"
+    if [ -f "$env_values" ]; then
+        args+=(-f "$(render_registry <"$env_values" >"$TMP_DIR/$dir-values-$ENV_NAME.yaml" && echo "$TMP_DIR/$dir-values-$ENV_NAME.yaml")")
+    fi
     info "helm $release ($chart $version) → ns/$ns"
     # Retry: lần dựng đầu, control-plane kind bị nghẽn CPU (4 node cùng giải nén image) →
     # apiserver/etcd trả "etcdserver: request timed out" tạm thời. helm upgrade idempotent nên thử lại an toàn.

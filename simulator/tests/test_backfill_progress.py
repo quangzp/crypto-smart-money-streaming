@@ -13,26 +13,27 @@ OFFSET = 2
 
 
 class FakeEtherscan:
-    """Client giả: mỗi trang ``OFFSET`` entry txlist liên tiếp; dừng quá LAST_BLOCK."""
+    """Client giả đúng ngữ nghĩa Etherscan: bản ghi có block ≥ startblock (1 bản ghi / block,
+    block 0..LAST_BLOCK), sort tăng dần, tối đa ``offset`` mỗi trang."""
 
     def __init__(self) -> None:
         self.calls: list[int] = []
 
     def account_txs(self, address, start_block, end_block, page, offset) -> dict:
         self.calls.append(start_block)
-        first_block = start_block + (page - 1) * offset
-        if first_block > LAST_BLOCK:
+        blocks = list(range(start_block, LAST_BLOCK + 1))[(page - 1) * offset : page * offset]
+        if not blocks:
             return {"status": "0", "message": "No transactions found", "result": []}
         entries = [
             {
-                "hash": f"0x{first_block + index:064x}",
-                "blockNumber": str(first_block + index),
-                "timeStamp": str(1727300000 + (first_block + index) * 12),
+                "hash": f"0x{block:064x}",
+                "blockNumber": str(block),
+                "timeStamp": str(1727300000 + block * 12),
                 "from": address,
                 "to": "0x" + "bb" * 20,
                 "value": "1000000000000000000",
             }
-            for index in range(offset)
+            for block in blocks
         ]
         return {"status": "1", "message": "OK", "result": entries}
 

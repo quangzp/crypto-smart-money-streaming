@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!-- Hadoop client của Hive Metastore: KHÔNG có HDFS — filesystem duy nhất là S3A trỏ MinIO.
+     Spark dùng cùng các giá trị này qua sparkConf spark.hadoop.fs.s3a.* (SparkApplication).
+     Khóa truy cập lấy từ env AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (Secret lakehouse-s3). -->
+<configuration>
+  <property><name>fs.defaultFS</name><value>s3a://lakehouse</value></property>
+  <property><name>fs.s3a.endpoint</name><value>http://minio.smart-money.svc.cluster.local:9000</value></property>
+  <property><name>fs.s3a.path.style.access</name><value>true</value></property>
+  <property><name>fs.s3a.connection.ssl.enabled</name><value>false</value></property>
+  <property><name>fs.s3a.aws.credentials.provider</name><value>com.amazonaws.auth.EnvironmentVariableCredentialsProvider</value></property>
+</configuration>

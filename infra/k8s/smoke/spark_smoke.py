@@ -1,12 +1,12 @@
 """Smoke test tích hợp cho runtime Spark trên cluster (chạy qua spark-operator).
 
 Kiểm từng mối nối mà job nghiệp vụ sẽ dùng:
-  1. Delta Lake trên HDFS HA (ghi partition + time travel)
+  1. Delta Lake trên MinIO qua S3A (ghi partition + time travel)
   2. Bảng Parquet bucketed qua Hive Metastore (Delta không hỗ trợ bucketBy)
   3. Kafka (ghi + đọc batch topic infra.smoke.v1)
   4. Cassandra (Spark Cassandra Connector catalog: tạo bảng, ghi, đọc lại)
   5. MLlib (KMeans) + pandas UDF (Arrow) trên Python 3.12
-  6. GraphFrames (connectedComponents, cần checkpoint dir trên HDFS)
+  6. GraphFrames (connectedComponents, cần checkpoint dir trên MinIO)
 In "SMOKE OK" ở cuối nếu tất cả đạt; lỗi bất kỳ → exception → SparkApplication FAILED.
 """
 
@@ -27,7 +27,7 @@ spark = (
 )
 sc = spark.sparkContext
 run_id = os.environ.get("SMOKE_RUN_ID", "manual")
-base = f"hdfs://smartmoney/tmp/smoke/{run_id}"
+base = f"s3a://lakehouse/tmp/smoke/{run_id}"
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
@@ -36,14 +36,14 @@ def check(name: str, ok: bool, detail: str = "") -> None:
         raise SystemExit(f"smoke failed: {name}")
 
 
-# 1. Delta trên HDFS + time travel
+# 1. Delta trên MinIO (S3A) + time travel
 df = spark.range(0, 1000).withColumn("date", F.lit("2026-10-11"))
 path = f"{base}/delta"
 df.write.format("delta").mode("overwrite").partitionBy("date").save(path)
 df.limit(10).write.format("delta").mode("overwrite").save(path)
 v0 = spark.read.format("delta").option("versionAsOf", 0).load(path).count()
 v1 = spark.read.format("delta").load(path).count()
-check("delta+hdfs+time-travel", v0 == 1000 and v1 == 10, f"v0={v0} v1={v1}")
+check("delta+s3a+time-travel", v0 == 1000 and v1 == 10, f"v0={v0} v1={v1}")
 
 # 2. Bảng bucketed qua Hive Metastore
 spark.sql("CREATE DATABASE IF NOT EXISTS smoke")

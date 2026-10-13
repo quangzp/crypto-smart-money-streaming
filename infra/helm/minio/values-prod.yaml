@@ -1,11 +1,7 @@
-# Prod: backup nên nằm NGOÀI cluster (GCS bucket khác region) — MinIO trong cluster chỉ là
-# bản mô phỏng "offsite" cho staging. Nếu vẫn chạy MinIO: distributed 4 node (erasure coding).
-mode: distributed
-statefulset:
-  replicaCount: 4
+# Prod (GKE, 3 zone): 4 × 25Gi pd-balanced = 100Gi thô → ~50Gi dùng được (EC:2).
+# DR thật: `mc mirror` bucket lakehouse sang GCS khác region (tùy chọn — tốn credit).
 resources:
-  requests: { cpu: 250m, memory: 512Mi }
+  requests: { cpu: 100m, memory: 512Mi }
   limits: { cpu: "1", memory: 1Gi }
 persistence:
-  size: 100Gi
-  storageClass: standard-rwo
+  size: 25Gi

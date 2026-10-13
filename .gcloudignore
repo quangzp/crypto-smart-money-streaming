@@ -1,0 +1,17 @@
+# Nguồn upload lên Cloud Build (gcloud builds submit) — chỉ cần infra/, scripts/, platform/, config/
+.git/
+.github/
+.cache/
+.venv/
+venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.ruff_cache/
+docs/
+Doc/
+tasks/
+simulator/
+infra/gcp/terraform/
+*.db
+*.sqlite

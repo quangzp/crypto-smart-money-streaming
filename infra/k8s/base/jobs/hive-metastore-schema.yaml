@@ -20,7 +20,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       initContainers:
         - name: wait-postgres
-          image: smart-money/hadoop
+          image: smart-money/hive-metastore
           command: ["bash", "-c", "until nc -z -w 2 postgresql 5432; do echo 'chờ postgres'; sleep 3; done"]
           resources:
             requests: { cpu: 10m, memory: 32Mi }
@@ -42,11 +42,8 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
           volumeMounts:
-            - { name: config, mountPath: /config/core-site.xml, subPath: core-site.xml, readOnly: true }
-            - { name: config, mountPath: /config/hdfs-site.xml, subPath: hdfs-site.xml, readOnly: true }
+            - { name: hive-config, mountPath: /config/core-site.xml, subPath: core-site.xml, readOnly: true }
             - { name: hive-config, mountPath: /config/hive-site.xml.tmpl, subPath: hive-site.xml.tmpl, readOnly: true }
       volumes:
-        - name: config
-          configMap: { name: hadoop-config }
         - name: hive-config
           configMap: { name: hive-metastore-config }

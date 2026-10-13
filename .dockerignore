@@ -18,3 +18,8 @@ platform/tests
 docker-compose.dev.yml
 .gitignore
 .pre-commit-config.yaml
+**/node_modules
+platform/web/dist
+*.db
+.cache
+Doc

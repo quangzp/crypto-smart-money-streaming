@@ -39,7 +39,12 @@ class SimulatorState:
         self.conn = connect(db_path)
         self.seed_addresses = get_seed_addresses(self.conn)
         lo, hi = block_range(self.conn)
-        self.clock = VirtualClock(min_block=lo, max_block=hi, speed=CLOCK_BLOCKS_PER_SECOND_AT_1X)
+        # SIM_SPEED / SIM_START_AT (min|max): cấu hình khi chạy như dịch vụ trên cluster
+        # — mặc định giữ
+        # hành vi cũ (bắt đầu từ block nhỏ nhất, 1 block/giây)
+        speed = float(os.environ.get("SIM_SPEED", CLOCK_BLOCKS_PER_SECOND_AT_1X))
+        start = hi if os.environ.get("SIM_START_AT") == "max" else None
+        self.clock = VirtualClock(min_block=lo, max_block=hi, speed=speed, start_block=start)
 
 
 def create_state() -> SimulatorState:
