@@ -161,9 +161,11 @@ def upsert_transfers(conn: sqlite3.Connection, rows: list[dict]) -> int:
     if not rows:
         return 0
     before = conn.total_changes
+    # ON CONFLICT mục tiêu (không dùng INSERT OR IGNORE) để CHECK whitelist token
+    # vẫn raise IntegrityError thay vì bị nuốt như một conflict.
     conn.executemany(
         """
-        INSERT OR IGNORE INTO transfers (
+        INSERT INTO transfers (
             tx_hash, log_index, block_number, block_time,
             from_address, to_address, token_symbol, token_address,
             amount_raw, decimals
@@ -172,6 +174,7 @@ def upsert_transfers(conn: sqlite3.Connection, rows: list[dict]) -> int:
             :from_address, :to_address, :token_symbol, :token_address,
             :amount_raw, :decimals
         )
+        ON CONFLICT(tx_hash, log_index) DO NOTHING
         """,
         rows,
     )

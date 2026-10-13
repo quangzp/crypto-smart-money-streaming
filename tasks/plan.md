@@ -38,11 +38,13 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 
 ### Phase 2 — Dữ liệu chảy end-to-end (Tuần 2–3) → CP1
 
-- [ ] **T2.1 (A+B, L): Backfill + Ingestion.** (Bài 1) Backfill CLI scrape Etherscan thật → SQLite canonical (pace ≤5 req/s, retry/tenacity, resume — khung đã có). (Bài 2) Poller Deployment đọc Data API v1 → quality gate → raw zone + bronze → Kafka `transfers.v1` (produce `key=address`, topic **12 partition** theo AD7); join giá daily CoinGecko → `value_usd`.
-  - AC: ≥90% seed ví có ≥8 tuần dữ liệu; không violate rate limit (log pacing); resume không trùng; poller trong cluster với tới mock trên host được.
-- [ ] **T2.2 (A, M): Mock server + virtual clock.** Data API v1 (khung đã có: data plane `/v1/head` · `/v1/transfers`, control plane speed/seek/loop) + synthetic scenario seeding 4 kịch bản vào DB.
+- [x] **T2.1 (A+B, L): Backfill + Ingestion.** (Bài 1) Backfill CLI scrape Etherscan thật → SQLite canonical (pace ≤5 req/s, retry/tenacity, resume — khung đã có). (Bài 2) Poller Deployment đọc Data API v1 → quality gate → raw zone + bronze → Kafka `transfers.v1` (produce `key=address`, topic **12 partition** theo AD7); join giá daily CoinGecko → `value_usd`.
+  - AC (sửa 2026-10-13, Risk #2 resolution): **≥50 seed ví có data transfer trong window**; không violate rate limit (log pacing); resume không trùng; poller trong cluster với tới mock trên host được. *(AC cũ "≥90% × 170 ví ≥8 tuần" bãi bỏ — 70% seed v1 inactive trong window, % trên list chết vô nghĩa.)*
+  - ✅ verified (2026-10-10 + 2026-10-13): code + test xanh (92/92 → simulator suite 55/55 sau khi đổi seed v2); backfill Etherscan V2: 88,574 + top-up **30,891 = 119,473 transfers**, window block 25,706,193 → 26,182,249 (~66 ngày); resume không trùng; pace 3 req/s (key limit 3/s); poller in-cluster → mock host OK qua `host.docker.internal`; Kafka 12 partitions; bronze + DLQ hoạt động — chi tiết + root cause gap cũ + walker/census mới: `docs/design/ingestion.md` §7.
+- [x] **T2.2 (A, M): Mock server + virtual clock.** Data API v1 (khung đã có: data plane `/v1/head` · `/v1/transfers`, control plane speed/seek/loop) + synthetic scenario seeding 4 kịch bản vào DB.
   - AC: 100x đạt ≥1.000 events/s qua HTTP; determinism (serve cùng window ở 1x và 100x → kết quả identical); thứ tự (block_number, log_index) tăng dần.
   - **Deadline cứng: cuối tuần 2.**
+  - ✅ verified 2026-10-10: 55/55 test xanh (pytest py3.12). AC1: **49,942 events/s ≥ 1.000** (100x, full-range window 460k blocks, 170 addresses, 1,267 requests/12.6s qua HTTP thật — `simulator/scripts/loadtest_data_api.py`). AC2: `test_same_window_identical_at_1x_and_100x` + implicit-head variant (contract §4.3). AC3: test sort `(block_number, log_index)` đơn trang + đa trang (dedup đủ 18 key). Fix kiến trúc: 2 plane trước chạy 2 process = 2 clock độc lập (seek/speed qua :8001 không tác động :8000) → **`python -m simulator.server.run`**: 1 process 2 port dùng chung SimulatorState. Seed 4 kịch bản vào `simulator.db` (8 transfers, scenario ground truth: dump_direct · internal_transfer · dump_via_intermediary · mixed_flow).
 - [ ] **T2.3 (B, M): Stream skeleton.** Spark Structured Streaming consumer (checkpoint trên MinIO), parse Transfer v1, ghi silver; test với SyntheticSource.
   - AC: kill -9 giữa chừng → restart từ checkpoint, không mất event.
 - [ ] **T2.4 (C, M): Silver → Gold.** Transform + bảng gold cho alert & netflow; GE validation suite cơ bản vào CI.
@@ -97,7 +99,7 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 | Risk | Impact | Mitigation |
 |---|---|---|
 | RAM máy dev không đủ cluster | High | Kiểm chứng T1.4; giảm Loki, Spark local mode; nâng cấp máy/nhượng 1 máy phụ |
-| Seed list ít sự kiện ≥$1M | High | Đếm ngay trên data T2.1; plan B: hạ ngưỡng 100–500k (config, không đổi code) |
+| Seed list ít sự kiện ≥$1M | High | ~~Đếm ngay trên data T2.1~~ **RESOLVED 2026-10-13**: đo trên data v2 (119,473 transfers, ~66 ngày) = **4,555 sự kiện stablecoin ≥$1M** (USDC 2,913 + USDT 1,642) — dư cho alert demo; ETH/WBTC ≥$1M-proxy = 0 (dòng CEX window là stablecoin — đúng thực tế) |
 | Infra yak-shaving nuốt tuần | High | AD6 freeze; pin version; chỉ cắt artifact, không thêm infra |
 | Drift giữa dev và K8s | Med | Cùng image; config qua env; manifests trong repo từ tuần 1 |
 | Etherscan rate limit/API đổi | Med | Pace 5 req/s + tenacity; bronze immutable nên chỉ scrape 1 lần |

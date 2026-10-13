@@ -1,874 +1,368 @@
-# Seed addresses for smart-money monitoring (T1.3, owner A).
-# Curated from dawsbot/eth-labels via scripts/build_seed_addresses.py.
-# Do not edit by hand: regenerate with scripts/build_seed_addresses.py.
-# entity_type mapping: FUND_MM = funds/market makers,
-#                       CEX = exchange hot/deposit/cold, OTHER = labeled misc.
-version: v1
+# Seed addresses v2 (T2.1/Risk #2 resolution, 2026-10-13).
+# Chon boi simulator/scripts/census_seed.py tu census transfer in-window
+# (block 25706193 -> head, du lieu simulator.db T2.1 backfill + top-up walk):
+# 121173 transfers, 50 vi co data tu v1 (170).
+# Tieu chi: top volume in-window, quota >= 10 FUND_MM / >= 15 CEX
+# + pinned canonical: Binance.
+version: v2
 chain_id: 1
-source:
-  dataset: dawsbot/eth-labels
-  ref: v1
-  commit: d9b21aefeded56f7fce7208d6fa173d128526c1b
-  file_blob_sha: a792297da2fcfb70478e286f3f75150185f9a24c
-  url: https://raw.githubusercontent.com/dawsbot/eth-labels/v1/data/csv/accounts.csv
-  notes: >-
-    Wallets labeled by Etherscan via dawsbot/eth-labels, chainId=1. Quirks kept faithful in
-    source_label/source_tag: (1) Etherscan tags Binance deposit addresses with label 'bilaxy'
-    and nameTag 'Binance Dep: <user addr>'; (2) eth-labels v1 has no Bybit hot/deposit wallets,
-    only BitDAO custody wallets controlled by Bybit ('BitDAO: Bybit Locked/Flexible') and hack-
-    related 'bybit-exploit' addresses kept here as OTHER.
+window_start_block: 25706193
+census:
+  ran_at: 1791862322
+  db: simulator.db (T2.1 backfill + walk_window top-up)
+  source_list: v1 (dawsbot/eth-labels, curate RULES)
 entity_types:
   - FUND_MM
   - CEX
   - OTHER
-addresses:  # 170 entries
-  - address: "0x073dca8acbc11ffb0b5ae7ef171e4c0b065ffa47"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 1"
-  - address: "0x0c0fe4e0236480e16b679ee1fd0c5247f9cf35f0"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 22"
-  - address: "0x0f4ee9631f4be0a63756515141281a3e2b293bbe"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 23"
-  - address: "0x3507e4978e0eb83315d20df86ca0b976c0e40ccb"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research: Binance Deposit"
-  - address: "0x477573f212a7bdd5f7c12889bd1ad0aa44fb82aa"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 16"
-  - address: "0x4c8cfe078a5b989cea4b330197246ced82764c63"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 27"
-  - address: "0x4deb3edd991cfd2fcdaa6dcfe5f1743f6e7d16a6"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 15"
-  - address: "0x5d13f4bf21db713e17e04d711e0bf7eaf18540d6"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 9"
-  - address: "0x60ae578abdfded1fb0555f54148fdd7b400a34ed"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 20"
-  - address: "0x712d0f306956a6a4b4f9319ad9b9de48c5345996"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 2"
-  - address: "0x73c0ae50756c7921d1f32ada71b8e50c5de7ff9c"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 19"
-  - address: "0x78835265ac857bf3420830c71987b1a55f73c2dc"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 26"
-  - address: "0x83a127952d266a6ea306c40ac62a4a70668fe3bd"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 5"
-  - address: "0x84d34f4f83a87596cd3fb6887cff8f17bf5a7b83"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 25"
-  - address: "0x882a812d75aee53efb8a144f984b258b6c4807f0"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 10"
-  - address: "0x89183c0a8965c0299997be9af700a801bdccc2da"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 7"
-  - address: "0x93c08a3168fc469f3fc165cd3a471d19a37ca19e"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 3"
-  - address: "0x964d9d1a532b5a5daeacbac71d46320de313ae9c"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 13"
-  - address: "0x97137466bc8018531795217f0ecc4ba24dcba5c1"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 24"
-  - address: "0xa726c00cda1f60aaab19bc095d02a46556837f31"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research: WBTC Merchant Deposit Address"
-  - address: "0xb78e90e2ec737a2c0a24d68a0e54b410fff3bd6b"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 12"
-  - address: "0xbefe4f86f189c1c817446b71eb6ac90e3cb68e60"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 11"
-  - address: "0xc5ed2333f8a2c351fca35e5ebadb2a82f5d254c3"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 6"
-  - address: "0xca436e14855323927d6e6264470ded36455fc8bd"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 4"
-  - address: "0xce31190a03fc3c5f23167e88e75066824823222d"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 17"
-  - address: "0xe5d0ef77aed07c302634dc370537126a2cd26590"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 8"
-  - address: "0xfa453aec042a837e4aebbadab9d4e25b15fad69d"
-    entity_name: "Alameda Research"
-    entity_type: FUND_MM
-    source_label: "alameda-research"
-    source_tag: "Alameda Research 14"
-  - address: "0xa337321a3b9909aec6e7053ef8e8fdb24e4614f2"
-    entity_name: "Amber Group"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Amber Group: 0xA33...4F2"
-  - address: "0xe11970f2f3de9d637fb786f2d869f8fea44195ac"
-    entity_name: "Amber Group"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Amber Group"
-  - address: "0x23a5efe19aa966388e132077d733672cf5798c03"
-    entity_name: "Arca"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Arca: 0x23a...c03"
-  - address: "0xff0cefdbd6bf757cc0cc361ddfbde432186ccaa6"
-    entity_name: "Auros Global"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Auros Global"
-  - address: "0x87b49a99cbce4a9030e67919b776aa97d538adda"
-    entity_name: "Cumberland"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Cumberland: 0x87b...Dda"
-  - address: "0xad6eaa735d9df3d7696fd03984379dae02ed8862"
-    entity_name: "Cumberland"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Cumberland: 0xad6...862"
-  - address: "0x53c902a9ef069f3b85e5e71f918c4d582f3063fa"
-    entity_name: "DWF Labs"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "DWFLabs: 0x53c...3Fa"
-  - address: "0xd4b69e8d62c880e9dd55d419d5e07435c3538342"
-    entity_name: "DWF Labs"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "DWF Labs: 0xD4B...342"
-  - address: "0xddacad3b1edee8e2f5b2e84f658202534fcb0374"
-    entity_name: "DWF Labs"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "DWF Labs: 0xddA...374"
-  - address: "0x5e26919356a6774ac1a597aaac2b0c4ea52c20ee"
-    entity_name: "DeFiance Capital"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "DeFiance Capital: 0x5e2...0eE"
-  - address: "0x7e4b4dc22111b84594d9b7707a8dcffd793d477a"
-    entity_name: "DeFiance Capital"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Defiance Capital: 0x7E4...77A"
-  - address: "0x9b5ea8c719e29a5bd0959faf79c9e5c8206d0499"
-    entity_name: "DeFiance Capital"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "DeFiance Capital"
-  - address: "0x1157a2076b9bb22a85cc2c162f20fab3898f4101"
-    entity_name: "FalconX"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "FalconX 1"
-  - address: "0x85464b207d7c1fce8da13d2f3d950c796e399a9c"
-    entity_name: "Fasanara Capital"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Fasanara Capital: 0x854...A9C"
-  - address: "0xa5f7a39e55d7878bc5bd754ee5d6bd7a7662355b"
-    entity_name: "Framework Ventures"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Framework Ventures: 0xa5f...55b"
-  - address: "0xd8d6ffe342210057bf4dcc31da28d006f253cef0"
-    entity_name: "GSR"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "GSR: 0xD8D...EF0"
-  - address: "0x15abb66ba754f05cbc0165a64a11cded1543de48"
-    entity_name: "Galaxy Digital"
-    entity_type: FUND_MM
-    source_label: "galaxy-digital"
-    source_tag: "Galaxy Digital: 0x15a...E48"
-  - address: "0x220eadf10315dcb744cb4c12d3d8d5f3d1028336"
-    entity_name: "Galaxy Digital"
-    entity_type: FUND_MM
-    source_label: "galaxy-digital"
-    source_tag: "Galaxy Digital: HTX Deposit"
-  - address: "0x33566c9d8be6cf0b23795e0d380e112be9d75836"
-    entity_name: "Galaxy Digital"
-    entity_type: FUND_MM
-    source_label: "galaxy-digital"
-    source_tag: "Galaxy Digital: OTC"
-  - address: "0x46f34c24a7ba7a2ac6dd76c3f09b32d41c144d08"
-    entity_name: "Galaxy Digital"
-    entity_type: FUND_MM
-    source_label: "galaxy-digital"
-    source_tag: "Galaxy Digital: 0x46f...d08"
-  - address: "0x5797f722b1fee36e3d2c3481d938d1372bcd99a7"
-    entity_name: "Galaxy Digital"
-    entity_type: FUND_MM
-    source_label: "galaxy-digital"
-    source_tag: "Galaxy Digital: 0x5799a7"
-  - address: "0x6ae55181f90c954993789546956a8453e63b0015"
-    entity_name: "Galaxy Digital"
-    entity_type: FUND_MM
-    source_label: "galaxy-digital"
-    source_tag: "Galaxy Digital: 0x6ae015"
-  - address: "0xb6949a1a9c335ce1b73d490b1e134086ec5718f5"
-    entity_name: "Galaxy Digital"
-    entity_type: FUND_MM
-    source_label: "galaxy-digital"
-    source_tag: "Galaxy Digital: FTX Deposit"
-  - address: "0xb9c3832e688736ed8c8954d158cb6b00fca6c8f2"
-    entity_name: "Galaxy Digital"
-    entity_type: FUND_MM
-    source_label: "galaxy-digital"
-    source_tag: "Galaxy Digital: 0xb9c8f2"
-  - address: "0xcaf66b3c3c343064f19c697e53b126cbb9e7ad99"
-    entity_name: "Galaxy Digital"
-    entity_type: FUND_MM
-    source_label: "galaxy-digital"
-    source_tag: "Galaxy Digital: 0xcafd99"
-  - address: "0xf4561c710ba450aab302ffc3557ee59bbce94ca6"
-    entity_name: "Galaxy Digital"
-    entity_type: FUND_MM
-    source_label: "galaxy-digital"
-    source_tag: "Galaxy Digital: 0xf45ca6"
-  - address: "0x5ba33e59528404daca7319ca186b0e000a55551e"
-    entity_name: "HashKey"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "HashKey 1"
-  - address: "0x9d9588c082634fd4c7f54cb0243d6792cfd7b4c4"
-    entity_name: "Infinity Ventures Crypto"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Infinity Ventures Crypto"
-  - address: "0xe62240a57f0efbf549e278e8058f632af3ea5206"
-    entity_name: "Jump Trading"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Jump Trading: Coinbase Deposit"
-  - address: "0xf05e2a70346560d3228c7002194bb7c5dc8fe100"
-    entity_name: "Jump Trading"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Jump Trading: Binance Deposit"
+addresses:  # 50 entries
+  - address: "0x28c6c06298d514db089934071355e5743bf21d60"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "binance"
+    source_tag: "Binance 14"
+    census_transfers: 4030
+    census_span_days: 66.19
   - address: "0xf584f8728b874a6a5c7a8d4d387c9aae9172d621"
     entity_name: "Jump Trading"
     entity_type: FUND_MM
     source_label: "fund"
     source_tag: "Jump Trading"
-  - address: "0xab5a9fcb27e4f97e87a536e768b9cb49dc8b1a4f"
-    entity_name: "Matrixport"
+    census_transfers: 9612
+    census_span_days: 66.16
+  - address: "0x1157a2076b9bb22a85cc2c162f20fab3898f4101"
+    entity_name: "FalconX"
     entity_type: FUND_MM
     source_label: "fund"
-    source_tag: "Matrixport 3"
-  - address: "0x1d812a7e929d4dbe237926ed8e7c31434b9ab469"
-    entity_name: "Maven 11"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Maven 11: 0x1D8...469"
-  - address: "0xa1d57592fb5dbb9035a730a09ba883cf13b1a7aa"
-    entity_name: "Maven 11"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Maven 11: 0xa1D...7aa"
-  - address: "0xbb8971e2f6d29ef9e56768caf23d0e11e9385d62"
-    entity_name: "Nascent"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Nascent: 0xbb8...d62"
-  - address: "0xcb33844b365c53d3462271cee9b719b6fc8ba06a"
-    entity_name: "Nascent"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Nascent: 0xCB3...06A"
-  - address: "0x05b2dd0181cb0c69ce6e02c93003b3a49b498e73"
-    entity_name: "ParaFi Capital"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "ParaFi Capital: 0x05B...E73"
-  - address: "0xe7dbe6aa7edcc38cb5007b87153d236ad879309b"
-    entity_name: "ParaFi Capital"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "ParaFi Capital: 0xE7d...09B"
-  - address: "0x6633a4a14209d40694db630c251d1e8036663c5c"
-    entity_name: "Spartan Group"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Spartan Group"
-  - address: "0x23b4cd421b7cb7d274689b2a7c100baf8546941b"
-    entity_name: "Taureon Capital"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Taureon Capital"
-  - address: "0x085af684acdb1220d111fee971b733c5e5ae6ccd"
-    entity_name: "Three Arrows Capital"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Three Arrows Capital: Binance Deposit"
-  - address: "0x4862733b5fddfd35f35ea8ccf08f5045e57388b3"
-    entity_name: "Three Arrows Capital"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Three Arrows Capital"
-  - address: "0xf30026fe8a2c0d01b70b1949ceaf2e09efd8b4a5"
-    entity_name: "Three Arrows Capital"
-    entity_type: FUND_MM
-    source_label: "fund"
-    source_tag: "Three Arrows Capital 2"
-  - address: "0x0000006daea1723962647b7e189d311d757fb793"
-    entity_name: "Wintermute"
-    entity_type: FUND_MM
-    source_label: "wintermute"
-    source_tag: "Wintermute 1"
-  - address: "0x000002cba8dfb0a86a47a415592835e17fac080a"
-    entity_name: "Wintermute"
-    entity_type: FUND_MM
-    source_label: "wintermute"
-    source_tag: "Wintermute 2"
-  - address: "0x18ec285a48499a67a35bf38ecfa17542e94c603a"
-    entity_name: "Wintermute"
-    entity_type: FUND_MM
-    source_label: "wintermute"
-    source_tag: "Wintermute: XCN/Onyx Deposit"
-  - address: "0x5cddebd8a7b3bc60156550187bf5465b1c3290f5"
-    entity_name: "Wintermute"
-    entity_type: FUND_MM
-    source_label: "wintermute"
-    source_tag: "Wintermute 3"
-  - address: "0xce84449a8ebec019ac110a4b6662e55d0fd9f228"
-    entity_name: "Wintermute"
-    entity_type: FUND_MM
-    source_label: "wintermute"
-    source_tag: "Wintermute 5"
-  - address: "0xdbf5e9c5206d0db70a90108bf936da60221dc080"
-    entity_name: "Wintermute"
-    entity_type: FUND_MM
-    source_label: "wintermute"
-    source_tag: "Wintermute: 0xdbf...080"
+    source_tag: "FalconX 1"
+    census_transfers: 8592
+    census_span_days: 66.18
   - address: "0xf8191d98ae98d2f7abdfb63a9b0b812b93c873aa"
     entity_name: "Wintermute"
     entity_type: FUND_MM
     source_label: "wintermute"
     source_tag: "Wintermute 4"
-  - address: "0x05e793ce0c6027323ac150f6d45c2344d28b6019"
-    entity_name: "a16z"
+    census_transfers: 3923
+    census_span_days: 65.9
+  - address: "0x5797f722b1fee36e3d2c3481d938d1372bcd99a7"
+    entity_name: "Galaxy Digital"
+    entity_type: FUND_MM
+    source_label: "galaxy-digital"
+    source_tag: "Galaxy Digital: 0x579 9a7"
+    census_transfers: 2641
+    census_span_days: 66.07
+  - address: "0x87b49a99cbce4a9030e67919b776aa97d538adda"
+    entity_name: "Cumberland"
     entity_type: FUND_MM
     source_label: "fund"
-    source_tag: "a16z"
-  - address: "0x000f9f5f6db6d63bb64bb55d58272a1ce660fd90"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x000f9f5F6db6d63bB64bb55d58272A1ce660fD90"
-  - address: "0x002983b0776e37da1c2f316e6253e9c1b740b6f8"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x002983b0776e37da1c2f316e6253e9c1b740b6f8"
-  - address: "0x002aa9b6c16b25d6b4425602c6a90d18105150ce"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x002aa9b6c16b25d6b4425602c6a90d18105150ce"
-  - address: "0x0098c139c558a351c4589d66a6096bf2f5b1c020"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x0098c139c558a351c4589d66a6096bf2f5b1c020"
-  - address: "0x0099525cd2650f98508de218182ff019945483e0"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x0099525cD2650f98508dE218182ff019945483e0"
-  - address: "0x00a31e217ed8f36961ae6313ce41f306e64c5016"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x00a31e217ed8f36961ae6313ce41f306e64c5016"
-  - address: "0x00dc978ce65f121a7e9906f215c67469c9c8d0e5"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x00dc978ce65f121a7e9906f215c67469c9c8d0e5"
-  - address: "0x00ea375607236e9b93850845171d3316f3cd6b7b"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x00eA375607236E9B93850845171D3316f3cd6b7B"
-  - address: "0x00ef3fb2313ec49d4020c566b12b45c8dba36ced"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x00ef3fb2313ec49d4020c566b12b45c8dba36ced"
-  - address: "0x00f3736e79addbaaa430abc6dcf5a8e1c588bc88"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x00f3736e79addbaaa430abc6dcf5a8e1c588bc88"
-  - address: "0x01035462c26196212d6f9f15d44f6a282e533772"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x01035462c26196212D6F9F15D44f6A282E533772"
-  - address: "0x010ee1a8885e23858688c56a782389c9101cf220"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "bilaxy"
-    source_tag: "Binance Dep: 0x010ee1a8885e23858688c56a782389c9101cf220"
-  - address: "0xbe0eb53f46cd790cd13851d5eff43d12404d33e8"
-    entity_name: "Binance"
-    entity_type: CEX
-    source_label: "cold-wallet"
-    source_tag: "Binance 7"
-  - address: "0x0b73f67a49273fc4b9a65dbd25d7d0918e734e63"
-    entity_name: "Bitfinex"
-    entity_type: CEX
-    source_label: "bitfinex"
-    source_tag: "Bitfinex 12"
-  - address: "0x0cd76cd43992c665fdc2d8ac91b935ca3165e782"
-    entity_name: "Bitfinex"
-    entity_type: CEX
-    source_label: "bitfinex"
-    source_tag: "Bitfinex 18"
-  - address: "0x1151314c646ce4e0efd76d1af4760ae66a9fe30f"
-    entity_name: "Bitfinex"
-    entity_type: CEX
-    source_label: "bitfinex"
-    source_tag: "Bitfinex 1"
-  - address: "0x1b29dd8ff0eb3240238bf97cafd6edea05d5ba82"
-    entity_name: "Bitfinex"
-    entity_type: CEX
-    source_label: "bitfinex"
-    source_tag: "Bitfinex 6"
-  - address: "0x1b8766d041567eed306940c587e21c06ab968663"
-    entity_name: "Bitfinex"
-    entity_type: CEX
-    source_label: "bitfinex"
-    source_tag: "Bitfinex 14"
-  - address: "0x28140cb1ac771d4add91ee23788e50249c10263d"
-    entity_name: "Bitfinex"
-    entity_type: CEX
-    source_label: "bitfinex"
-    source_tag: "Bitfinex 16"
-  - address: "0x0639556f03714a74a5feeaf5736a4a64ff70d206"
-    entity_name: "Bitget"
-    entity_type: CEX
-    source_label: "bitget"
-    source_tag: "Bitget 4"
-  - address: "0x1a96e5da1315efcf9b75100f5757d5e8b76abb0c"
-    entity_name: "Bitget"
-    entity_type: CEX
-    source_label: "bitget"
-    source_tag: "Bitget 16"
+    source_tag: "Cumberland: 0x87b...Dda"
+    census_transfers: 1245
+    census_span_days: 64.08
+  - address: "0xce84449a8ebec019ac110a4b6662e55d0fd9f228"
+    entity_name: "Wintermute"
+    entity_type: FUND_MM
+    source_label: "wintermute"
+    source_tag: "Wintermute 5"
+    census_transfers: 959
+    census_span_days: 65.98
+  - address: "0x33566c9d8be6cf0b23795e0d380e112be9d75836"
+    entity_name: "Galaxy Digital"
+    entity_type: FUND_MM
+    source_label: "galaxy-digital"
+    source_tag: "Galaxy Digital: OTC"
+    census_transfers: 790
+    census_span_days: 65.19
+  - address: "0x15abb66ba754f05cbc0165a64a11cded1543de48"
+    entity_name: "Galaxy Digital"
+    entity_type: FUND_MM
+    source_label: "galaxy-digital"
+    source_tag: "Galaxy Digital: 0x15a...E48"
+    census_transfers: 549
+    census_span_days: 63.2
+  - address: "0xab5a9fcb27e4f97e87a536e768b9cb49dc8b1a4f"
+    entity_name: "Matrixport"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Matrixport 3"
+    census_transfers: 519
+    census_span_days: 63.8
+  - address: "0x85464b207d7c1fce8da13d2f3d950c796e399a9c"
+    entity_name: "Fasanara Capital"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Fasanara Capital: 0x854...A9C"
+    census_transfers: 457
+    census_span_days: 63.05
   - address: "0x1ab4973a48dc892cd9971ece8e01dcc7688f8f23"
     entity_name: "Bitget"
     entity_type: CEX
     source_label: "bitget"
     source_tag: "Bitget 6"
-  - address: "0x1ae3739e17d8500f2b2d80086ed092596a116e0b"
-    entity_name: "Bitget"
-    entity_type: CEX
-    source_label: "bitget"
-    source_tag: "Bitget 7"
-  - address: "0x1d5ba5414f2983212e03bf7725add9eb4cdb00dc"
-    entity_name: "Bitget"
-    entity_type: CEX
-    source_label: "bitget"
-    source_tag: "Bitget 19"
-  - address: "0x03599a2429871e6be1b154fb9c24691f9d301865"
-    entity_name: "Bithumb"
-    entity_type: CEX
-    source_label: "bithumb"
-    source_tag: "Bithumb: Deposit Funder 4"
-  - address: "0x0c4ed2551f687d785866ebe7ed73bc2f4dd7c88e"
-    entity_name: "Bithumb"
-    entity_type: CEX
-    source_label: "bithumb"
-    source_tag: "Bithumb 17"
-  - address: "0x15878e87c685f866edfaf454be6dc06fa517b35b"
-    entity_name: "Bithumb"
-    entity_type: CEX
-    source_label: "bithumb"
-    source_tag: "Bithumb 7"
-  - address: "0x186549a4ae594fc1f70ba4cffdac714b405be3f9"
-    entity_name: "Bithumb"
-    entity_type: CEX
-    source_label: "bithumb"
-    source_tag: "Bithumb 10"
-  - address: "0x1d7531339edb15f1d36020e515f63363c5d63abf"
-    entity_name: "Bithumb"
-    entity_type: CEX
-    source_label: "bithumb"
-    source_tag: "Bithumb 22"
-  - address: "0x16fe6e64447051b1eb68d6408f041ac22f6fd563"
-    entity_name: "Bybit"
-    entity_type: CEX
-    source_label: "bitdao"
-    source_tag: "BitDAO: Bybit Locked 5"
-  - address: "0x3329fbcda16f15c4ed1d6847bf18e9d045ee941f"
-    entity_name: "Bybit"
-    entity_type: CEX
-    source_label: "bitdao"
-    source_tag: "BitDAO: Bybit Locked 7"
-  - address: "0x3a9b1da81ca44febc97a713242f6a3feeec7c891"
-    entity_name: "Bybit"
-    entity_type: CEX
-    source_label: "bitdao"
-    source_tag: "BitDAO: Bybit Locked 9"
-  - address: "0x44b4babd7cbc8ce32dc3ff77ed9b6df9e2d11003"
-    entity_name: "Bybit"
-    entity_type: CEX
-    source_label: "bitdao"
-    source_tag: "BitDAO: Bybit Locked 6"
-  - address: "0x5a076b2d0941f2bc9b49d05d3a1ff9c7acdc5e78"
-    entity_name: "Bybit"
-    entity_type: CEX
-    source_label: "bitdao"
-    source_tag: "BitDAO: Bybit Flexible"
-  - address: "0x6a159503e49ddb8e49659d6cacf5236ac4213d86"
-    entity_name: "Bybit"
-    entity_type: CEX
-    source_label: "bitdao"
-    source_tag: "BitDAO: ByBit Contribution"
-  - address: "0x991a91681f80cb890338b89c1a72be719a902d8b"
-    entity_name: "Bybit"
-    entity_type: CEX
-    source_label: "bitdao"
-    source_tag: "BitDAO: Bybit Locked 4"
-  - address: "0xa2e5e8a607562b7bda05d5820e569c290b43be6d"
-    entity_name: "Bybit"
-    entity_type: CEX
-    source_label: "bitdao"
-    source_tag: "BitDAO: Bybit Locked 8"
-  - address: "0x02466e547bfdab679fc49e96bbfc62b9747d997c"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase 8"
-  - address: "0x02d24cab4f2c3bf6e6eb07ea07e45f96baccffe7"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase: Commerce Fee 3"
-  - address: "0x04d4876932c7c375efcaeb7ae0ad00591acf09f6"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase: Deposit Funder 9"
-  - address: "0x05e3a758fdd29d28435019ac453297ea37b61b62"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase 27"
-  - address: "0x0a74db66f8248554d406832e305555043fe3bfd7"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase: LINK Hot 12"
-  - address: "0x1553767e6ab6d26695b34366f61340b48d8b7a62"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase: Deposit Funder 7"
-  - address: "0x1985ea6e9c68e1c272d8209f3b478ac2fdb25c87"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase 41"
-  - address: "0x19ab546e77d0cd3245b2aad46bd80dc4707d6307"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase 17"
-  - address: "0x19d599012788b991ff542f31208bab21ea38403e"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase Cold 14"
-  - address: "0x1bbe1be1fb532a010762665cfcbed31595367e5d"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase: ERC20 Distributor"
-  - address: "0x1e7016f7c23859d097668c27b72c170ed7129a10"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase Prime 3"
-  - address: "0x204ad5bed7eb66e002329a018bb96d87a8db1aa8"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase: LINK Hot 19"
-  - address: "0x20fe51a9229eef2cf8ad9e89d91cab9312cf3b7a"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase 21"
-  - address: "0x221cec08c3df34763eed468705dc779cbe750ceb"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase: LINK Hot 14"
-  - address: "0x251e93d51c5f2a1e60b7bc90bc8b2534b68e8f40"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase: LINK Hot 1"
-  - address: "0x281055afc982d96fab65b3a49cac8b878184cb16"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase Cold 3"
-  - address: "0x28c5b0445d0728bc25f143f8eba5c5539fae151a"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase 36"
-  - address: "0x28e71d0b7f7f29106a1be2a5b289cab331e7b56f"
-    entity_name: "Coinbase"
-    entity_type: CEX
-    source_label: "coinbase"
-    source_tag: "Coinbase 44"
-  - address: "0x183b1ffb0aa9213b9335adfad82e47bfb02f8d24"
-    entity_name: "Gemini"
-    entity_type: CEX
-    source_label: "gemini"
-    source_tag: "Gemini 8"
-  - address: "0x5f65f7b609678448494de4c87521cdf6cef1e932"
-    entity_name: "Gemini"
-    entity_type: CEX
-    source_label: "gemini"
-    source_tag: "Gemini 4"
-  - address: "0x61edcdf5bb737adffe5043706e7c5bb1f1a56eea"
-    entity_name: "Gemini"
-    entity_type: CEX
-    source_label: "gemini"
-    source_tag: "Gemini 3"
-  - address: "0x6fc82a5fe25a5cdb58bc74600a40a69c065263f8"
-    entity_name: "Gemini"
-    entity_type: CEX
-    source_label: "gemini"
-    source_tag: "Gemini 2"
-  - address: "0x8d6f396d210d385033b348bcae9e4f9ea4e045bd"
-    entity_name: "Gemini"
-    entity_type: CEX
-    source_label: "gemini"
-    source_tag: "Gemini 6"
-  - address: "0xafcd96e580138cfa2332c632e66308eacd45c5da"
-    entity_name: "Gemini"
-    entity_type: CEX
-    source_label: "gemini"
-    source_tag: "Gemini: Cold Wallet"
-  - address: "0x012480c08d20a14cf3cb495e942a94dd926dcc8f"
-    entity_name: "Kraken"
-    entity_type: CEX
-    source_label: "kraken"
-    source_tag: "Kraken 55"
+    census_transfers: 19935
+    census_span_days: 54.62
   - address: "0x05ff6964d21e5dae3b1010d5ae0465b3c450f381"
     entity_name: "Kraken"
     entity_type: CEX
     source_label: "kraken"
     source_tag: "Kraken: Hot Wallet 4"
-  - address: "0x098cbdd8eb01b19d37539644821772e9bde12d55"
-    entity_name: "Kraken"
-    entity_type: CEX
-    source_label: "kraken"
-    source_tag: "Kraken 20"
-  - address: "0x0a869d79a7052c7f1b55a8ebabbea3420f0d1e13"
-    entity_name: "Kraken"
-    entity_type: CEX
-    source_label: "kraken"
-    source_tag: "Kraken 2"
-  - address: "0x0d0452f487d1edc869d1488ae984590ca2900d2f"
-    entity_name: "Kraken"
-    entity_type: CEX
-    source_label: "kraken"
-    source_tag: "Kraken 16"
-  - address: "0x0e33be39b13c576ff48e14392fbf96b02f40cd34"
-    entity_name: "Kraken"
-    entity_type: CEX
-    source_label: "kraken"
-    source_tag: "Kraken 52"
-  - address: "0x061f7937b7b2bc7596539959804f86538b6368dc"
-    entity_name: "KuCoin"
-    entity_type: CEX
-    source_label: "kucoin"
-    source_tag: "KuCoin: Deposit Funder"
-  - address: "0x1692e170361cefd1eb7240ec13d048fd9af6d667"
-    entity_name: "KuCoin"
-    entity_type: CEX
-    source_label: "kucoin"
-    source_tag: "KuCoin 5"
-  - address: "0x2602669a92fccf44e5319ff51b0f453aab9db021"
-    entity_name: "KuCoin"
-    entity_type: CEX
-    source_label: "kucoin"
-    source_tag: "KuCoin: Deposit Funder 2"
-  - address: "0x2b5634c42055806a59e9107ed44d43c426e58258"
-    entity_name: "KuCoin"
-    entity_type: CEX
-    source_label: "kucoin"
-    source_tag: "KuCoin"
-  - address: "0x41e29c02713929f800419abe5770faa8a5b4dadc"
-    entity_name: "KuCoin"
-    entity_type: CEX
-    source_label: "kucoin"
-    source_tag: "KuCoin 16"
+    census_transfers: 15184
+    census_span_days: 66.19
   - address: "0x45300136662dd4e58fc0df61e6290dffd992b785"
     entity_name: "KuCoin"
     entity_type: CEX
     source_label: "kucoin"
     source_tag: "KuCoin 17"
-  - address: "0x236f9f97e0e62388479bf9e5ba4889e46b0273c3"
-    entity_name: "OKX"
+    census_transfers: 15084
+    census_span_days: 65.67
+  - address: "0x061f7937b7b2bc7596539959804f86538b6368dc"
+    entity_name: "KuCoin"
     entity_type: CEX
-    source_label: "okx"
-    source_tag: "OKX 2"
-  - address: "0x24c654f6b143dc5cae3c02fbb527ca63aa555dbc"
-    entity_name: "OKX"
+    source_label: "kucoin"
+    source_tag: "KuCoin: Deposit Funder"
+    census_transfers: 13590
+    census_span_days: 66.19
+  - address: "0x5f65f7b609678448494de4c87521cdf6cef1e932"
+    entity_name: "Gemini"
     entity_type: CEX
-    source_label: "okx"
-    source_tag: "OKX: Deposit Funder 10"
-  - address: "0x276cdba3a39abf9cedba0f1948312c0681e6d5fd"
-    entity_name: "OKX"
+    source_label: "gemini"
+    source_tag: "Gemini 4"
+    census_transfers: 9896
+    census_span_days: 60.56
+  - address: "0x03599a2429871e6be1b154fb9c24691f9d301865"
+    entity_name: "Bithumb"
     entity_type: CEX
-    source_label: "okx"
-    source_tag: "OKX 22"
-  - address: "0x2c8fbb630289363ac80705a1a61273f76fd5a161"
-    entity_name: "OKX"
+    source_label: "bithumb"
+    source_tag: "Bithumb: Deposit Funder 4"
+    census_transfers: 5106
+    census_span_days: 66.18
+  - address: "0x0639556f03714a74a5feeaf5736a4a64ff70d206"
+    entity_name: "Bitget"
     entity_type: CEX
-    source_label: "okx"
-    source_tag: "OKX 4"
-  - address: "0x3d55ccb2a943d88d39dd2e62daf767c69fd0179f"
-    entity_name: "OKX"
+    source_label: "bitget"
+    source_tag: "Bitget 4"
+    census_transfers: 3570
+    census_span_days: 54.83
+  - address: "0x41e29c02713929f800419abe5770faa8a5b4dadc"
+    entity_name: "KuCoin"
     entity_type: CEX
-    source_label: "okx"
-    source_tag: "OKX 23"
-  - address: "0x42436286a9c8d63aafc2eebbca193064d68068f2"
-    entity_name: "OKX"
+    source_label: "kucoin"
+    source_tag: "KuCoin 16"
+    census_transfers: 3139
+    census_span_days: 59.13
+  - address: "0x28c5b0445d0728bc25f143f8eba5c5539fae151a"
+    entity_name: "Coinbase"
     entity_type: CEX
-    source_label: "okx"
-    source_tag: "OKX 11"
-  - address: "0x461249076b88189f8ac9418de28b365859e46bfd"
-    entity_name: "OKX"
-    entity_type: CEX
-    source_label: "okx"
-    source_tag: "OKX 9"
-  - address: "0x4a8f1f5b2a3652131eac54a6f183a4a2cf44a9a6"
-    entity_name: "OKX"
-    entity_type: CEX
-    source_label: "okx"
-    source_tag: "OKX: Deposit Funder 2"
-  - address: "0x4d19c0a5357bc48be0017095d3c871d9afc3f21d"
-    entity_name: "OKX"
-    entity_type: CEX
-    source_label: "okx"
-    source_tag: "OKX 17"
+    source_label: "coinbase"
+    source_tag: "Coinbase 36"
+    census_transfers: 778
+    census_span_days: 59.48
   - address: "0x5041ed759dd4afc3a72b8192c143f72f4724081a"
     entity_name: "OKX"
     entity_type: CEX
     source_label: "okx"
     source_tag: "OKX 7"
-  - address: "0x00028f59e485a665cb4263c231eb4b7e8a2021a7"
-    entity_name: "Upbit"
+    census_transfers: 83
+    census_span_days: 64.99
+  - address: "0x098cbdd8eb01b19d37539644821772e9bde12d55"
+    entity_name: "Kraken"
     entity_type: CEX
-    source_label: "upbit"
-    source_tag: "Upbit 11"
-  - address: "0x015f46294fd72f5448eb602ef8a252574bd9cbcd"
-    entity_name: "Upbit"
+    source_label: "kraken"
+    source_tag: "Kraken 20"
+    census_transfers: 39
+    census_span_days: 2.41
+  - address: "0x276cdba3a39abf9cedba0f1948312c0681e6d5fd"
+    entity_name: "OKX"
     entity_type: CEX
-    source_label: "upbit"
-    source_tag: "Upbit 6"
-  - address: "0x19d39241e02d612264b9090b74e14acdfb54b8f8"
-    entity_name: "Upbit"
+    source_label: "okx"
+    source_tag: "OKX 22"
+    census_transfers: 20
+    census_span_days: 2.46
+  - address: "0x1d5ba5414f2983212e03bf7725add9eb4cdb00dc"
+    entity_name: "Bitget"
     entity_type: CEX
-    source_label: "upbit"
-    source_tag: "Upbit 8"
-  - address: "0x32e1931b8c180050a6ed597046502ba50f17ba4d"
-    entity_name: "Upbit"
+    source_label: "bitget"
+    source_tag: "Bitget 19"
+    census_transfers: 6
+    census_span_days: 34.15
+  - address: "0x000f9f5f6db6d63bb64bb55d58272a1ce660fd90"
+    entity_name: "Binance"
     entity_type: CEX
-    source_label: "upbit"
-    source_tag: "Upbit 9"
-  - address: "0x390de26d772d2e2005c6d1d24afc902bae37a4bb"
-    entity_name: "Upbit"
-    entity_type: CEX
-    source_label: "upbit"
-    source_tag: "Upbit"
+    source_label: "bilaxy"
+    source_tag: "Binance Dep: 0x000f9f5F6db6d63bB64bb55d58272A1ce660fD90"
+    census_transfers: 4
+    census_span_days: 0.05
+  - address: "0xb9c3832e688736ed8c8954d158cb6b00fca6c8f2"
+    entity_name: "Galaxy Digital"
+    entity_type: FUND_MM
+    source_label: "galaxy-digital"
+    source_tag: "Galaxy Digital: 0xb9c 8f2"
+    census_transfers: 432
+    census_span_days: 61.92
+  - address: "0x53c902a9ef069f3b85e5e71f918c4d582f3063fa"
+    entity_name: "DWF Labs"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "DWFLabs: 0x53c...3Fa"
+    census_transfers: 338
+    census_span_days: 64.06
+  - address: "0x1d812a7e929d4dbe237926ed8e7c31434b9ab469"
+    entity_name: "Maven 11"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Maven 11: 0x1D8...469"
+    census_transfers: 257
+    census_span_days: 66.1
+  - address: "0x18ec285a48499a67a35bf38ecfa17542e94c603a"
+    entity_name: "Wintermute"
+    entity_type: FUND_MM
+    source_label: "wintermute"
+    source_tag: "Wintermute: XCN/Onyx Deposit"
+    census_transfers: 100
+    census_span_days: 60.0
+  - address: "0x46f34c24a7ba7a2ac6dd76c3f09b32d41c144d08"
+    entity_name: "Galaxy Digital"
+    entity_type: FUND_MM
+    source_label: "galaxy-digital"
+    source_tag: "Galaxy Digital: 0x46f...d08"
+    census_transfers: 73
+    census_span_days: 52.63
+  - address: "0xe7dbe6aa7edcc38cb5007b87153d236ad879309b"
+    entity_name: "ParaFi Capital"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "ParaFi Capital: 0xE7d...09B"
+    census_transfers: 63
+    census_span_days: 34.84
+  - address: "0x23b4cd421b7cb7d274689b2a7c100baf8546941b"
+    entity_name: "Taureon Capital"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Taureon Capital"
+    census_transfers: 32
+    census_span_days: 35.65
+  - address: "0xd4b69e8d62c880e9dd55d419d5e07435c3538342"
+    entity_name: "DWF Labs"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "DWF Labs: 0xD4B...342"
+    census_transfers: 26
+    census_span_days: 35.13
+  - address: "0x9d9588c082634fd4c7f54cb0243d6792cfd7b4c4"
+    entity_name: "Infinity Ventures Crypto"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Infinity Ventures Crypto"
+    census_transfers: 20
+    census_span_days: 63.44
+  - address: "0xbb8971e2f6d29ef9e56768caf23d0e11e9385d62"
+    entity_name: "Nascent"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Nascent: 0xbb8...d62"
+    census_transfers: 16
+    census_span_days: 8.26
+  - address: "0x6ae55181f90c954993789546956a8453e63b0015"
+    entity_name: "Galaxy Digital"
+    entity_type: FUND_MM
+    source_label: "galaxy-digital"
+    source_tag: "Galaxy Digital: 0x6ae 015"
+    census_transfers: 12
+    census_span_days: 4.5
+  - address: "0xe11970f2f3de9d637fb786f2d869f8fea44195ac"
+    entity_name: "Amber Group"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Amber Group"
+    census_transfers: 9
+    census_span_days: 36.72
+  - address: "0x073dca8acbc11ffb0b5ae7ef171e4c0b065ffa47"
+    entity_name: "Alameda Research"
+    entity_type: FUND_MM
+    source_label: "alameda-research"
+    source_tag: "Alameda Research 1"
+    census_transfers: 7
+    census_span_days: 0.05
+  - address: "0x7e4b4dc22111b84594d9b7707a8dcffd793d477a"
+    entity_name: "DeFiance Capital"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Defiance Capital: 0x7E4...77A"
+    census_transfers: 6
+    census_span_days: 0.07
+  - address: "0xad6eaa735d9df3d7696fd03984379dae02ed8862"
+    entity_name: "Cumberland"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Cumberland: 0xad6...862"
+    census_transfers: 6
+    census_span_days: 34.64
   - address: "0x09278b36863be4ccd3d0c22d643e8062d7a11377"
     entity_name: "Bybit Exploiter"
     entity_type: OTHER
     source_label: "bybit-exploit"
     source_tag: "Bybit Exploiter 33"
-  - address: "0x0a3b4bde9116a950a036204bf0d7a16d285f8995"
-    entity_name: "Bybit Exploiter"
-    entity_type: OTHER
-    source_label: "bybit-exploit"
-    source_tag: "Bybit Exploiter 56"
-  - address: "0x0c014567daff377c36e032a2593f9f1177f77750"
-    entity_name: "Bybit Exploiter"
-    entity_type: OTHER
-    source_label: "bybit-exploit"
-    source_tag: "Bybit Exploiter 58"
-  - address: "0x0e8c1e2881f35ef20343264862a242fb749d6b35"
-    entity_name: "Bybit Exploiter"
-    entity_type: OTHER
-    source_label: "bybit-exploit"
-    source_tag: "Bybit Exploiter 14"
+    census_transfers: 4
+    census_span_days: 0.02
+  - address: "0xdbf5e9c5206d0db70a90108bf936da60221dc080"
+    entity_name: "Wintermute"
+    entity_type: FUND_MM
+    source_label: "wintermute"
+    source_tag: "Wintermute: 0xdbf...080"
+    census_transfers: 4
+    census_span_days: 5.91
+  - address: "0x00f3736e79addbaaa430abc6dcf5a8e1c588bc88"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "bilaxy"
+    source_tag: "Binance Dep: 0x00f3736e79addbaaa430abc6dcf5a8e1c588bc88"
+    census_transfers: 3
+    census_span_days: 0.01
+  - address: "0xbe0eb53f46cd790cd13851d5eff43d12404d33e8"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "cold-wallet"
+    source_tag: "Binance 7"
+    census_transfers: 3
+    census_span_days: 0.0
+  - address: "0x0c0fe4e0236480e16b679ee1fd0c5247f9cf35f0"
+    entity_name: "Alameda Research"
+    entity_type: FUND_MM
+    source_label: "alameda-research"
+    source_tag: "Alameda Research 22"
+    census_transfers: 2
+    census_span_days: 17045.69
+  - address: "0x1692e170361cefd1eb7240ec13d048fd9af6d667"
+    entity_name: "KuCoin"
+    entity_type: CEX
+    source_label: "kucoin"
+    source_tag: "KuCoin 5"
+    census_transfers: 2
+    census_span_days: 0.01
+  - address: "0x1985ea6e9c68e1c272d8209f3b478ac2fdb25c87"
+    entity_name: "Coinbase"
+    entity_type: CEX
+    source_label: "coinbase"
+    source_tag: "Coinbase 41"
+    census_transfers: 2
+    census_span_days: 13.73
+  - address: "0xcb33844b365c53d3462271cee9b719b6fc8ba06a"
+    entity_name: "Nascent"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Nascent: 0xCB3...06A"
+    census_transfers: 2
+    census_span_days: 0.0
+  - address: "0xe62240a57f0efbf549e278e8058f632af3ea5206"
+    entity_name: "Jump Trading"
+    entity_type: FUND_MM
+    source_label: "fund"
+    source_tag: "Jump Trading: Coinbase Deposit"
+    census_transfers: 2
+    census_span_days: 8.5
+  - address: "0x02d24cab4f2c3bf6e6eb07ea07e45f96baccffe7"
+    entity_name: "Coinbase"
+    entity_type: CEX
+    source_label: "coinbase"
+    source_tag: "Coinbase: Commerce Fee 3"
+    census_transfers: 1
+    census_span_days: 0.0

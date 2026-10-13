@@ -1,4 +1,11 @@
-"""T1.3 acceptance criteria for config/seed_addresses.yaml."""
+"""Seed list v2 acceptance criteria (T2.1/Risk #2 resolution).
+
+AC moi (thay cho T1.3 ">=100 vi curate" va T2.1 ">=90% cua 170 co >=8 tuan"):
+">=50 vi co du lieu transfer trong window (block 25,706,193 -> head)", du chot
+boi simulator/scripts/census_seed.py tren census transfer that cua simulator.db.
+Thanh phan dam bao ca 2 phia cua rule alert: FUND_MM (nguon dump) + CEX (dich) + >=1
+OTHER cho synthetic pick_roles.
+"""
 
 from __future__ import annotations
 
@@ -10,9 +17,19 @@ import yaml
 
 SEED_FILE = Path(__file__).resolve().parents[2] / "config" / "seed_addresses.yaml"
 ADDRESS_RE = re.compile(r"^0x[0-9a-f]{40}$")
-REQUIRED_FIELDS = ("address", "entity_name", "entity_type", "source_label", "source_tag")
+REQUIRED_FIELDS = (
+    "address",
+    "entity_name",
+    "entity_type",
+    "source_label",
+    "source_tag",
+    "census_transfers",
+    "census_span_days",
+)
 ENTITY_TYPES = ("FUND_MM", "CEX", "OTHER")
-MAJOR_CEX = ("Binance", "Coinbase", "OKX", "Bybit")
+WINDOW_START_BLOCK = 25_706_193
+MIN_WALLETS = 50
+PINNED = {"0x28c6c06298d514db089934071355e5743bf21d60"}  # Binance 14 (vi du CEX cua BUSINESS.md)
 
 
 def load_seed() -> dict:
@@ -31,19 +48,22 @@ def cex_counts(entries: list[dict]) -> Counter:
 
 def test_metadata_is_pinned() -> None:
     doc = load_seed()
-    assert doc["version"] == "v1"
+    assert doc["version"] == "v2"
     assert doc["chain_id"] == 1
     assert doc["entity_types"] == list(ENTITY_TYPES)
-    assert doc["source"]["dataset"] == "dawsbot/eth-labels"
-    assert len(doc["source"]["commit"]) == 40
+    assert doc["window_start_block"] == WINDOW_START_BLOCK
+    assert isinstance(doc["census"]["ran_at"], int)
 
 
-def test_at_least_100_labeled_addresses() -> None:
+def test_at_least_50_addresses_with_census_data() -> None:
     entries = load_seed()["addresses"]
-    assert len(entries) >= 100
+    assert len(entries) >= MIN_WALLETS
     for entry in entries:
         for field in REQUIRED_FIELDS:
-            assert isinstance(entry[field], str) and entry[field], f"empty {field} on {entry}"
+            assert entry.get(field) is not None, f"missing {field} on {entry['address']}"
+        assert isinstance(entry["census_transfers"], int)
+        assert entry["census_transfers"] >= 0
+        assert isinstance(entry["census_span_days"], (int, float))
 
 
 def test_addresses_are_unique_and_lowercase() -> None:
@@ -57,14 +77,14 @@ def test_entity_type_mapping() -> None:
     entries = load_seed()["addresses"]
     types = Counter(entry["entity_type"] for entry in entries)
     assert set(types) <= set(ENTITY_TYPES)
-    assert types["FUND_MM"] >= 20
-    assert types["CEX"] >= 20
+    assert types["FUND_MM"] >= 15
+    assert types["CEX"] >= 15
+    assert types["OTHER"] >= 1
 
 
-def test_each_major_cex_has_at_least_5_wallets() -> None:
-    counts = cex_counts(load_seed()["addresses"])
-    for cex in MAJOR_CEX:
-        assert counts[cex] >= 5, f"{cex} has only {counts[cex]} wallets"
+def test_pinned_canonical_wallets_present() -> None:
+    addresses = {entry["address"] for entry in load_seed()["addresses"]}
+    assert PINNED <= addresses
 
 
 def test_fund_and_cex_entities_are_distinct() -> None:

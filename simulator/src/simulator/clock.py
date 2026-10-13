@@ -39,7 +39,9 @@ class VirtualClock:
             return
         if self._head > self.max_block:
             if self.loop:
-                offset = (self._head - self.min_block) % (span + 1)
+                # Loop = replay lại cửa sổ: vượt max → quay về đầu cửa sổ.
+                # Modulo theo span (không span+1) để overshoot nhỏ cũng wrap ngay.
+                offset = (self._head - self.min_block) % span
                 self._head = float(self.min_block + offset)
             else:
                 self._head = float(self.max_block)
