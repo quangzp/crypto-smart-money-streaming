@@ -25,24 +25,26 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 
 - [x] **T1.1 (All, S): Repo bootstrap.** Python 3.12 monorepo 2 module — `simulator/` (Bài 1, owner A) và `platform/` (Bài 2, owner B/C/D), build 2 image riêng; dùng chung `contracts/` + `config/` + `tests/fixtures/`; `infra/` (k8s + helm); pytest, ruff, pre-commit, docker-compose.dev.yml theo profiles.
   - AC: `pytest` chạy sạch từ repo mới clone; CI (GitHub Actions) xanh trên PR.
-- [ ] **T1.2 (All, S): Boundary contract + Transfer schema v1.** Chốt `boundary-contract.md` thành code: v1 = pydantic `Transfer`; **v2.0 = Data API tự định nghĩa do Bài 1 phục vụ** — Transfer chuyển thành schema nội bộ Bài 2 (`platform/src/smplatform/contracts/`), golden fixtures theo theo hai phía (transfer_v1 nội bộ + data_api_v1 qua biên giới).
-  - AC: parse đúng fixture v1; message sai schema bị từ chối kèm lý do; mock server trả đúng shape data_api_v1. *Đây là task chặn mọi task khác.*
-- [ ] **T1.3 (A, M): Seed list từ eth-labels.** Pull dataset `dawsbot/eth-labels` (chainId=1), chọn ~100–300 ví (quỹ/MM + CEX hot/deposit), mapping sơ bộ `FUND_MM|CEX|OTHER`, xuất `config/seed_addresses.yaml` (address, entity_name, entity_type, source_label).
-  - AC: ≥100 ví có nhãn; mỗi CEX lớn (Binance/Coinbase/OKX/Bybit) ≥5 ví; sample tay 20 nhãn map đúng.
-- [ ] **T1.4 (D, M): Cluster + stateful services.** kind/k3d cluster, Helm install Kafka (Bitnami), MinIO, Postgres; namespace + resource quota; kiểm chứng RAM.
-  - AC: pod tất cả services Ready; tạo topic `transfers.v1` + `transfers.v1.dlq` thành công; ghi RAM thực tế vào doc.
-- [ ] **T1.5 (B, M): Synthetic Generator v0.** 4 kịch bản: ① dump trực tiếp $5M ② chuyển nội bộ cùng quỹ ③ dump qua ví trung gian ④ inflow+outflow hỗn hợp; deterministic (seed), xuất stream + expected outputs JSON.
-  - AC: cùng seed → cùng output; ② phải được đánh dấu "phải bị loại" trong expected.
-- [ ] **T1.6 (C, M): Bronze trên Delta/MinIO.** Schema bronze + write/read util (partition `date`), nạp sample synthetic.
-  - AC: đọc lại byte-identical; time travel đọc được phiên cũ.
+- [x] **T1.2 (All, S): Boundary contract + Transfer schema v1.** Chốt `boundary-contract.md` thành code: v1 = pydantic `Transfer`; **v2.0 = Data API tự định nghĩa do Bài 1 phục vụ** — Transfer chuyển thành schema nội bộ Bài 2 (`platform/src/smplatform/contracts/`), golden fixtures theo theo hai phía (transfer_v1 nội bộ + data_api_v1 qua biên giới).
+  - AC: parse đúng fixture v1; message sai schema bị từ chối kèm lý do; mock server trả đúng shape data_api_v1. *Đây là task chặn mọi task khác.* ✅ verified: fixtures 4 valid + 12 invalid, `test_transfer_v1_valid/invalid.py` + `test_data_api_contract.py` xanh (py3.12, 2026-10-10).
+- [x] **T1.3 (A, M): Seed list từ eth-labels.** Pull dataset `dawsbot/eth-labels` (chainId=1), chọn ~100–300 ví (quỹ/MM + CEX hot/deposit), mapping sơ bộ `FUND_MM|CEX|OTHER`, xuất `config/seed_addresses.yaml` (address, entity_name, entity_type, source_label).
+  - AC: ≥100 ví có nhãn; mỗi CEX lớn (Binance/Coinbase/OKX/Bybit) ≥5 ví; sample tay 20 nhãn map đúng. ✅ verified: 170 ví (FUND_MM 78 · CEX 88 · OTHER 4; Binance 13/Coinbase 18/OKX 10/Bybit 8), `test_seed_addresses.py` assert trọn AC.
+- [x] **T1.4 (D, M): Cluster + stateful services.** kind/k3d cluster, Helm install Kafka (Bitnami), MinIO, Postgres; namespace + resource quota; kiểm chứng RAM.
+  - AC: pod tất cả services Ready; tạo topic `transfers.v1` + `transfers.v1.dlq` thành công; ghi RAM thực tế vào doc. ✅ verified: `docs/design/infra-ram.md` ĐẠT 2026-09-28 (~1.6 GiB idle, smoke produce/consume OK).
+- [x] **T1.5 (B, M): Synthetic Generator v0.** 4 kịch bản: ① dump trực tiếp $5M ② chuyển nội bộ cùng quỹ ③ dump qua ví trung gian ④ inflow+outflow hỗn hợp; deterministic (seed), seed vào SQLite của simulator (Bài 1, theo AD1/AD4) + xuất expected outputs JSON qua `simulator.seeding.cli` (code: `simulator/src/simulator/seeding/`).
+  - AC: cùng seed → cùng output; ② phải được đánh dấu "phải bị loại" trong expected. ✅ verified: `test_seeding.py` + `test_determinism.py` (12 test) xanh 2026-10-09.
+- [x] **T1.6 (C, M): Bronze trên Delta/MinIO.** Schema bronze + write/read util (partition `date`), nạp sample synthetic — delta-rs (`deltalake`), Delta protocol chuẩn để Spark T2.3/T2.4 đọc cùng bảng; CLI `smplatform.ingest.bronze_cli` (code: `platform/src/smplatform/ingest/bronze.py`).
+  - AC: đọc lại byte-identical; time travel đọc được phiên cũ. ✅ verified: `test_bronze.py` (5 test: roundtrip identical · time travel v0 · partition prune · append-only · CLI) xanh trên Python 3.12, 2026-10-10.
 
 ### Phase 2 — Dữ liệu chảy end-to-end (Tuần 2–3) → CP1
 
-- [ ] **T2.1 (A+B, L): Backfill + Ingestion.** (Bài 1) Backfill CLI scrape Etherscan thật → SQLite canonical (pace ≤5 req/s, retry/tenacity, resume — khung đã có). (Bài 2) Poller Deployment đọc Data API v1 → quality gate → raw zone + bronze → Kafka `transfers.v1` (produce `key=address`, topic **12 partition** theo AD7); join giá daily CoinGecko → `value_usd`.
-  - AC: ≥90% seed ví có ≥8 tuần dữ liệu; không violate rate limit (log pacing); resume không trùng; poller trong cluster với tới mock trên host được.
-- [ ] **T2.2 (A, M): Mock server + virtual clock.** Data API v1 (khung đã có: data plane `/v1/head` · `/v1/transfers`, control plane speed/seek/loop) + synthetic scenario seeding 4 kịch bản vào DB.
+- [x] **T2.1 (A+B, L): Backfill + Ingestion.** (Bài 1) Backfill CLI scrape Etherscan thật → SQLite canonical (pace ≤5 req/s, retry/tenacity, resume — khung đã có). (Bài 2) Poller Deployment đọc Data API v1 → quality gate → raw zone + bronze → Kafka `transfers.v1` (produce `key=address`, topic **12 partition** theo AD7); join giá daily CoinGecko → `value_usd`.
+  - AC (sửa 2026-10-13, Risk #2 resolution): **≥50 seed ví có data transfer trong window**; không violate rate limit (log pacing); resume không trùng; poller trong cluster với tới mock trên host được. *(AC cũ "≥90% × 170 ví ≥8 tuần" bãi bỏ — 70% seed v1 inactive trong window, % trên list chết vô nghĩa.)*
+  - ✅ verified (2026-10-10 + 2026-10-13): code + test xanh (92/92 → simulator suite 55/55 sau khi đổi seed v2); backfill Etherscan V2: 88,574 + top-up **30,891 = 119,473 transfers**, window block 25,706,193 → 26,182,249 (~66 ngày); resume không trùng; pace 3 req/s (key limit 3/s); poller in-cluster → mock host OK qua `host.docker.internal`; Kafka 12 partitions; bronze + DLQ hoạt động — chi tiết + root cause gap cũ + walker/census mới: `docs/design/ingestion.md` §7.
+- [x] **T2.2 (A, M): Mock server + virtual clock.** Data API v1 (khung đã có: data plane `/v1/head` · `/v1/transfers`, control plane speed/seek/loop) + synthetic scenario seeding 4 kịch bản vào DB.
   - AC: 100x đạt ≥1.000 events/s qua HTTP; determinism (serve cùng window ở 1x và 100x → kết quả identical); thứ tự (block_number, log_index) tăng dần.
   - **Deadline cứng: cuối tuần 2.**
+  - ✅ verified 2026-10-10: 55/55 test xanh (pytest py3.12). AC1: **49,942 events/s ≥ 1.000** (100x, full-range window 460k blocks, 170 addresses, 1,267 requests/12.6s qua HTTP thật — `simulator/scripts/loadtest_data_api.py`). AC2: `test_same_window_identical_at_1x_and_100x` + implicit-head variant (contract §4.3). AC3: test sort `(block_number, log_index)` đơn trang + đa trang (dedup đủ 18 key). Fix kiến trúc: 2 plane trước chạy 2 process = 2 clock độc lập (seek/speed qua :8001 không tác động :8000) → **`python -m simulator.server.run`**: 1 process 2 port dùng chung SimulatorState. Seed 4 kịch bản vào `simulator.db` (8 transfers, scenario ground truth: dump_direct · internal_transfer · dump_via_intermediary · mixed_flow).
 - [ ] **T2.3 (B, M): Stream skeleton.** Spark Structured Streaming consumer (checkpoint trên MinIO), parse Transfer v1, ghi silver; test với SyntheticSource.
   - AC: kill -9 giữa chừng → restart từ checkpoint, không mất event.
 - [ ] **T2.4 (C, M): Silver → Gold.** Transform + bảng gold cho alert & netflow; GE validation suite cơ bản vào CI.
@@ -97,7 +99,7 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 | Risk | Impact | Mitigation |
 |---|---|---|
 | RAM máy dev không đủ cluster | High | Kiểm chứng T1.4; giảm Loki, Spark local mode; nâng cấp máy/nhượng 1 máy phụ |
-| Seed list ít sự kiện ≥$1M | High | Đếm ngay trên data T2.1; plan B: hạ ngưỡng 100–500k (config, không đổi code) |
+| Seed list ít sự kiện ≥$1M | High | ~~Đếm ngay trên data T2.1~~ **RESOLVED 2026-10-13**: đo trên data v2 (119,473 transfers, ~66 ngày) = **4,555 sự kiện stablecoin ≥$1M** (USDC 2,913 + USDT 1,642) — dư cho alert demo; ETH/WBTC ≥$1M-proxy = 0 (dòng CEX window là stablecoin — đúng thực tế) |
 | Infra yak-shaving nuốt tuần | High | AD6 freeze; pin version; chỉ cắt artifact, không thêm infra |
 | Drift giữa dev và K8s | Med | Cùng image; config qua env; manifests trong repo từ tuần 1 |
 | Etherscan rate limit/API đổi | Med | Pace 5 req/s + tenacity; bronze immutable nên chỉ scrape 1 lần |

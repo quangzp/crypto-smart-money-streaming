@@ -5,7 +5,10 @@ Hai plane tách bạch theo Data API contract v1 (xem docs/design/boundary-contr
 - Control plane (mặc định port 8001): /control/speed · /control/seek · /control/loop
   · /control/status
 
-Chạy:
+Chạy (khuyến nghị — MỘT process, hai port, dùng chung một VirtualClock):
+    python -m simulator.server.run                 # SIM_DB_PATH hoặc --db
+Chạy từng plane riêng (chỉ khi debug; hai process = hai clock độc lập,
+control sẽ KHÔNG điều khiển được data plane):
     uvicorn simulator.server.app:data_app --port 8000
     uvicorn simulator.server.app:control_app --port 8001
 Biến môi trường: SIM_DB_PATH (mặc định ./simulator.db)
@@ -14,6 +17,7 @@ Biến môi trường: SIM_DB_PATH (mặc định ./simulator.db)
 from __future__ import annotations
 
 import os
+import threading
 
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
@@ -34,16 +38,33 @@ MAX_LIMIT = 5000
 CLOCK_BLOCKS_PER_SECOND_AT_1X = 1.0
 
 
+# Đặt ở module level: FastAPI resolve annotation qua global namespace, class local
+# trong hàm (kèm `from __future__ import annotations`) sẽ bị hiểu nhầm thành query param.
+class SpeedBody(BaseModel):
+    speed: float
+
+
+class SeekBody(BaseModel):
+    block: int
+
+
+class LoopBody(BaseModel):
+    enabled: bool
+
+
 class SimulatorState:
     def __init__(self, db_path: str) -> None:
         self.conn = connect(db_path)
+        # Connection dùng chung nhiều thread (FastAPI threadpool) — phải tự
+        # serialize: không lock thì query song song có thể trả row sai/null.
+        self.db_lock = threading.Lock()
         self.seed_addresses = get_seed_addresses(self.conn)
         lo, hi = block_range(self.conn)
         self.clock = VirtualClock(min_block=lo, max_block=hi, speed=CLOCK_BLOCKS_PER_SECOND_AT_1X)
 
 
-def create_state() -> SimulatorState:
-    return SimulatorState(os.environ.get("SIM_DB_PATH", "simulator.db"))
+def create_state(db_path: str | None = None) -> SimulatorState:
+    return SimulatorState(db_path or os.environ.get("SIM_DB_PATH", "simulator.db"))
 
 
 def create_data_app(state: SimulatorState) -> FastAPI:
@@ -55,10 +76,12 @@ def create_data_app(state: SimulatorState) -> FastAPI:
 
     @app.get("/v1/head")
     def head() -> dict:
+        with state.db_lock:
+            head_block = state.clock.head()
         return {
             "schema_version": SCHEMA_VERSION,
             "chain_id": CHAIN_ID,
-            "head_block": state.clock.head(),
+            "head_block": head_block,
         }
 
     @app.get("/v1/transfers")
@@ -70,10 +93,12 @@ def create_data_app(state: SimulatorState) -> FastAPI:
     ) -> dict:
         if address not in state.seed_addresses:
             raise HTTPException(status_code=422, detail="unknown seed address")
-        effective_to = state.clock.head() if to_block is None else min(to_block, state.clock.head())
-        if from_block > effective_to:
-            raise HTTPException(status_code=422, detail="from_block is beyond simulated head")
-        rows = fetch_transfers(state.conn, address, from_block, effective_to, limit + 1)
+        with state.db_lock:
+            head = state.clock.head()
+            effective_to = head if to_block is None else min(to_block, head)
+            if from_block > effective_to:
+                raise HTTPException(status_code=422, detail="from_block is beyond simulated head")
+            rows = fetch_transfers(state.conn, address, from_block, effective_to, limit + 1)
         has_more = len(rows) > limit
         page = rows[:limit]
         next_cursor = page[-1]["block_number"] if has_more and page else None
@@ -96,15 +121,6 @@ def create_data_app(state: SimulatorState) -> FastAPI:
 
 def create_control_app(state: SimulatorState) -> FastAPI:
     app = FastAPI(title="Smart Money Data Simulator — Control Plane", version=SCHEMA_VERSION)
-
-    class SpeedBody(BaseModel):
-        speed: float
-
-    class SeekBody(BaseModel):
-        block: int
-
-    class LoopBody(BaseModel):
-        enabled: bool
 
     @app.get("/control/status")
     def status() -> dict:

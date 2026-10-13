@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
 import time
 from pathlib import Path
 
@@ -82,6 +83,9 @@ async def run_load(base_url: str, addresses: list[str], seconds: float, window_b
 
 
 def main() -> int:
+    # Windows console (cp1252) không in được glyph ✓/⚠ trong output — chuyển UTF-8
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://localhost:8000")
     parser.add_argument("--addresses", type=Path, default=Path("config/seed_addresses.yaml"))

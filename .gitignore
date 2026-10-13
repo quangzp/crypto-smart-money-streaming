@@ -13,3 +13,14 @@ build/
 .coverage
 htmlcov/
 .env
+
+*.db
+*.db-wal
+*.db-shm
+data/
+backfill.log
+*.csv
+pages-*.jsonl/
+pages-*.jsonl
+walk_errors.jsonl
+*.parquet

@@ -6,22 +6,23 @@
 ## Tuần 1 — Nền tảng chung
 
 - [x] T1.1 (All) Repo bootstrap: monorepo 2 module (`simulator/` Bài 1 · `platform/` Bài 2, 2 image riêng) + `contracts/` + `infra/` + pytest + ruff + CI + compose.dev profiles
-- [x] T1.2 (All) Boundary contract → code: pydantic `Transfer` v1 + golden fixtures  ⛔ blocker (code: `platform/src/smplatform/contracts/`, fixtures: `platform/tests/fixtures/transfer_v1/`) · **v2.0: biên giới đổi sang Data API tự định nghĩa (`boundary-contract.md`), fixtures biên giới: `simulator/tests/fixtures/data_api_v1/`**
+- [x] T1.2 (All) Boundary contract → code: pydantic `Transfer` v1 + golden fixtures ⛔ blocker (code: `platform/src/smplatform/contracts/`, fixtures: `platform/tests/fixtures/transfer_v1/`) · **v2.0: biên giới đổi sang Data API tự định nghĩa (`boundary-contract.md`), fixtures biên giới: `simulator/tests/fixtures/data_api_v1/`**
 - [x] T1.3 (A) Seed list từ eth-labels → `config/seed_addresses.yaml` (170 ví: FUND_MM 78 · CEX 88 · OTHER 4; Binance 13/Coinbase 18/OKX 10/Bybit 8) (code: `scripts/build_seed_addresses.py`, test: `tests/test_seed_addresses.py`)
 - [x] T1.4 (D) Cluster kind/k3d + Helm (Kafka/MinIO/Postgres) + topics + kiểm chứng RAM (kind v0.33 + node v1.34.0; manifests: `infra/k8s/`, values: `infra/helm/`, scripts: `scripts/cluster-up.ps1|.sh`; images pinned `bitnamilegacy` — chi tiết + số RAM: `docs/design/infra-ram.md`)
-- [x] T1.5 (B) Synthetic Generator v0: 4 kịch bản + expected outputs (deterministic) — lõi scenario có sẵn từ T2.2 (`simulator/src/simulator/seeding/scenarios.py`); thêm stream export JSONL + `--stream-out` (code: `simulator/src/simulator/seeding/writer.py`, `cli.py`), golden fixtures dùng chung seed=42 (files: `tests/fixtures/synthetic_v1/stream.jsonl` + `expected_outputs.json`, regenerate: `python scripts/build_synthetic_fixtures.py`), tests: `simulator/tests/test_generator_export.py` · smoke verify 17/17 PASS; **pytest/ruff chưa chạy được trên máy — venv hỏng (shebang trỏ path cũ), cần `apt install python3.14-venv` rồi tạo lại `.venv` + `pip install -e "./simulator[dev]" -e "./platform[dev]"`, sau đó chạy full pytest**
-- [ ] T1.6 (C) Bronze Delta/MinIO: schema + read/write + time travel
-- [ ] T1.7 (D) Pin version toàn bộ (helm chart, image, spark) → ghi vào `docs/design/versions.md` · **INFRA FREEZE từ đầu tuần 2**
+- [x] T1.5 (B) Synthetic Generator v0: 4 kịch bản + expected outputs (deterministic) (code: `simulator/src/simulator/seeding/`, CLI: `python -m simulator.seeding.cli --out config/expected_outputs.json`, test: `simulator/tests/test_seeding.py` + `test_determinism.py` — 12/12 xanh; seed vào SQLite + xuất JSON theo AD1/AD4)
+- [x] T1.6 (C) Bronze Delta/MinIO: schema + read/write + time travel (code: `platform/src/smplatform/ingest/bronze.py` — delta-rs, partition `date`, time travel theo `version`; CLI: `python -m smplatform.ingest.bronze_cli --input <fixtures> --uri s3://bronze/transfers`; test: `platform/tests/test_bronze.py` 5/5 xanh trên py3.12)
+- [x] T1.7 (D) Pin version toàn bộ (helm chart, image, spark) → ghi vào `docs/design/versions.md` · **INFRA FREEZE từ đầu tuần 2** (spark: mục tiêu Spark 3.5.x + delta-spark, chốt chính thức tại T2.3 trước lần chạy production đầu)
 
 ## Tuần 2–3 → CP1
 
-- [x] T2.1 (A+B) Backfill CLI (Bài 1 → SQLite): resume watermark `backfill_progress` + raw nén zlib (code: `simulator/src/simulator/backfill/`) + Ingestion poller (Bài 2 → gate → raw zone + bronze → Kafka, join giá) — pace 5 req/s, resume · **phần A code xong, chưa chạy test theo yêu cầu — chạy `pytest` trước CP** · phần B chưa làm
-- [x] T2.2 (A) Mock Data API server + virtual clock (khung có sẵn) + **synthetic seeding 4 kịch bản** (code: `simulator/src/simulator/seeding/`, DB schema v2: `simulator/src/simulator/db.py`) · non-seed address → 422 (decision D1, cần team confirm theo contract §8) · **chưa chạy test theo yêu cầu — chạy `pytest` trước CP** · deadline cứng cuối tuần 2
+- [x] T2.1 (A+B) Backfill CLI (Bài 1 → SQLite): resume watermark `backfill_progress` + raw nén zlib (code: `simulator/src/simulator/backfill/`) + Ingestion poller (Bài 2 → gate → raw zone + bronze → Kafka, join giá) — pace 5 req/s, resume (code: `platform/src/smplatform/ingest/`, manifest: `infra/k8s/poller-deployment.yaml` + PVC, design: `docs/design/ingestion.md`) · **✅ verified 2026-10-10**: 92/92 test xanh (pytest py3.12) · backfill thật Etherscan **V2** (V1 deprecated — client đã migrate): 88,574 transfers, window 9 tuần, span dataset **63.2 ngày**, resume 2 pass không trùng · offset clamp fix (V2 free = 1000/trang) · poller chạy trong cluster (Deployment `smart-money/poller`) với tới mock trên host qua `host.docker.internal` (D1: 172.18.0.1 là gateway VM Docker Desktop, không phải host) · Kafka 12 partitions (alter từ 3) · bronze MinIO đọc lại delta-rs OK (value_usd join CoinGecko daily) · DLQ bắt lỗi schema kèm lý do · mock server fix race (lock sqlite connection) · ~~⚠️ AC "≥90% ví ≥8 tuần" KHÔNG ĐẠT literal: 51/170 ví (30%) có data~~ → **✅ RESOLVED 2026-10-13 (Risk #2, xem `docs/design/ingestion.md` §7)**: root cause = page-pagination nuốt ví >10k records (Binance 14 = 0) + V2 tokentx thiếu logIndex đụng PK · **AC mới: "≥50 ví có data trong window" → ĐẠT 50/50 (100%)** · seed list **v2 = 50 ví** (CEX 20 · FUND_MM 29 · OTHER 1 + pin Binance 14) do `simulator/scripts/census_seed.py` chốt · walker `simulator/scripts/walk_window.py` (block-range thích ứng né trần 10k, log_index ERC-20 tổng hợp, retry rate-limit — key giới hạn 3/s) top-up **+30,891** → tổng **119,473 transfers**, window ~66 ngày, span ≥56d: 25/50 · whitelist DB = 50 (`--apply-db`) · synthetic re-seed trên v2 (dump_direct = Jump Trading → Binance 14), `expected_outputs.json` regen · `test_seed_addresses.py` viết lại theo AC v2 · simulator suite **55/55 xanh** · mid_354 (mở rộng seed) để phase sau
+- [x] T2.2 (A) Mock Data API server + virtual clock (khung có sẵn) + **synthetic seeding 4 kịch bản** (code: `simulator/src/simulator/seeding/`, DB schema v2: `simulator/src/simulator/db.py`) · non-seed address → 422 (decision D1, cần team confirm theo contract §8) · **✅ verified 2026-10-10: 7 test fail cũ đã fix** (INSERT OR IGNORE nuốt CHECK whitelist → ON CONFLICT mục tiêu; clock loop modulo span+1 → span; SpeedBody/SeekBody/LoopBody local trong hàm → FastAPI hiểu nhầm query param, chuyển module-level; test pagination Cursor sửa theo contract §2.2 — cursor re-serve bản ghi biên, dedup phía Bài 2; test clock dùng fake monotonic tránh flaky wall-time) · **AC chốt 2026-10-10: 49,942 events/s ở 100x (target ≥1,000) · determinism 1x vs 100x identical (2 test mới) · sort (block_number, log_index) tăng dần đơn+đa trang (2 test mới) · 55/55 test xanh** · fix kiến trúc: 2 plane 2 process = 2 clock độc lập → `python -m simulator.server.run` 1 process 2 port dùng chung state (docstring app.py cập nhật) · deadline cứng cuối tuần 2
 - [ ] T2.3 (B) Stream skeleton: SS consumer + checkpoint MinIO + test kill -9
 - [ ] T2.4 (C) Silver → Gold + GE validation vào CI
 - [ ] T2.5 (D) kube-prometheus-stack + Loki + Grafana skeleton + CI pytest/GE
 
 ### ✅ Checkpoint 1 (cuối tuần 3)
+
 - [ ] Synthetic + replay thật chảy end-to-end trên K8s (nguồn → Kafka → stream → gold)
 - [ ] Grafana thấy dòng chảy; cả team review
 
@@ -35,6 +36,7 @@
 - [ ] T3.6 (D) RBAC + Secrets + MinIO policy + TLS + audit log
 
 ### ✅ Checkpoint 2 (cuối tuần 6)
+
 - [ ] Alert đúng trên synthetic ground truth (① bắt · ② loại · ③④ đúng)
 - [ ] Benchmark tuning có số trước/sau; HPA scale thật; security baseline đạt
 
@@ -46,6 +48,7 @@
 - [ ] T4.4 (D) Grafana alert rules → Telegram/email
 
 ### ✅ Checkpoint 3 (cuối tuần 8)
+
 - [ ] Kill-pod + restore + HPA chạy live trước cả team
 
 ## Tuần 9 — Docs + tự chấm

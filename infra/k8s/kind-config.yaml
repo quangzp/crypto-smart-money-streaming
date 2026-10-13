@@ -13,8 +13,13 @@ nodes:
           memory: 256Mi
     # Chỉ mở MinIO/Postgres ra host cho công cụ dev.
     # 31092 (Kafka external) đã bỏ: kiến trúc v2 — poller ingestion chạy trong cluster,
-    # mock Data API của Bài 1 chạy trên host, pod trỏ tới host qua k3d host.k3d.internal
-    # hoặc CoreDNS rewrite (chốt ở T2.1). Chiều pod→host không dùng extraPortMappings.
+    # mock Data API của Bài 1 chạy trên host. T2.1 CHỐT: pod→host dùng tên
+    # `host.docker.internal` (Docker Desktop resolve sẵn qua embedded DNS forwarded
+    # bởi CoreDNS; đã verify từ pod 2026-10-10). extraHosts giữ mapping cho môi
+    # trường không có Docker Desktop (Linux). LƯU Ý: đổi config phải `kind delete`
+    # + `kind create` lại (scripts/cluster-up).
+    extraHosts:
+      - "host.docker.internal:host-gateway"
     extraPortMappings:
       - containerPort: 31000
         hostPort: 31000

@@ -19,7 +19,10 @@ from tenacity import (
 
 from simulator.db import TOKEN_WHITELIST
 
-DEFAULT_BASE_URL = os.environ.get("ETHERSCAN_API_BASE", "https://api.etherscan.io/api")
+# Etherscan V1 bị ngừng (deprecated 2025) — V2 thêm `chainid`, giữ nguyên
+# module/action/envelope. Chain v1 của project: chainid=1 (Ethereum mainnet).
+DEFAULT_BASE_URL = os.environ.get("ETHERSCAN_API_BASE", "https://api.etherscan.io/v2/api")
+CHAIN_ID = int(os.environ.get("ETHERSCAN_CHAIN_ID", "1"))
 
 
 class EtherscanError(RuntimeError):
@@ -61,7 +64,8 @@ class EtherscanClient:
     )
     def _get(self, params: dict) -> dict:
         self._bucket.wait()
-        response = self._client.get(self._base_url, params={**params, "apikey": self._api_key})
+        payload_params = {"chainid": CHAIN_ID, **params, "apikey": self._api_key}
+        response = self._client.get(self._base_url, params=payload_params)
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict) or str(payload.get("status")) not in {"0", "1"}:
@@ -99,6 +103,19 @@ class EtherscanClient:
                 "sort": "asc",
             }
         )
+
+    def head_block(self) -> int:
+        """Block cao nhất hiện tại của chain (proxy eth_blockNumber)."""
+        self._bucket.wait()
+        payload_params = {
+            "chainid": CHAIN_ID,
+            "module": "proxy",
+            "action": "eth_blockNumber",
+            "apikey": self._api_key,
+        }
+        response = self._client.get(self._base_url, params=payload_params)
+        response.raise_for_status()
+        return int(response.json()["result"], 16)
 
 
 def transform_tx(entry: dict) -> dict | None:
