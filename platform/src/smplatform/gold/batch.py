@@ -1,0 +1,159 @@
+"""Batch job silver → gold (T2.4): chạy tay hoặc theo lịch, MERGE idempotent.
+
+Chạy:
+    python -m smplatform.gold.batch --silver-uri data/silver/transfers \
+        --gold-uri data/gold
+
+Chạy lại nhiều lần không sinh trùng (Delta MERGE). Đầu ra gold:
+
+- ``<gold-uri>/alerts``           — g_alerts (partition date)
+- ``<gold-uri>/netflow``          — g_netflow
+- ``<gold-uri>/netflow_by_token`` — g_netflow_by_token
+
+Suppressed (AD8-3) chỉ log/metric, không ghi bảng.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+from delta.tables import DeltaTable
+
+from smplatform.gold.schema import (
+    G_ALERTS_SCHEMA,
+    G_NETFLOW_BY_TOKEN_SCHEMA,
+    G_NETFLOW_SCHEMA,
+    load_config,
+    load_registry,
+)
+
+DEFAULT_GOLD_URI = "data/gold"
+
+
+def _merge_upsert(target: DeltaTable, df, keys: str | list[str]) -> None:
+    """Upsert theo khóa — gold là aggregate có thể đổi giá trị khi recompute
+    (late data/đối soát), khác sink silver chỉ cần insert-only."""
+    if isinstance(keys, str):
+        keys = [keys]
+    condition = " AND ".join(f"t.{k} = s.{k}" for k in keys)
+    (
+        target.alias("t")
+        .merge(df.alias("s"), condition)
+        .whenMatchedUpdateAll()
+        .whenNotMatchedInsertAll()
+        .execute()
+    )
+
+
+def write_gold(
+    spark,
+    df,
+    uri: str,
+    keys: str | list[str],
+    partition_by: str | None = None,
+) -> int:
+    """MERGE upsert idempotent (tạo bảng lần đầu bằng append). Trả về số row batch."""
+    if DeltaTable.isDeltaTable(spark, uri):
+        _merge_upsert(DeltaTable.forPath(spark, uri), df, keys)
+    else:
+        writer = df.write.format("delta").mode("append")
+        if partition_by:
+            writer = writer.partitionBy(partition_by)
+        writer.save(uri)
+    return df.count()
+
+
+def run_gold_batch(
+    spark,
+    silver_uri: str,
+    gold_uri: str,
+    registry_path: str | None = None,
+    config_path: str | None = None,
+) -> dict[str, int]:
+    from smplatform.gold.transform import (
+        build_alerts,
+        build_netflow,
+        build_netflow_by_token,
+        enrich,
+    )
+
+    config = load_config(config_path)
+    registry = load_registry(registry_path)
+    to_spark_uri = _to_spark_uri
+    silver_df = spark.read.format("delta").load(to_spark_uri(silver_uri))
+    enriched = enrich(silver_df, registry)
+
+    alerts, suppressed = build_alerts(enriched, config)
+    alerts_uri = to_spark_uri(f"{gold_uri.rstrip('/')}/alerts")
+    netflow_uri = to_spark_uri(f"{gold_uri.rstrip('/')}/netflow")
+    by_token_uri = to_spark_uri(f"{gold_uri.rstrip('/')}/netflow_by_token")
+
+    alerts_count = write_gold(
+        spark,
+        alerts.select(*[f.name for f in G_ALERTS_SCHEMA.fields]),
+        alerts_uri,
+        "alert_id",
+        partition_by="date",
+    )
+    netflow = build_netflow(enriched, config)
+    netflow_count = write_gold(
+        spark,
+        netflow.select(*[f.name for f in G_NETFLOW_SCHEMA.fields]),
+        netflow_uri,
+        ["entity_key", "window_start_ts"],
+    )
+    by_token = build_netflow_by_token(enriched, config)
+    by_token_count = write_gold(
+        spark,
+        by_token.select(*[f.name for f in G_NETFLOW_BY_TOKEN_SCHEMA.fields]),
+        by_token_uri,
+        ["entity_key", "token_symbol", "window_start_ts"],
+    )
+    print(
+        f"[gold-batch] alerts={alerts_count} netflow={netflow_count} "
+        f"netflow_by_token={by_token_count} {suppressed.as_dict()}",
+        flush=True,
+    )
+    return {
+        "alerts": alerts_count,
+        "netflow": netflow_count,
+        "netflow_by_token": by_token_count,
+        **suppressed.as_dict(),
+    }
+
+
+def _to_spark_uri(uri: str) -> str:
+    if uri.startswith("s3://"):
+        return "s3a://" + uri[len("s3://") :]
+    return uri
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="smplatform.gold.batch", description="Batch silver → gold (Delta)"
+    )
+    parser.add_argument(
+        "--silver-uri", default=os.environ.get("SILVER_URI", "data/silver/transfers")
+    )
+    parser.add_argument("--gold-uri", default=os.environ.get("GOLD_URI", DEFAULT_GOLD_URI))
+    parser.add_argument("--registry", default=os.environ.get("SEED_ADDRESSES"))
+    parser.add_argument("--config", default=os.environ.get("GOLD_CONFIG"))
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    from smplatform.stream.job import build_spark_session
+
+    spark = build_spark_session("sm-gold-batch")
+    try:
+        run_gold_batch(spark, args.silver_uri, args.gold_uri, args.registry, args.config)
+    finally:
+        spark.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
