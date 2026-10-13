@@ -48,11 +48,23 @@ Chính sách: pyproject giữ range floor; version thực tế do CI resolve. Sa
 exact pin bằng lock file (uv/pip-tools) tại T2.5 khi thêm GE + metrics vào CI — thay đổi
 dependency từ đó phải qua review cả team.
 
-## 4. Spark + Delta runtime (chốt tại T2.3 — chưa dùng trong repo)
+## 4. Spark + Delta runtime (chốt tại T2.3, 2026-10-13)
 
-- Mục tiêu: Spark 3.5.x + `delta-spark` đồng bộ Delta protocol với deltalake 1.x
-  (bảng bronze T1.6 phải đọc được từ cả hai phía).
-- Pin chính thức trước lần chạy production đầu; AD6 cấm thêm infra mới sau freeze.
+| Thành phần | Pin | Nơi khai báo |
+|---|---|---|
+| pyspark | `>=3.5.1,<3.6` (dev build thực tế 3.5.9) | `platform/pyproject.toml` extras `spark` + `dev` |
+| delta-spark | `>=3.2,<3.3` (3.2.1) | như trên |
+| Java (dev host) | 11.0.0.2 (JAVA_HOME sẵn có) — Spark 3.5 hỗ trợ 8/11/17 | cluster image sẽ dùng 17 |
+| winutils/hadoop.dll | cdarlint hadoop-3.3.6 → `~/.smplatform/hadoop-3.3.6` | chỉ Windows dev (`scripts/setup-spark-windows.ps1`) |
+| delta jars local | Maven Central → `~/.smplatform/delta-jars` (SPARK_DELTA_JARS) | chỉ Windows dev; CI/cluster resolve qua `configure_spark_with_delta_pip` (Maven) |
+
+- Catalog class Delta 3.x: `spark.sql.catalog.spark_catalog =
+  org.apache.spark.sql.delta.catalog.DeltaCatalog` (class cũ
+  `io.delta.sql.DeltaSparkSessionCatalog` của Delta 1.x đã bỏ).
+- Protocol tương thích 2 chiều với delta-rs 1.6.6 — đã test: silver (Spark
+  ghi) đọc bằng delta-rs, bronze (delta-rs ghi) đọc bằng Spark (T2.3).
+- hadoop-aws (checkpoint `s3a://` thật) thêm tại CP1 khi chạy trên MinIO;
+  `s3://` → `s3a://` chuẩn hóa sẵn trong `smplatform.stream.job`.
 
 ## 5. CI (`.github/workflows/ci.yml`)
 
@@ -68,3 +80,5 @@ dependency từ đó phải qua review cả team.
 ## Thay đổi
 
 - 2026-10-10: khởi tạo từ `infra-ram.md` §2 + pyproject; T1.6 thêm deltalake + pyarrow.
+- 2026-10-13: T2.3 chốt pin §4 (pyspark 3.5.x + delta-spark 3.2.x + dev extras);
+  CI platform job thêm setup-java temurin 17 (chạy spark tests).
