@@ -8,6 +8,11 @@
 > (Prometheus/Grafana/kafka-exporter/Loki — T4.8). Giai đoạn local kiểm tra bằng CLI,
 > log và Spark UI (§4) — không có Prometheus/Grafana.
 >
+> **Runbook này mô tả code hiện tại** (poller REST v1 làm cả hai việc: ghi bronze + Kafka). Sau
+> T3.0b/T3.0d bước 3.3 tách thành **listener real-time** (`WS /v3/stream` → Kafka, không raw) và
+> **batch ingest** (`/v3/transfers` tới `head − N` → raw zone `s3://raw/` + bronze, không Kafka); bước
+> 3.4 đổi nguồn sang bronze — cập nhật runbook cùng PR của hai task đó (`architecture.md` §10.5).
+>
 > Khôi phục khi tới phase tương ứng:
 > - K8s (T4.0a): `git checkout 9dffb0f -- infra/k8s infra/helm scripts/cluster-up.ps1 scripts/cluster-up.sh scripts/cluster-down.ps1 scripts/cluster-down.sh docs/design/infra-ram.md`
 > - Dashboard + cấu hình Prometheus/Grafana (T4.8): `git checkout 35ab93e -- infra/grafana infra/prometheus`
@@ -125,4 +130,4 @@ Reset poller/stream: xóa `data/poller_state.db` (hoặc `--reset-state`) và ch
 | Data API | `http://localhost:8000` | `http://host.docker.internal:8000` (ingestion.md D1) |
 | Secrets | env thường (dev) | K8s Secret (T3.6) |
 | Quan sát | log + Spark UI + `curl /metrics` | kube-prometheus-stack + Grafana + Loki — **tích hợp cuối cùng (T4.8)** |
-| Scaling | không | HPA consumer bronze + dynamic allocation (AD7) |
+| Scaling | không | HPA/KEDA batch ingest worker (backlog block) + dynamic allocation (AD7) |

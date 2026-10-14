@@ -6,7 +6,7 @@ Nền tảng dữ liệu streaming end-to-end giám sát dòng tiền on-chain c
 
 ## Tổng quan kiến trúc
 
-Hệ thống tách thành **2 module độc lập** trong một monorepo, tiếp xúc nhau duy nhất qua **Data API v3** (HTTP contract, transfer theo khoảng block):
+Hệ thống tách thành **2 module độc lập** trong một monorepo, tiếp xúc nhau duy nhất qua **Data API v3** — 2 kênh cùng dữ liệu: `WS /v3/stream` (đẩy real-time) và `GET /v3/transfers` (kéo theo khoảng block). Platform thu thập bằng **2 luồng độc lập**: real-time → Kafka (đường nhanh) và lịch sử đã chốt → lakehouse (đường chính xác):
 
 ```mermaid
 flowchart TB
@@ -17,15 +17,16 @@ flowchart TB
     end
     subgraph S2["Platform (Bài 2) · docker compose local → Kubernetes (Phase 4)"]
         direction LR
-        IN["Poller theo block<br/>quality gate → Kafka"] --> K["Kafka transfers.v1"]
-        K --> SP["Spark Structured Streaming<br/>Alert + NetFlow (đường nóng)"]
+        LIS["Listener real-time<br/>quality gate → Kafka"] --> K["Kafka transfers.v1"]
+        K --> SP["Spark Structured Streaming<br/>Alert + NetFlow (đường nhanh)"]
         SP --> SV["Postgres + alerts.v1<br/>→ Streamlit / Telegram"]
-        K --> LH["Delta Lakehouse<br/>bronze → silver → gold"]
+        BI["Batch ingest (đã chốt)<br/>raw zone + bronze"] --> LH["Delta Lakehouse<br/>bronze → silver → gold"]
         LH --> SB["Spark Batch<br/>đối soát · nhãn · baseline · alpha"]
         SB --> SV
         SB -.->|"nhãn + baseline"| SP
     end
-    MS -.->|"Data API v3 (HTTP)"| IN
+    MS -.->|"WS /v3/stream"| LIS
+    MS -.->|"GET /v3/transfers"| BI
 ```
 
 **Nguyên tắc biên giới:** Platform không biết (và không cần biết) phía sau Data API là mock server hay Etherscan thật — đường code ingestion giống hệt production. Hợp đồng: [`docs/design/boundary-contract.md`](docs/design/boundary-contract.md).
@@ -37,14 +38,14 @@ flowchart TB
 |---|---|
 | `backfill/` | CLI scrape lịch sử giao dịch Etherscan thật → SQLite (pace ≤5 req/s, retry, resume) |
 | `seeding/` | Sinh dữ liệu synthetic deterministic: 4 kịch bản (dump trực tiếp, chuyển nội bộ, dump qua trung gian, inflow+outflow hỗn hợp) |
-| `server/` | Mock Data API v1 (FastAPI/uvicorn) + virtual clock — data plane `/v1/head`, `/v1/transfers`; control plane speed/seek/loop |
-| `contracts/` | Schema pydantic dùng chung |
-| `config/seed_addresses.yaml` | Danh bạ ~100–300 ví có nhãn từ `eth-labels` (FUND_MM / CEX / OTHER) |
+| `server/` | Mock Data API (FastAPI/uvicorn) + virtual clock — hiện chạy v1 (`/v1/head`, `/v1/transfers`); đích v3.1: `/v3/transfers` + `WS /v3/stream` (T3.0/T3.0s); control plane speed/seek/loop |
+| `config/seed_addresses.yaml` | Danh sách 50 ví để backfill (seed v2, từ `eth-labels`) — **không** phải label registry của Platform |
 
 ### 2. `platform/` — Data Platform (local docker compose; K8s ở Phase 4)
 | Thành phần | Vai trò |
 |---|---|
-| `ingest/` | Poller đọc Data API v1 → quality gate → raw zone + bronze → Kafka `transfers.v1` |
+| `contracts/` | Schema pydantic `Transfer` v1 (nội bộ Platform) |
+| `ingest/` | Hiện: poller đọc Data API v1 → quality gate → raw zone + bronze → Kafka. Đích: **listener real-time** (`WS /v3/stream` → Kafka) + **batch ingest** (`/v3/transfers` đã chốt → raw zone + bronze) |
 | `stream/` | Spark Structured Streaming: **Alert Job** (Whale-to-Exchange) + **NetFlow Job** (cửa sổ trượt 10p/1p), exactly-once qua checkpoint + idempotent foreachBatch |
 | `batch/` | Spark batch: validation (Great Expectations), alpha analysis, benchmark tuning (AQE/CBO) |
 | `serve/` | Serving: Postgres (hot, 30 ngày) + Streamlit dashboard |
@@ -60,7 +61,7 @@ flowchart TB
 | Lớp | Công nghệ |
 |---|---|
 | Ngôn ngữ | Python 3.12 · pytest · pydantic · httpx + tenacity · FastAPI |
-| Messaging | Apache Kafka 4.0 (`transfers.v1` + DLQ) |
+| Messaging | Apache Kafka 4.0 (`transfers.v1`, `alerts.v1`) — chỉ đường nhanh |
 | Compute | Spark 3.5 (Structured Streaming + PySpark) · Java 17 |
 | Storage | Delta Lake · MinIO (S3) · SQLite (simulator) · Postgres 17 (serving) |
 | Platform | docker compose (tuần 4–6) → Kubernetes kind/k3d · Helm (Bitnami) · HPA (Phase 4) |
@@ -97,7 +98,7 @@ docker compose -f docker-compose.dev.yml --profile platform up -d
 pytest
 ```
 
-Runbook end-to-end (poller → Kafka → stream → silver → gold, checklist kiểm tra): [`docs/design/local-run.md`](docs/design/local-run.md).
+Runbook end-to-end (thu thập → Kafka → stream; bronze → silver → gold; checklist kiểm tra): [`docs/design/local-run.md`](docs/design/local-run.md).
 Thứ tự tích hợp: **luồng dữ liệu (local) → K8s → observability**. K8s (bắt buộc theo môn học) làm ở **Phase 4 (tuần 7–8)** sau khi luồng dữ liệu đã chốt trên local — manifest CP1 khôi phục từ commit `9dffb0f` (thư mục `infra/` sẽ xuất hiện lại khi đó). Prometheus/Grafana/Loki tích hợp **cuối cùng, sau K8s**.
 
 ## Tài liệu

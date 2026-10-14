@@ -29,7 +29,9 @@
 
 ## Tuần 4–6 → CP2 (🔷 chạy LOCAL — không K8s)
 
-> 🔶 **Refactor 2026-10-14 (✅ ĐÃ DUYỆT — contract v3 + AD9/AD10):** tách đường nóng (Kafka → stream → Postgres/`alerts.v1` → push) khỏi đường lake/batch; ingest theo block (Data API v3); label registry tách khỏi seed list. Lý do + AD9/AD10 + chi tiết AC: `tasks/plan.md`. Đường găng: **T3.0 → T3.0b → T3.1**.
+> 🔶 **Refactor 2026-10-14 (✅ ĐÃ DUYỆT — contract v3 + AD9/AD10):** tách đường nóng (Kafka → stream → Postgres/`alerts.v1` → push) khỏi đường lake/batch; ingest theo block (Data API v3); label registry tách khỏi seed list. Lý do + AD9/AD10 + chi tiết AC: `tasks/plan.md`. Đường găng: đường nhanh **T3.0s → T3.0d → T3.1** · đường chính xác **T3.0 → T3.0b → T3.3c**.
+>
+> 🔷 **Hai luồng thu thập độc lập (2026-10-14, contract v3.1, `architecture.md` §10.5):** real-time = `WS /v3/stream` → listener → Kafka (không raw) · lịch sử = `/v3/transfers` tới `head − N` (N mặc định 2) → batch ingest → raw zone MinIO + bronze (không Kafka).
 >
 > 🔷 **Thứ tự tích hợp (2026-10-14): luồng dữ liệu (local) → K8s (tuần 7–8) → observability cuối cùng (T4.8).** Chốt luồng dữ liệu trên docker compose + host trước — runbook `docs/design/local-run.md` (quan sát bằng log, Spark UI, `curl /metrics`). Manifest K8s CP1 khôi phục từ `9dffb0f` ở T4.0a; cấu hình Prometheus/Grafana từ `35ab93e` ở T4.8.
 
@@ -38,15 +40,18 @@
 - [x] 🔷 Dời observability về cuối, sau K8s · **2026-10-14**: gỡ profile `observability` (prometheus/grafana/kafka-exporter) khỏi compose + `infra/prometheus`, `infra/grafana` (khôi phục `35ab93e` ở T4.8) · code metrics poller giữ nguyên · `local-run.md` §4 chuyển sang kiểm tra bằng log/Spark UI/CLI
 - [ ] 🔷 Chạy thử runbook `local-run.md` end-to-end trên stack local (smoke: synthetic ① ra `g_alerts`) — việc đầu tuần 4, ai rảnh trước
 - [ ] 🔶 Quyết Open Question #4 (stablecoin nạp sàn có tính "xả hàng"?) — câu hỏi nghiệp vụ, cả team
-- [ ] 🔶 T3.0 (A) Boundary contract v3: endpoint theo khoảng block + loop dịch thời gian + synthetic `block_time` thật (hiện = năm 1979) + lịch sử ví trung gian cho ③ ⛔ chặn T3.0b/T3.1
-- [ ] 🔶 T3.0b (B) Poller theo block (1 con trỏ, chỉ ghi Kafka) + consumer group ghi raw zone/bronze + 🔷 job làm sạch đổi nguồn Kafka → **bronze** (silver suy ra từ bronze, dựng lại được không cần Kafka)
+- [x] 🔷 Chốt hai luồng thu thập + contract v3.1 · **2026-10-14**: `boundary-contract.md` §2.7 `WS /v3/stream` · `architecture.md` §3 (sơ đồ mới), §10.5 · `BATCH_CONFIRMATIONS` mặc định 2 · batch ingest thẳng vào lakehouse
+- [ ] 🔶 T3.0 (A) Mock REST v3 (`/v3/transfers` cursor khóa tổng + replay epoch) + synthetic `block_time` thật (hiện = năm 1979) + lịch sử ví trung gian cho ③ + gộp 2 bản đáp án ⛔ chặn T3.0b
+- [ ] 🔷 T3.0s (A) Mock kênh đẩy `WS /v3/stream` (resume `from_block`, parity với `/v3/transfers`, mã đóng 4429/4503) ⛔ chặn T3.0d
+- [ ] 🔷 T3.0b (**D**) Batch ingest: `/v3/transfers` tới `head − N` → gate → raw zone MinIO + bronze (bản lỗi: bỏ + log + metric); con trỏ + lease Postgres (chuẩn bị HPA); không Kafka
+- [ ] 🔷 T3.0d (B) Listener real-time: `WS /v3/stream` → gate → Kafka (key `from_address`), bản lỗi bỏ + log + metric (gỡ topic `.dlq`), không raw, resume khi rớt · + job làm sạch đổi nguồn Kafka → **bronze** (silver suy ra từ bronze) · lùi: kéo REST ≤2s nếu T3.0s trễ
 - [ ] T3.1 (B) Alert Job (Problem 1) — 🔶 **đường nóng**: đọc thẳng Kafka, enrich registry (broadcast giữ trong bộ nhớ, làm mới 10–15 phút / khi version đổi — **cấm stream-static join**), loại nội bộ, dedup → Postgres `provisional` + `alerts.v1` (🔷 **không ghi gold**) · AC thêm: p95 ≤ 30s @100x; ngưỡng config nạp lại không restart
 - [ ] T3.2 (B) NetFlow Job (Problem 2) + determinism test + recovery drill tự động — 🔶 đọc Kafka, output mode update → Postgres; freshness p95 ≤ 60s
 - [ ] 🔶 T3.3a (C) Label registry v2: eth-labels đầy đủ + heuristic deposit address + Delta SCD2 · AC: FUND_MM→CEX ≥$1M trên data thật > 0 (hiện = 0)
 - [ ] 🔶 T3.3b (C) Baseline z-score (median/MAD per entity × giờ) → broadcast vào stream (WS4)
 - [ ] 🔶 T3.3c (C) Đối soát provisional → final/retracted (cấm hạ cấp) + reliability %
 - [ ] T3.3d (C) Spark Batch: validation (GE toàn bộ gold) + benchmark tuning trước/sau trên job đối soát/nhãn/baseline — 🔷 phần alpha + sweep tách sang T4.7 (làm sau bài 1 + 2)
-- [ ] T3.4 (A) Late-arriving policy + DLQ inspect/replay tool
+- [ ] T3.4 (A) Late-arriving policy + 🔷 tool chạy lại quality gate trên raw zone (thay DLQ inspect/replay — bản gate loại giờ bị bỏ)
 - [ ] 🔶 T3.7 (D) Đo độ trễ theo chặng (mốc trong Kafka header) + `docs/design/slo.md` · 🔷 chưa có Prometheus: ghi mẫu vào Postgres `latency_samples` + script p50/p95 (histogram expose sẵn cho T4.8) · đo baseline trước T3.1
 - [ ] 🔶 T4.5 (D — 🔷 làm sớm tuần 5, local) Alert dispatcher: `alerts.v1` → Telegram + Streamlit, idempotent theo `alert_id`
 - [ ] 🔷 T3.5a (D) Load test local 10x/100x (loop replay epoch): throughput ceiling, latency p95 dưới burst, lag hồi phục — mốc so sánh cho T3.5 trên K8s · bằng chứng: Spark UI + script (chưa có Grafana)
@@ -56,13 +61,13 @@
 - [ ] Alert đúng trên synthetic ground truth (① bắt · ② loại · ③④ đúng)
 - [ ] Benchmark tuning có số trước/sau · ~~HPA scale thật; security baseline đạt~~ → 🔷 dời CP3
 - [ ] 🔶 Alert đi đường nóng, p95 đo được ≤ 30s; alert thật FUND_MM→CEX xuất hiện nhờ label registry v2
-- [ ] 🔷 Toàn bộ luồng chạy end-to-end trên local (checklist `local-run.md` §4) + load test local có số (T3.5a)
+- [ ] 🔷 Toàn bộ luồng chạy end-to-end trên local (checklist `local-run.md` §4) — cả 2 luồng thu thập (websocket → Kafka; batch ingest → raw/bronze) + reliability % giữa 2 luồng + load test local có số (T3.5a)
 
 ## Tuần 7–8 → CP3 (🔷 K8s)
 
 - [ ] 🔷 T4.0a (D) Cluster + stateful trên K8s (chưa cài monitoring): khôi phục `9dffb0f`, thêm `alerts.v1`, đo lại RAM
-- [ ] 🔷 T4.0b (B+D) Ứng dụng lên K8s theo AD9: poller (1 replica) · consumer bronze · SparkApplication stream · CronJob batch · dispatcher · Secrets — AC: kết quả khớp local trên cùng window
-- [ ] T3.5 (D) HPA + load test (replay 100x loop) + resource tuning — 🔶 HPA chuyển sang consumer ghi bronze (poller 1 replica, AD7 cập nhật); loop cần dịch thời gian (T3.0) · 🔷 chuyển từ tuần 4–6, so với mốc T3.5a
+- [ ] 🔷 T4.0b (B+D) Ứng dụng lên K8s theo AD9 + §10.5: listener real-time (1 replica) · batch ingest worker · SparkApplication stream · CronJob batch · dispatcher · Secrets — AC: kết quả khớp local trên cùng window
+- [ ] T3.5 (D) HPA + load test (replay 100x loop) + resource tuning — 🔷 HPA/KEDA trên **batch ingest worker** theo backlog block (listener 1 replica, AD7 cập nhật (2)); loop cần dịch thời gian (T3.0) · 🔷 chuyển từ tuần 4–6, so với mốc T3.5a
 - [ ] T3.6 (🔷 A+D) RBAC + Secrets + MinIO policy + TLS + audit log — 🔶 + ACL `alerts.v1`, role Postgres · 🔷 chuyển từ tuần 4–6; phần không cần K8s làm sớm trên local được
 - [ ] T4.1 (D) Drills: pod-kill (app + K8s), PVC backup/restore, node drain + DR runbook — 🔶 + drill kill alert stream giữa burst (Postgres không trùng/mất)
 - [ ] T4.2 (B+C) Hot/cold policy (Postgres 30 ngày / Parquet cold) + Streamlit dashboard — 🔶 hot/cold chỉ còn retention, không nằm trên đường alert; hiển thị provisional/final/retracted · 🔷 mục "độ tin cậy tín hiệu" thêm sau T4.7

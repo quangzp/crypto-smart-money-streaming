@@ -1,11 +1,16 @@
 # Boundary Contract — Hợp đồng biên giới giữa Bài 1 (Data Simulator) và Bài 2 (Platform)
 
+> **v3.1 — chốt 2026-10-14.** Thêm **endpoint đẩy `WS /v3/stream`** (§2.7) cho luồng thu thập
+> real-time — mô phỏng websocket của node ở production (`eth_subscribe newHeads/logs`). Bài 2 thu thập
+> bằng **2 luồng độc lập**: real-time = `/v3/stream` (đẩy, chưa chốt) · lịch sử = `/v3/transfers`
+> (kéo, đã chốt — trễ N block do Bài 2 cấu hình). `/v1/*` gỡ dời sang v3.2.
+>
 > **v3.0 — duyệt 2026-10-14 (cả 4 owner A–D).** Ba thay đổi so với v2.0:
 > (1) endpoint mới **`GET /v3/transfers` theo khoảng block** (mọi địa chỉ, 1 lần gọi/khoảng) thay cho kéo theo từng ví;
 > (2) **cursor khóa tổng** `(block_number, log_index, tx_hash)` — v2 sort theo `(block_number, log_index)` không duy nhất và cursor theo block kẹt khi 1 block > `limit`;
 > (3) **loop có dịch thời gian** (replay epoch) để load test sinh event mới.
 > Lý do: refactor đường nóng AD9 (`tasks/plan.md`), `architecture.md` §10.
-> Lịch sử: v1 = Kafka topic `transfers.v1` · v2.0 = Data API v1 theo địa chỉ · v3.0 = bản này.
+> Lịch sử: v1 = Kafka topic `transfers.v1` · v2.0 = Data API v1 theo địa chỉ · v3.0 = theo khoảng block · v3.1 = bản này.
 > Tài liệu ràng buộc cả 4 thành viên. Mọi thay đổi phải tăng version và cập nhật cả hai phía trong cùng một PR.
 
 ## 1. Nguyên tắc
@@ -14,7 +19,8 @@
 - Bài 2 **không biết và không cần biết** phía sau API là mock server hay nguồn thật — đường code ingestion của Bài 2 giống hệt production. Mapping production của từng endpoint: §2.5.
 - Bài 1 **không chứa logic kinh doanh** (alert, netflow, giá, nhãn → Bài 2). Bài 1 không trả `value_usd`, không trả nhãn ví.
 - Tất cả những thứ sau là **nội bộ Bài 2**: Kafka `transfers.v1`/`alerts.v1`, Transfer schema, raw zone, bronze/silver/gold, label registry, con trỏ ingest.
-- Bài 1 chạy hoàn toàn trên host (host/CI, không Docker image, không K8s); việc poller với tới API là cấu hình mạng hạ tầng — local: `http://localhost:8000` (`docs/design/local-run.md`), K8s (Phase 4): `host.docker.internal` (`docs/design/ingestion.md` D1).
+- Bài 1 chạy hoàn toàn trên host (host/CI, không Docker image, không K8s); việc Bài 2 với tới API là cấu hình mạng hạ tầng — local: `http://localhost:8000` / `ws://localhost:8000` (`docs/design/local-run.md`), K8s (Phase 4): `host.docker.internal` (`docs/design/ingestion.md` D1).
+- **Hai kênh, cùng một dữ liệu:** `/v3/stream` (đẩy) và `/v3/transfers` (kéo) phục vụ **cùng tập bản ghi** cho cùng block — nội dung từng block identical (§3.3). Khác nhau chỉ ở cách giao và thời điểm Bài 2 nhận.
 
 ## 2. Data plane (mặc định port 8000)
 
@@ -75,7 +81,7 @@ Trả whitelist token của hợp đồng: `{"schema_version": "v3", "whitelist"
 
 ### 2.4. Golden fixtures
 
-`simulator/tests/fixtures/data_api_v3/` — nguồn chân lý của shape; cả hai phía test theo đây. Bắt buộc có: 1 khoảng nhiều trang, 1 block có > `limit` bản ghi, 1 cặp bản ghi trùng `(block_number, log_index)` khác `tx_hash`, 1 contract creation (`to_address = null`), 1 khoảng qua ranh giới replay epoch (§5.2).
+`simulator/tests/fixtures/data_api_v3/` — nguồn chân lý của shape; cả hai phía test theo đây. Bắt buộc có: 1 khoảng nhiều trang, 1 block có > `limit` bản ghi, 1 cặp bản ghi trùng `(block_number, log_index)` khác `tx_hash`, 1 contract creation (`to_address = null`), 1 khoảng qua ranh giới replay epoch (§5.2). Kênh đẩy (§2.7): 1 chuỗi message `transfers` + `head` của cùng khoảng block, kèm test **parity**: gộp message đẩy == kết quả `/v3/transfers` cùng khoảng.
 
 ### 2.5. Mapping production (để Bài 2 "không biết" là mock)
 
@@ -83,10 +89,49 @@ Trả whitelist token của hợp đồng: `{"schema_version": "v3", "whitelist"
 |---|---|
 | `/v3/head` | `eth_blockNumber` / subscribe `newHeads` |
 | `/v3/transfers?from_block&to_block` | `eth_getLogs` (topic `Transfer`, 3 contract USDT/USDC/WBTC) + native ETH value transfer của block (trace/`eth_getBlockByNumber`) |
+| `WS /v3/stream` | `eth_subscribe("newHeads")` + `eth_subscribe("logs", {topics: [Transfer]})` qua websocket của node (Reth/Erigon/QuickNode…) |
 
 ### 2.6. Deprecated — `GET /v1/head`, `GET /v1/transfers?address=…`
 
-Giữ nguyên ngữ nghĩa v2.0 (per-address, cursor = block) **cho tới khi T3.0b verified**, sau đó gỡ ở v3.1. Không phát triển thêm; client mới chỉ dùng `/v3/*`. Lưu ý đã biết của v1: cursor theo block kẹt khi 1 block > `limit` (poller cũ bỏ qua phần còn lại của block).
+Giữ nguyên ngữ nghĩa v2.0 (per-address, cursor = block) **cho tới khi T3.0b verified**, sau đó gỡ ở v3.2. Không phát triển thêm; client mới chỉ dùng `/v3/*`. Lưu ý đã biết của v1: cursor theo block kẹt khi 1 block > `limit` (poller cũ bỏ qua phần còn lại của block).
+
+### 2.7. `WS /v3/stream` — kênh đẩy real-time (mới ở v3.1)
+
+WebSocket; server **chủ động đẩy** transfer của các block mới ngay khi đồng hồ ảo (§5) tiến tới block đó. Không chờ chốt — block mới nhất có thể bị thay đổi ở production (reorg); mock không mô phỏng reorg.
+
+| Tham số query | Bắt buộc | Ý nghĩa |
+|---|---|---|
+| `from_block` | | Bắt đầu đẩy từ block này (inclusive). Bỏ qua → `head_block + 1` (chỉ nhận block mới). Dùng để **resume** sau khi mất kết nối |
+
+Message server → client (JSON text frame):
+
+```jsonc
+// 1) transfer của một khoảng block vừa tiến tới (mỗi nhịp đồng hồ ≤ 1 message, có thể chia nhiều part)
+{
+  "type": "transfers",
+  "schema_version": "v3",
+  "chain_id": 1,
+  "from_block": 101,
+  "to_block": 103,
+  "part": 0, "last_part": true,      // khoảng > 5000 bản ghi được chia part, cùng from/to_block
+  "transfers": [ /* cùng shape bản ghi với /v3/transfers §2.2, sort theo khóa tổng §3.1 */ ],
+  "complete_through_block": 103      // chỉ có ở part cuối: mọi bản ghi ≤ block này đã gửi đủ
+}
+
+// 2) nhịp sống — gửi khi không có transfer mới (≥ 1 lần / 5 giây wall-time)
+{ "type": "head", "schema_version": "v3", "chain_id": 1, "head_block": 103 }
+```
+
+**Bảo chứng kênh đẩy:**
+
+- Trong một kết nối: các khoảng block liên tiếp, không chồng, không bỏ sót; mỗi block giao **đúng một lần**.
+- Qua các lần kết nối: **at-least-once** — client resume bằng `from_block = complete_through_block + 1` của message cuối đã xử lý; có thể nhận lại phần biên, dedup bằng `tx_hash + log_index` (§3.2) phía Bài 2.
+- Nội dung bản ghi của một block **identical** với `/v3/transfers` cho block đó (§3.3), kể cả khi loop (replay epoch §5.2).
+- Client chậm: server giữ tối đa 1.000 message trong hàng đợi gửi; vượt ngưỡng → đóng kết nối mã `4429`, client resume theo cơ chế trên.
+
+Mã đóng kết nối: `1000` bình thường · `4400` tham số sai (`from_block` vượt head…) · `4429` client quá chậm · `4503` reserved cho failure injection (mô phỏng mất websocket — RCA T4.3).
+
+Production: websocket của node **có thể rớt message** khi mất kết nối; Bài 2 không dựa vào kênh đẩy để đủ dữ liệu — luồng lịch sử (`/v3/transfers`, đã chốt) là nguồn đầy đủ cho đường chính xác.
 
 ## 3. Bảo chứng hợp đồng
 
@@ -102,10 +147,10 @@ Giữ nguyên ngữ nghĩa v2.0 (per-address, cursor = block) **cho tới khi T3
 | Thành phần | Thuộc bài |
 |---|---|
 | Backfill CLI (Etherscan thật → SQLite, pace ≤5 req/s, retry, resume) | 1 |
-| Mock server Data API v3 + virtual clock (1x/10x/100x, loop có replay epoch, seek) | 1 |
-| Synthetic scenario seeding (ground-truth), `block_time` theo §3.5 | 1 seed vào DB → Bài 2 test qua HTTP |
-| Poller theo khoảng block → quality gate → Kafka `transfers.v1` | 2 |
-| Consumer Kafka → raw zone + bronze | 2 |
+| Mock server Data API v3 (REST + **WS `/v3/stream`**) + virtual clock (1x/10x/100x, loop có replay epoch, seek) | 1 |
+| Synthetic scenario seeding (ground-truth), `block_time` theo §3.5 | 1 seed vào DB → Bài 2 test qua HTTP/WS |
+| **Listener real-time**: `/v3/stream` → quality gate → Kafka `transfers.v1` (không lưu raw) | 2 |
+| **Batch ingest**: `/v3/transfers` tới `head − N` (N cấu hình, mặc định 2) → raw zone + bronze (thẳng vào lakehouse, không qua Kafka) | 2 |
 | Join giá → `value_usd`; label registry (gồm deposit address) | 2 |
 | Kafka topics, Transfer schema, Spark stream/batch, serving | 2 (nội bộ) |
 
@@ -134,6 +179,7 @@ Dùng cho load test, demo và điều khiển từ Streamlit (T4.2).
 - `422` — tham số sai (`from_block` vượt head, `from_block > to_block`, cursor không khớp khoảng, `limit` ngoài biên…).
 - `429` — reserved cho pace enforcement (không bật mặc định).
 - `503` — reserved cho failure injection (RCA T4.3).
+- WebSocket `/v3/stream`: mã đóng kết nối ở §2.7.
 
 ## 7. Phạm vi dữ liệu
 
@@ -155,4 +201,5 @@ Dùng cho load test, demo và điều khiển từ Streamlit (T4.2).
 |---|---|---|
 | v1 | 2026-09 | Biên giới = Kafka topic `transfers.v1` + pydantic `Transfer` |
 | v2.0 | 2026-09 | Biên giới = Data API v1 tự định nghĩa, poll theo địa chỉ |
-| **v3.0** | **2026-10-14** | `/v3/transfers` theo khoảng block; cursor khóa tổng `(block_number, log_index, tx_hash)`; `complete_through_block`; loop có replay epoch; bảo chứng `block_time` đơn điệu (§3.5); `/v1/*` deprecated tới khi T3.0b verified |
+| v3.0 | 2026-10-14 | `/v3/transfers` theo khoảng block; cursor khóa tổng `(block_number, log_index, tx_hash)`; `complete_through_block`; loop có replay epoch; bảo chứng `block_time` đơn điệu (§3.5); `/v1/*` deprecated tới khi T3.0b verified |
+| **v3.1** | **2026-10-14** | `WS /v3/stream` kênh đẩy real-time (§2.7) — Bài 2 thu thập 2 luồng (đẩy chưa chốt / kéo đã chốt); parity 2 kênh; gỡ `/v1/*` dời sang v3.2 |

@@ -8,6 +8,11 @@
 > stream **không ghi** gold và **chỉ đọc** nhóm bảng tham chiếu (§1B). Bản `provisional`
 > chỉ nằm ở kho phục vụ (Postgres). Trạng thái tín hiệu trong gold: `final` | `retracted`.
 > Mục đánh dấu *(chưa code)* là thiết kế đích — T2.4 hiện mới hiện thực §1A ở dạng tối thiểu.
+>
+> **Nguồn dữ liệu của gold (2026-10-14 (2), `architecture.md` §10.5):** silver ← bronze ← **batch
+> ingest** kéo `/v3/transfers` **đã chốt** (`head − N`, N mặc định 2). Bản `provisional` của stream lại
+> đến từ **kênh đẩy websocket** (chưa chốt). Gold (`final`) và `provisional` vì vậy đi từ **hai luồng thu
+> thập độc lập** — đối soát giữa chúng là phép đo thật.
 
 ## 0. Vị trí của gold trong kiến trúc
 
@@ -137,7 +142,7 @@ alert `provisional` (stream).
 
 | bảng | grain | nội dung | task |
 |---|---|---|---|
-| `g_prices` | (token, ts_minute) | chuỗi giá theo phút/giờ — **tách khỏi** giá daily ở poller (giá daily chỉ dùng tính `value_usd`); không điền giá tương lai | T4.6 |
+| `g_prices` | (token, ts_minute) | chuỗi giá theo phút/giờ — **tách khỏi** giá daily ở khâu thu thập (giá daily chỉ dùng tính `value_usd`); không điền giá tương lai | T4.6 |
 | `g_alpha` | (alert_id, horizon) | lợi suất sau alert `final` ở các horizon (1h/4h/24h), cờ hit, so với baseline thời điểm ngẫu nhiên | T4.7 |
 | `g_threshold_sweep` | (threshold, mode) | hit-rate + số alert theo ngưỡng tĩnh vs z-score → đo Success Metric #5 | T4.7 |
 
@@ -168,8 +173,8 @@ silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
 ```
 
 - **Một logic, hai đường:** `gold/transform.py` (rule alert, severity, `enrich`) được stream T3.1
-  tái dùng ⇒ `provisional` và `final` tính bằng cùng code; khác biệt chỉ đến từ dữ liệu (trễ,
-  nhãn đổi, giá sửa) — nền tảng để reliability % có nghĩa.
+  tái dùng ⇒ `provisional` và `final` tính bằng cùng code; khác biệt chỉ đến từ dữ liệu (websocket
+  chưa chốt vs dữ liệu đã chốt, trễ, nhãn đổi, giá sửa) — nền tảng để reliability % có nghĩa.
 - **Window grid**: event tại τ góp vào mọi `start` trên lưới 60s với
   `start ∈ (τ−600s, τ]` ⇒ ≤10 window/event; đủ để tái lập mọi cửa sổ trượt.
 - **Severity**: `z_score` null cho tới khi có `g_baseline` ⇒ chỉ băng tuyệt đối.
@@ -185,7 +190,9 @@ silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
 - **Đẩy sang Postgres:** MERGE `final` / `retracted` vào kho phục vụ; Postgres áp quy tắc
   **cấm hạ cấp** (`final`/`retracted` không bị `provisional` của stream ghi đè — AD8 cập nhật).
 - **Reliability %** = alert `provisional` giữ nguyên khi thành `final` / tổng alert `provisional`
-  (mẫu số gồm cả `retracted`) — Success Metric #4 (≥ 95%).
+  (mẫu số gồm cả `retracted`) — Success Metric #4 (≥ 95%). Báo kèm **recall của đường nhanh** =
+  alert `final` đã có bản `provisional` / tổng alert `final` — đo phần đường nhanh bỏ lỡ (websocket
+  rớt, nhãn trễ); alert `final` không có `provisional` vẫn được đẩy sang Postgres.
 
 ## 3. GE validation suite (`gold/validation.py`, chạy trong CI)
 

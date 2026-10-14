@@ -3,7 +3,7 @@
 > Code: `simulator/src/simulator/backfill/` (Bài 1) · `platform/src/smplatform/ingest/` (Bài 2).
 > Hợp đồng biên giới: `boundary-contract.md` v2.0. Cập nhật: 2026-10-10.
 >
-> **2026-10-14:** (1) contract **v3.0** đã duyệt — poller sẽ chuyển sang kéo theo khoảng block + consumer riêng ghi bronze (T3.0/T3.0b); tài liệu này mô tả bản v2 đang chạy. (2) **K8s dời về Phase 4** — tuần 4–6 poller chạy trên host với stack compose (`docs/design/local-run.md`); các mục nhắc pod/PVC/`kubectl` (D1, D3, §5, §6) áp dụng lại ở T4.0b, manifest tại commit `9dffb0f`.
+> **2026-10-14:** (1) contract **v3.0/v3.1** — poller REST sẽ được thay bằng **hai luồng thu thập độc lập** (`architecture.md` §10.5): **listener real-time** `WS /v3/stream` → gate → Kafka, không raw (T3.0d) và **batch ingest** `/v3/transfers` tới `head − N` (N mặc định 2) → gate → raw zone MinIO + bronze, không Kafka (T3.0b); tài liệu này mô tả bản v2 đang chạy. (2) **K8s dời về Phase 4** — tuần 4–6 poller chạy trên host với stack compose (`docs/design/local-run.md`); các mục nhắc pod/PVC/`kubectl` (D1, D3, §5, §6) áp dụng lại ở T4.0b, manifest tại commit `9dffb0f`.
 
 ## 1. Tổng quan đường dữ liệu
 
