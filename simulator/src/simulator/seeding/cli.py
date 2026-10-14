@@ -66,9 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=42, help="seed determinism")
     parser.add_argument("--addresses", type=Path, default=Path("config/seed_addresses.yaml"))
     parser.add_argument("--out", type=Path, default=Path("config/expected_outputs.json"))
-    parser.add_argument(
-        "--stream-out", type=Path, default=Path("config/synthetic_stream.jsonl")
-    )
+    parser.add_argument("--stream-out", type=Path, default=Path("config/synthetic_stream.jsonl"))
     parser.add_argument(
         "--start-block",
         type=int,
@@ -81,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"seeded: +{summary['rows']} rows, blocks "
         f"[{summary['start_block']}, {summary['last_block']}] in {args.db}; "
-        f"expected outputs → {summary['out']}; stream → {summary['stream_out']}"
+        f"expected outputs -> {summary['out']}; stream -> {summary['stream_out']}"
     )
     return 0
 

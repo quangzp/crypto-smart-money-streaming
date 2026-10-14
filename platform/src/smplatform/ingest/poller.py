@@ -23,6 +23,7 @@ from smplatform.contracts.transfer import Transfer
 from smplatform.ingest.api import DataApiClient
 from smplatform.ingest.bronze import bronze_record, storage_options_from_env, write_bronze
 from smplatform.ingest.gate import REASON_CONTRACT_CREATION, gate
+from smplatform.ingest.metrics import PollerMetrics
 from smplatform.ingest.rawzone import RawZone
 from smplatform.ingest.sink import DeadLetter, DeadLetterSink, SinkStats, TransfersSink
 from smplatform.ingest.state import get_watermark, reset_watermark, set_watermark
@@ -73,6 +74,7 @@ class Poller:
         raw_zone: RawZone | None = None,
         bronze_uri: str = "data/bronze",
         source: str = "rpc",
+        metrics: PollerMetrics | None = None,
     ) -> None:
         self.api = api
         self.addresses = addresses
@@ -83,6 +85,7 @@ class Poller:
         self.raw_zone = raw_zone or RawZone()
         self.bronze_uri = bronze_uri
         self.source = source
+        self.metrics = metrics
 
     def poll_once(self, head: int | None = None) -> PassStats:
         stats = PassStats(head_block=head if head is not None else self.api.head_block())
@@ -128,9 +131,7 @@ class Poller:
                 set_watermark(self.conn, address, next_cursor)
             cursor = next_cursor
 
-    def _process_page(
-        self, address: str, response: dict, seen: set[str], stats: PassStats
-    ) -> None:
+    def _process_page(self, address: str, response: dict, seen: set[str], stats: PassStats) -> None:
         bronze_rows: list[dict] = []
         for raw in response.get("transfers") or []:
             key = f"{raw.get('tx_hash')}:{raw.get('log_index')}"
@@ -148,6 +149,8 @@ class Poller:
                 transfer = Transfer.model_validate_json(result.raw_json)
                 bronze_rows.append(bronze_record(transfer))
             self.dlq.send_dlq(DeadLetter(result.reason or "unknown", result.raw_json, address))
+            if self.metrics is not None:
+                self.metrics.observe_dlq(result.reason or "unknown")
         if bronze_rows:
             stats.bronze_rows += write_bronze(
                 bronze_rows,
@@ -157,7 +160,10 @@ class Poller:
 
 
 def run_forever(
-    poller: Poller, interval_sec: float = 2.0, once: bool = False
+    poller: Poller,
+    interval_sec: float = 2.0,
+    once: bool = False,
+    metrics: PollerMetrics | None = None,
 ) -> None:
     while True:
         started = time.monotonic()
@@ -166,6 +172,8 @@ def run_forever(
         except Exception as exc:  # noqa: BLE001 — nguồn ngoài lỗi: log, chờ, thử lại
             # Risk "mock server chết giữa demo": poller phải sống, retry + circuit
             # breaker tự hồi phục khi nguồn trở lại.
+            if metrics is not None:
+                metrics.observe_api_error(type(exc).__name__)
             logger.warning(
                 "pass failed (%s: %s) — retry sau %.1fs", type(exc).__name__, exc, interval_sec
             )
@@ -173,7 +181,11 @@ def run_forever(
                 raise
             time.sleep(interval_sec)
             continue
-        logger.info("pass done in %.2fs: %s", time.monotonic() - started, stats.as_dict())
+        duration = time.monotonic() - started
+        if metrics is not None:
+            metrics.observe_pass(stats, duration)
+            metrics.sync_watermarks(poller.conn)
+        logger.info("pass done in %.2fs: %s", duration, stats.as_dict())
         if once:
             return
         time.sleep(interval_sec)

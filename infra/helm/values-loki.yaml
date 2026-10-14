@@ -1,0 +1,65 @@
+# Loki single-binary (T2.5) — nhẹ cho dev single-node, filesystem storage.
+# Pin chart version trong `docs/design/versions.md`.
+deploymentMode: SingleBinary
+
+loki:
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: 2024-01-01
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  limits_config:
+    retention_period: 24h
+
+singleBinary:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# SimpleScalable components tắt khi chạy SingleBinary
+write:
+  replicas: 0
+read:
+  replicas: 0
+backend:
+  replicas: 0
+
+# memcached caches mặc định tự nhân requests lên ~9.6Gi → trần node single-node.
+# Skeleton không cần cache; bật lại có chủ đích khi tuning ở T3.x.
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+
+monitoring:
+  selfMonitoring:
+    enabled: false
+    grafanaAgent:
+      installOperator: false
+  serviceMonitor:
+    enabled: false
+  lokiCanary:
+    enabled: false
+
+lokiCanary:
+  enabled: false
+
+gateway:
+  enabled: false
+
+test:
+  enabled: false

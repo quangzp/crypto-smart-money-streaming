@@ -115,8 +115,7 @@ def test_golden_fixtures_match_generator() -> None:
             "golden fixtures chưa sinh: chạy `python scripts/build_synthetic_fixtures.py`"
         )
     lines = [
-        json.dumps(row, sort_keys=True, separators=(",", ":"))
-        for row in stream_rows(_scenarios())
+        json.dumps(row, sort_keys=True, separators=(",", ":")) for row in stream_rows(_scenarios())
     ]
     assert stream_path.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
     assert json.loads(expected_path.read_text(encoding="utf-8")) == expected_outputs_doc(

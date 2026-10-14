@@ -27,6 +27,9 @@ spec:
     metadata:
       labels:
         app: poller
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
     spec:
       containers:
         - name: poller
@@ -38,7 +41,12 @@ spec:
             - "/app/config/seed_addresses.yaml"
             - "--interval"
             - "2"
+          ports:
+            - name: metrics
+              containerPort: 9100
           env:
+            - name: POLLER_METRICS_PORT
+              value: "9100"
             - name: API_BASE_URL
               value: "http://host.docker.internal:8000"
             - name: KAFKA_BOOTSTRAP

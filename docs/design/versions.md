@@ -42,7 +42,8 @@ với PG 18.6 post-freeze.
 | deltalake (delta-rs) | ≥1.0,<2 — đang 1.6.6 | platform (T1.6) |
 | pyarrow | ≥18 | platform (T1.6) |
 | pytest | ≥8.3 | dev, cả 2 module |
-| ruff | ≥0.8 | dev, cả 2 module |
+| ruff | ==0.14.8 (pin T2.3a, 2026-10-13) | dev, cả 2 module + CI + pre-commit |
+| prometheus-client | ≥0.21 (build 0.26.0) | platform (T2.5 metrics poller) |
 
 Chính sách: pyproject giữ range floor; version thực tế do CI resolve. Sau freeze, chốt
 exact pin bằng lock file (uv/pip-tools) tại T2.5 khi thêm GE + metrics vào CI — thay đổi
@@ -73,12 +74,35 @@ dependency từ đó phải qua review cả team.
 | `actions/checkout` | v4 |
 | `actions/setup-python` | v5 |
 | `python-version` | "3.12" |
-| lint job | `ruff check .` + `ruff format --check .` |
+| lint job | `pip install "ruff==0.14.8"` + `ruff check .` + `ruff format --check .` |
 | test jobs | pytest trong `simulator/` và `platform/` |
 | docker job | build `platform/Dockerfile` |
+
+## 6. Monitoring stack (chốt tại T2.5, 2026-10-13)
+
+Namespace riêng `monitoring` (không ăn quota `smart-money`). Values: `infra/helm/values-monitoring.yaml`,
+`values-loki.yaml`, `values-kafka-exporter.yaml`. Install idempotent trong `scripts/cluster-up.ps1` (bước 8a–8c).
+
+| Chart | Version | App / Image pin | Ghi chú |
+|---|---|---|---|
+| `prometheus-community/kube-prometheus-stack` | 92.3.0 | Prometheus v0.94.1 · Grafana 12.x | Alertmanager tắt, defaultRules tắt, retention 6h, storage emptyDir (skeleton — Risk #1 giảm RAM) |
+| `grafana/loki` | 7.3.0 | Loki 3.6.12 | SingleBinary 1, schema TSDB v13 filesystem, retention 24h, caches tắt (mặc định requests ~9.6Gi vượt trần node) |
+| `prometheus-community/prometheus-kafka-exporter` | 4.0.0 | `danielqsj/kafka-exporter:v1.9.0` (upstream, né catalog Bitnami) | consumer lag per group/topic |
+
+- Scrape: PodMonitor `smart-money/poller` (port `metrics` 9100, `sm_poller_*`) + ServiceMonitor
+  kafka-exporter. kps set `podMonitorSelectorNilUsesHelmValues: false` → nhận mọi monitor.
+- 4 target control-plane (etcd/scheduler/controller-manager/proxy) tắt scrape — kind chạy
+  static pod ngoài mạng node, luôn down.
+- Dashboard: `infra/k8s/grafana-dashboard-cp1.yaml` (ConfigMap label `grafana_dashboard: "1"`,
+  uid `sm-cp1`); datasource Prometheus uid `prometheus` + Loki (auto-provision kps).
+- Grafana dev: `kubectl -n monitoring port-forward svc/kps-grafana 3300:80` → http://127.0.0.1:3300 (admin/admin).
 
 ## Thay đổi
 
 - 2026-10-10: khởi tạo từ `infra-ram.md` §2 + pyproject; T1.6 thêm deltalake + pyarrow.
 - 2026-10-13: T2.3 chốt pin §4 (pyspark 3.5.x + delta-spark 3.2.x + dev extras);
   CI platform job thêm setup-java temurin 17 (chạy spark tests).
+- 2026-10-13: T2.3a pin ruff ==0.14.8 (CI + dev deps + pre-commit rev) — lint job
+  cũ `pip install --upgrade ruff` tự đỏ khi ruff phát hành rule mới.
+- 2026-10-13: T2.5 thêm §6 monitoring stack (kps 92.3.0 / loki 7.3.0 /
+  prometheus-kafka-exporter 4.0.0) + prometheus-client ≥0.21 (poller metrics).

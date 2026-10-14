@@ -85,15 +85,16 @@ def census(conn: sqlite3.Connection, meta: dict[str, dict]) -> list[dict]:
     return stats
 
 
-def select(stats: list[dict], top: int, min_fund: int, min_cex: int, forced: set[str]) -> list[dict]:
+def select(
+    stats: list[dict], top: int, min_fund: int, min_cex: int, forced: set[str]
+) -> list[dict]:
     """Top theo volume, ep giu cac vi pinned, dam bao quota tung phia."""
     quota = {"FUND_MM": min_fund, "CEX": min_cex}
     picked: list[dict] = [s for s in stats if s["address"] in forced]
     for side, minimum in quota.items():
-        side_top = [
-            s for s in stats
-            if s["entity_type"] == side and s["address"] not in forced
-        ][: max(0, minimum - sum(1 for p in picked if p["entity_type"] == side))]
+        side_top = [s for s in stats if s["entity_type"] == side and s["address"] not in forced][
+            : max(0, minimum - sum(1 for p in picked if p["entity_type"] == side))
+        ]
         picked.extend(side_top)
     seen = {s["address"] for s in picked}
     for s in stats:
@@ -107,13 +108,16 @@ def select(stats: list[dict], top: int, min_fund: int, min_cex: int, forced: set
 
 
 def render_v2(entries: list[dict], stats: list[dict]) -> str:
-    q = lambda t: '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    def q(t: str) -> str:
+        return '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
     total = sum(s["in_window_transfers"] for s in stats)
-    forced = ", ".join(e["entity_name"] for e in entries if e["address"] in {p["address"] for p in PINNED})
+    pinned_addr = {p["address"] for p in PINNED}
+    forced = ", ".join(e["entity_name"] for e in entries if e["address"] in pinned_addr)
     lines = [
         f"# Seed addresses v2 (T2.1/Risk #2 resolution, {time.strftime('%Y-%m-%d')}).",
         "# Chon boi simulator/scripts/census_seed.py tu census transfer in-window",
-        f"# (block {WINDOW_START_BLOCK} -> head, du lieu simulator.db T2.1 backfill + top-up walk):",
+        f"# (block {WINDOW_START_BLOCK} -> head, du lieu simulator.db backfill + top-up walk):",
         f"# {total} transfers, {len(stats)} vi co data tu v1 (170).",
         f"# Tieu chi: top volume in-window, quota >= {MIN_FUND_MM} FUND_MM / >= {MIN_CEX} CEX",
         f"# + pinned canonical: {forced}.",
@@ -168,8 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     for pin in PINNED:
         if pin["address"] in by_addr:
             continue
-        entry = {**pin, "in_window_transfers": 0, "span_days": 0.0,
-                 "first_seen": 0, "last_seen": 0}
+        entry = {**pin, "in_window_transfers": 0, "span_days": 0.0, "first_seen": 0, "last_seen": 0}
         stats.insert(0, entry)
         by_addr[entry["address"]] = entry
 
@@ -179,8 +182,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"by type: {dict(by_type)}")
     print(f"span >= 56d: {sum(1 for s in active if s['span_days'] >= 56)}")
     for s in active[:60]:
-        print(f"  {s['in_window_transfers']:>7,} {s['span_days']:>5.1f}d "
-              f"{s['entity_type']:<8} {s['entity_name']:<24} {s['address'][:16]}...")
+        print(
+            f"  {s['in_window_transfers']:>7,} {s['span_days']:>5.1f}d "
+            f"{s['entity_type']:<8} {s['entity_name']:<24} {s['address'][:16]}..."
+        )
 
     if args.report:
         with args.report.open("w", newline="", encoding="utf-8") as f:

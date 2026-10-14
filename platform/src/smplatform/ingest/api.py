@@ -106,9 +106,7 @@ class DataApiClient:
     def head_block(self) -> int:
         return int(self.head()["head_block"])
 
-    def transfers(
-        self, address: str, from_block: int, to_block: int | None = None
-    ) -> dict:
+    def transfers(self, address: str, from_block: int, to_block: int | None = None) -> dict:
         params: dict = {"address": address, "from_block": from_block}
         if to_block is not None:
             params["to_block"] = to_block

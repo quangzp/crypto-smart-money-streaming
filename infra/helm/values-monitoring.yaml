@@ -1,0 +1,83 @@
+# kube-prometheus-stack (T2.5) — skeleton trim cho single-node kind (Risk #1).
+# Pin chart version trong `docs/design/versions.md`; release name: `kps`
+# (PodMonitor/ServiceMonitor label `release: kps` khớp fullnameOverride).
+fullnameOverride: kps
+
+alertmanager:
+  enabled: false # skeleton: alert rules là T4.4
+
+# kind control-plane chạy static pod ngoài mạng node → 4 target này luôn down.
+# Tắt scrape để danh sách target sạch (chỉ còn target thật sự dùng được).
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeEtcd:
+  enabled: false
+coreDns:
+  enabled: true
+
+defaultRules:
+  create: false # giảm CPU eval; bật lại theo từng rule khi cần
+
+grafana:
+  adminPassword: admin # dev only; secret thật ở T3.6
+  service:
+    type: ClusterIP # truy cập qua kubectl port-forward (xem README CP1)
+  resources:
+    requests:
+      cpu: 50m
+      memory: 100Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      url: http://loki:3100
+      access: proxy
+      isDefault: false
+
+prometheus:
+  prometheusSpec:
+    retention: 6h
+    scrapeInterval: 15s
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+    storageSpec: {} # emptyDir — skeleton: chấp nhận mất metrics khi restart
+    # nhận mọi PodMonitor/ServiceMonitor trong cluster, không lọc theo release label
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorNamespaceSelector: {}
+    serviceMonitorNamespaceSelector: {}
+
+kubeStateMetrics:
+  enabled: true
+
+nodeExporter:
+  enabled: true
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi

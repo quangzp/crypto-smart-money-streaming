@@ -16,11 +16,14 @@ import os
 import sys
 
 from smplatform.ingest.api import DataApiClient
+from smplatform.ingest.metrics import PollerMetrics, start_metrics_server
 from smplatform.ingest.poller import Poller, load_addresses, run_forever
 from smplatform.ingest.prices import PriceTable, fetch_daily_prices
 from smplatform.ingest.rawzone import RawZone
 from smplatform.ingest.sink import sinks_from_env
 from smplatform.ingest.state import connect
+
+logger = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -49,6 +52,13 @@ def main(argv: list[str] | None = None) -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
+    metrics: PollerMetrics | None = None
+    metrics_port = os.environ.get("POLLER_METRICS_PORT")
+    if metrics_port:
+        metrics = PollerMetrics()
+        start_metrics_server(int(metrics_port), metrics)
+        logger.info("metrics trên :%s", metrics_port)
+
     addresses = load_addresses(args.addresses)
     if args.reset_state and os.path.exists(args.state_db):
         os.remove(args.state_db)
@@ -68,8 +78,9 @@ def main(argv: list[str] | None = None) -> int:
         state_conn=connect(args.state_db),
         raw_zone=RawZone(args.raw_dir),
         bronze_uri=args.bronze_uri,
+        metrics=metrics,
     )
-    run_forever(poller, interval_sec=args.interval, once=args.once)
+    run_forever(poller, interval_sec=args.interval, once=args.once, metrics=metrics)
     return 0
 
 

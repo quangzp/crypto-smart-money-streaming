@@ -52,10 +52,13 @@ Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Trac
 - [x] **T2.4 (C, M): Silver → Gold.** Transform + bảng gold cho alert & netflow; GE validation suite cơ bản vào CI.
   - AC: gold có dữ liệu sau khi replay synthetic; GE bắt được fixture lỗi.
   - ✅ verified 2026-10-13: code `platform/src/smplatform/gold/` (schema/transform/batch/validation) theo **AD8** — chi tiết `docs/design/gold.md`, ngưỡng `config/gold.yaml`; replay synthetic 4 kịch bản khớp ground truth `expected_outputs.json` (① alert CRITICAL · ② same-entity bị loại thành metric · ④ netflow +1.5M/−1.2M đúng JSON; ③ multi-hop là WS5); GE 1.24 ephemeral context suite bắt severity lạ / dưới ngưỡng / nội bộ / netflow sai phép trừ; 60/60 test platform xanh (`test_gold_transform.py` 5 · `test_gold_validation.py` 6).
-- [ ] **T2.5 (D, M): Observability skeleton + CI.** kube-prometheus-stack + Loki + Grafana; metrics cơ bản (ingest rate, consumer lag — bật **kafka-exporter/JMX**, hiện `metrics.jmx.enabled: false`); CI chạy pytest + GE.
+- [x] **T2.5 (D, M): Observability skeleton + CI.** kube-prometheus-stack + Loki + Grafana; metrics cơ bản (ingest rate, consumer lag — bật **kafka-exporter/JMX**, hiện `metrics.jmx.enabled: false`); CI chạy pytest + GE.
   - AC: Grafana thấy metrics; CI red khi test fail.
+  - ✅ verified 2026-10-13: poller expose `/metrics` (metrics.py — `sm_poller_*` + DLQ{reason}) + PodMonitor → scrape `up=1` · kube-prometheus-stack 92.3.0 + Loki 7.3.0 + kafka-exporter 4.0.0 (image danielqsj v1.9.0) ở ns `monitoring` riêng, values trim (chi tiết + pin: `docs/design/versions.md` §6, values: `infra/helm/values-*.yaml`, install idempotent trong `cluster-up.ps1` 8a–8c) · dashboard `sm-cp1` provisioned (grafana: port-forward svc/kps-grafana 3300:80) · CI pytest+GE có sẵn (lint pin ruff — T2.3a); AC "CI red khi test fail" đã đúng cơ chế từ T1.1
 
 > **Checkpoint 1 (cuối tuần 3):** mock server (seed synthetic + data backfill) chảy end-to-end: Data API v1 → poller Bài 2 (trên K8s) → Kafka → stream → silver/gold → MinIO/Postgres. Grafana thấy dòng chảy. Review cả team.
+>
+> **✅ 2026-10-14 — ĐẠT:** pipeline end-to-end trên K8s: mock (host, replay loop) → poller (Deployment, produced ~1.6M msgs) → stream Job trong cluster (spark image, checkpoint MinIO) → silver 161,914 rows → gold job Completed → `g_alerts` bắt 2 alert thật ($5M CRITICAL — khớp Risk #2) · Grafana `sm-cp1` thấy dòng chảy (số thật: produced counter, DLQ breakdown, offsets 12 partitions) · deferred nhỏ (không chặn CP): drain nốt backlog replay + gold re-run đối chứng synthetic live (ground truth đã verified T2.4). Chi tiết: `tasks/todo.md` CP1.
 
 ### Phase 3 — Nghiệp vụ + tuning (Tuần 4–6) → CP2
 

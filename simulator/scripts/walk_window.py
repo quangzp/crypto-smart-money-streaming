@@ -104,7 +104,9 @@ def walk_module(
 
     def note_error(msg: str) -> None:
         errors.append(msg)
-        Path(str(args.db) + ".walk_errors.jsonl").open("a", encoding="utf-8").write(msg + "\n")
+        path = Path(str(args.db) + ".walk_errors.jsonl")
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(msg + "\n")
 
     while lo <= end_block:
         hi = min(lo + chunk - 1, end_block)
@@ -139,7 +141,8 @@ def walk_module(
         if len(entries) >= args.offset:
             if chunk <= args.min_chunk:
                 print(
-                    f"    [dense] {address[:10]} {module} [{lo:,}-{hi:,}] page1={len(entries)} — quet pagination",
+                    f"    [dense] {address[:10]} {module} [{lo:,}-{hi:,}] "
+                    f"page1={len(entries)} — quet pagination",
                     flush=True,
                 )
                 page = 2
@@ -217,7 +220,11 @@ def main(argv: list[str] | None = None) -> int:
     conn = connect(args.db)
     errors: list[str] = []
     total, t0 = 0, time.time()
-    print(f"walk {len(addresses)} vi | window [{args.start_block:,} -> {args.end_block:,}] | pace {args.pace}/s", flush=True)
+    print(
+        f"walk {len(addresses)} vi | window [{args.start_block:,} -> {args.end_block:,}]"
+        f" | pace {args.pace}/s",
+        flush=True,
+    )
 
     try:
         for i, address in enumerate(addresses, 1):
@@ -235,7 +242,10 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         conn.close()
 
-    print(f"\nDONE: +{total:,} transfers moi | {time.time() - t0:,.0f}s | {len(errors)} errors", flush=True)
+    print(
+        f"\nDONE: +{total:,} transfers moi | {time.time() - t0:,.0f}s | {len(errors)} errors",
+        flush=True,
+    )
     for e in errors[:20]:
         print("  ERR:", e, flush=True)
     return 0

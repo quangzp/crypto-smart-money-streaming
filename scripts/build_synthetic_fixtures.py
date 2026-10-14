@@ -34,7 +34,7 @@ def main() -> int:
     scenarios = build_scenarios(SEED, DEFAULT_START_BLOCK, entries)
     stream = write_stream(scenarios, FIXTURE_DIR / "stream.jsonl")
     expected = write_expected_outputs(scenarios, SEED, FIXTURE_DIR / "expected_outputs.json")
-    print(f"fixtures → {stream} + {expected} (seed={SEED})")
+    print(f"fixtures -> {stream} + {expected} (seed={SEED})")
     return 0
 
 

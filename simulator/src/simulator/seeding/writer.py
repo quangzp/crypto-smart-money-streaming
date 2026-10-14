@@ -27,7 +27,8 @@ def stream_rows(scenarios: list[Scenario]) -> list[dict]:
     rows: dict[tuple[str, int], dict] = {}
     for scenario in scenarios:
         for row in scenario.rows:
-            rows[(row["tx_hash"], row["log_index"])] = {field: row[field] for field in STREAM_FIELDS}
+            key = (row["tx_hash"], row["log_index"])
+            rows[key] = {field: row[field] for field in STREAM_FIELDS}
     return sorted(
         rows.values(),
         key=lambda row: (row["block_number"], row["log_index"], row["tx_hash"]),

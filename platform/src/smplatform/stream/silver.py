@@ -21,19 +21,12 @@ from pyspark.sql import DataFrame, SparkSession
 from smplatform.stream.schema import SILVER_SCHEMA, classify, parse_json
 
 
-def merge_insert(
-    target: DeltaTable, batch: DataFrame, keys: str | list[str]
-) -> None:
+def merge_insert(target: DeltaTable, batch: DataFrame, keys: str | list[str]) -> None:
     """MERGE insert-only theo khóa (1 cột hoặc composite) — sink idempotent."""
     if isinstance(keys, str):
         keys = [keys]
     condition = " AND ".join(f"t.{k} = s.{k}" for k in keys)
-    (
-        target.alias("t")
-        .merge(batch.alias("s"), condition)
-        .whenNotMatchedInsertAll()
-        .execute()
-    )
+    (target.alias("t").merge(batch.alias("s"), condition).whenNotMatchedInsertAll().execute())
 
 
 def write_batch(

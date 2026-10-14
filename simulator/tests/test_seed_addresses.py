@@ -84,7 +84,7 @@ def test_entity_type_mapping() -> None:
 
 def test_pinned_canonical_wallets_present() -> None:
     addresses = {entry["address"] for entry in load_seed()["addresses"]}
-    assert PINNED <= addresses
+    assert addresses >= PINNED
 
 
 def test_fund_and_cex_entities_are_distinct() -> None:

@@ -165,9 +165,7 @@ def _add_multi_log_rows(state) -> None:
 def test_transfers_ordered_by_block_and_log_index(state, data_client: TestClient) -> None:
     """AC T2.2 + contract §4.1: kết quả sort theo (block_number, log_index) tăng dần."""
     _add_multi_log_rows(state)
-    body = data_client.get(
-        "/v1/transfers", params={"address": ADDRESS_A, "from_block": 100}
-    ).json()
+    body = data_client.get("/v1/transfers", params={"address": ADDRESS_A, "from_block": 100}).json()
     keys = [(t["block_number"], t["log_index"]) for t in body["transfers"]]
     assert keys == sorted(keys)
     assert len(set(keys)) == len(keys)
