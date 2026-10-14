@@ -1,20 +1,19 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { api } from "../api";
+import { api } from "../api/client";
 import { EntityChip, ErrorBox, Loading } from "../components/ui";
-import { compact, date, short, usdCompact } from "../format";
-import { useApi } from "../useApi";
+import { compact, date, short, usdCompact } from "../lib/format";
+import { useApi } from "../hooks/useApi";
 
 const TYPES = [
   { id: "", label: "Tất cả" },
   { id: "FUND_MM", label: "Quỹ / MM" },
   { id: "CEX", label: "Sàn" },
+  { id: "CEX_DEPOSIT", label: "Ví nạp sàn" },
   { id: "UNKNOWN", label: "Chưa gắn nhãn" },
 ];
 
-// Theo dõi ví cá mập: xếp hạng ví theo tổng giá trị vào + ra. Ví "chưa gắn nhãn" khối lượng lớn
-// thường là cá voi cá nhân / ví OTC / ví trung gian — ứng viên để bổ sung vào danh bạ.
 export default function Whales() {
   const [type, setType] = useState("");
   const nav = useNavigate();

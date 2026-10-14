@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# Sinh Secret cho cluster (idempotent): mật khẩu ngẫu nhiên, tạo MỘT lần, chỉ nằm trong etcd của
-# cluster — không có secret nào trong git (rubric Security). Đọc lại: scripts/credentials.sh
-# (source từ cluster-up.sh)
 
 _rand() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c "${1:-24}"; }
 _fernet() { python3 -c 'import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())'; }
 
 _has_secret() { kubectl get secret "$2" -n "$1" >/dev/null 2>&1; }
 
-secret_value() { # <ns> <secret> <key>
+secret_value() {
     kubectl get secret "$2" -n "$1" -o "jsonpath={.data.$3}" | base64 -d
 }
 
@@ -26,7 +23,6 @@ ensure_secrets() {
     hive_pw="$(secret_value "$NS" postgresql-credentials hive-password)"
     airflow_pw="$(secret_value "$NS" postgresql-credentials airflow-password)"
 
-    # initdb của Bitnami Postgres chạy *.sql trong Secret này đúng một lần (khi data dir trống)
     if ! _has_secret "$NS" postgresql-initdb; then
         kubectl create secret generic postgresql-initdb -n "$NS" --from-literal=init.sql="
 CREATE ROLE hive LOGIN PASSWORD '$hive_pw';
@@ -52,13 +48,11 @@ CREATE DATABASE airflow OWNER airflow;
             --from-literal=root-user="admin" --from-literal=root-password="$(_rand)" >/dev/null
         info "minio-credentials"
     fi
-    # user MinIO quyền tối thiểu (chỉ bucket lakehouse) cho Spark + Hive Metastore — tạo bởi Job minio-setup
     if ! _has_secret "$NS" lakehouse-s3; then
         kubectl create secret generic lakehouse-s3 -n "$NS" \
             --from-literal=access-key="lakehouse" --from-literal=secret-key="$(_rand 32)" >/dev/null
         info "lakehouse-s3"
     fi
-    # Etherscan API key (tùy chọn): đọc từ .env ở gốc repo (gitignored) — không bao giờ vào git
     if ! _has_secret "$NS" etherscan-api-key && [ -f "$ROOT/.env" ]; then
         local es_key
         es_key="$(sed -n 's/^ETHERSCAN_API_KEY=//p' "$ROOT/.env" | tail -1)"

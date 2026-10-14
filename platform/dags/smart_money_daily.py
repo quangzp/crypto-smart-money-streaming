@@ -1,12 +1,3 @@
-"""DAG batch layer hằng ngày: restate chỉ số chính thức → phân tích nâng cao.
-
-    daily_metrics (smplatform/batch/daily.py)  →  analytics (smplatform/batch/analytics.py)
-
-- 01:30 UTC mỗi ngày (sau khi speed layer đã có đủ dữ liệu của ngày trước)
-- retries 2, cách 10 phút: lỗi tạm (pod bị evict, node Spot bị thu hồi) tự chạy lại
-- max_active_runs=1: 2 lần restate không được ghi đè chồng lên nhau
-"""
-
 from datetime import datetime, timedelta
 
 from airflow.providers.cncf.kubernetes.operators.spark_kubernetes import SparkKubernetesOperator
@@ -27,7 +18,7 @@ with DAG(
         task_id="daily_metrics",
         namespace="smart-money",
         application_file="spark/batch_job.yaml",
-        params={"job": "daily", "script": "batch/daily.py"},
+        params={"job": "daily", "script": "processing/batch/daily.py"},
         kubernetes_conn_id="kubernetes_default",
         delete_on_termination=True,
         get_logs=True,
@@ -36,7 +27,7 @@ with DAG(
         task_id="analytics",
         namespace="smart-money",
         application_file="spark/batch_job.yaml",
-        params={"job": "analytics", "script": "batch/analytics.py"},
+        params={"job": "analytics", "script": "processing/batch/analytics.py"},
         kubernetes_conn_id="kubernetes_default",
         delete_on_termination=True,
         get_logs=True,

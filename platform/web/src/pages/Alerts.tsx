@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { api } from "../api";
+import { api } from "../api/client";
 import { ErrorBox, Loading } from "../components/ui";
-import { compact, short, time, usdCompact } from "../format";
-import { useApi } from "../useApi";
+import { compact, short, time, usdCompact } from "../lib/format";
+import { useApi } from "../hooks/useApi";
 
 export default function Alerts() {
   const { data, error, loading } = useApi(() => api.alerts(500), [], 30_000);

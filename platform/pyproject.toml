@@ -15,20 +15,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# poller (Data API → Kafka) + market poller (Binance → Kafka)
 ingest = ["confluent-kafka>=2.5", "redis>=5.0", "prometheus-client>=0.20"]
-# Metrics API (FastAPI) đọc Cassandra, cache Redis
 serve = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "cassandra-driver>=3.29", "redis>=5.0", "prometheus-client>=0.20", "deltalake>=0.25"]
-# Spark local (scripts/local-pipeline.sh) + đọc lớp gold bằng delta-rs (serve --lake)
 spark = ["pyspark>=3.5,<3.6", "delta-spark==3.3.2", "graphframes-py==0.9.3", "numpy<2", "pandas>=2.2", "pyarrow>=17", "setuptools", "deltalake>=0.25"]
-# CI: unit test không cần Kafka/Cassandra/Spark (import lười)
 dev = ["pytest>=8.3", "ruff>=0.8", "fastapi>=0.115", "uvicorn>=0.30", "prometheus-client>=0.20"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/smplatform"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"src/smplatform/serve/schema.cql" = "smplatform/serve/schema.cql"
+"src/smplatform/serving/repositories/schema.cql" = "smplatform/serving/repositories/schema.cql"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

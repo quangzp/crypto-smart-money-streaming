@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Xóa cluster staging (trả RAM/đĩa). Registry + cache image giữ lại để lần dựng sau nhanh.
-#   ./scripts/cluster-down.sh          # chỉ xóa cluster kind
-#   ./scripts/cluster-down.sh --all    # xóa luôn registry, mirror và volume cache của chúng
 set -euo pipefail
 kind delete cluster --name smart-money
 if [ "${1:-}" = "--all" ]; then

@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Watchdog bảo vệ máy host khi chạy cụm staging trên laptop.
-# Bài học 06/10/2026: Docker 20 GB + app sẵn có → macOS swap 45 GB → ổ đĩa còn 179 MB, Docker lỗi I/O.
-# Script kiểm tra mỗi INTERVAL giây; khi đĩa trống < MIN_FREE_GB thì DỪNG các node kind
-# (giải phóng RAM → swap co lại) thay vì để máy hết đĩa.
-#
-#   ./scripts/resource-guard.sh &            # chạy nền trong lúc cluster-up / load test
-#   MIN_FREE_GB=15 ./scripts/resource-guard.sh
 set -uo pipefail
 
 MIN_FREE_GB="${MIN_FREE_GB:-10}"

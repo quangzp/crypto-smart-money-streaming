@@ -1,7 +1,3 @@
-# Nguồn dữ liệu (Bài 1) chạy như một dịch vụ "bên ngoài" platform: platform CHỈ biết URL Data API
-# (http://simulator:8000) — đổi sang Etherscan/node thật chỉ cần đổi DATA_API_URL.
-# Lần đầu: init container sinh dữ liệu tổng hợp 60 ngày (SIM_MODE=synthetic) hoặc backfill Etherscan
-# thật (SIM_MODE=backfill + Secret etherscan-api-key).
 apiVersion: v1
 kind: Service
 metadata:
@@ -28,7 +24,7 @@ metadata:
   labels: { app.kubernetes.io/name: simulator }
 spec:
   replicas: 1
-  strategy: { type: Recreate } # SQLite trên PVC RWO: 1 writer
+  strategy: { type: Recreate }
   selector:
     matchLabels: { app.kubernetes.io/name: simulator }
   template:
@@ -70,8 +66,8 @@ spec:
         - name: data-api
           image: smart-money/simulator
           env:
-            - { name: SIM_START_AT, value: min } # phát lại từ đầu lịch sử
-            - { name: SIM_SPEED, value: "600" } # 600 block/s ≈ 2 giờ chain / giây → 60 ngày trong ~12 phút
+            - { name: SIM_START_AT, value: min }
+            - { name: SIM_SPEED, value: "600" }
           ports:
             - { name: data, containerPort: 8000 }
           readinessProbe:

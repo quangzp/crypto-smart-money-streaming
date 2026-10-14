@@ -1,8 +1,6 @@
-# JMX → Prometheus cho Hive Metastore (javaagent, cổng 9102): metrics2 của HMS + heap JVM.
 lowercaseOutputName: true
 lowercaseOutputLabelNames: true
 rules:
-  # metrics:name=api_get_table … (Codahale) → hive_metastore_<tên>_<thuộc tính>
   - pattern: 'metrics<name=(\w+)><>(Count|Value|Mean|99thPercentile)'
     name: hive_metastore_$1_$2
     type: GAUGE

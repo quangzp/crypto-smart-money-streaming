@@ -1,10 +1,3 @@
-# Khởi tạo MinIO (idempotent) — MinIO là LƯU TRỮ CHÍNH của lakehouse (thay HDFS):
-#   lakehouse         lake/{bronze,silver,gold} (Delta) · checkpoints/ (Structured Streaming) · warehouse/ (Hive)
-#                     versioning BẬT → khôi phục object bị ghi đè/xóa nhầm; ILM xóa bản cũ sau 7 ngày
-#   cassandra-backup  nodetool snapshot của keyspace smart_money
-#   airflow-logs      remote logging task Airflow
-# User "lakehouse" (Secret lakehouse-s3) chỉ có quyền trên bucket lakehouse — Spark + Hive Metastore
-# dùng user này; tài khoản root (minio-credentials) chỉ cho quản trị/Job này (least privilege).
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -33,7 +26,6 @@ spec:
               until mc alias set sm http://minio:9000 "$ROOT_USER" "$ROOT_PASSWORD" >/dev/null 2>&1; do
                 echo "chờ MinIO"; sleep 5
               done
-              # distributed: chỉ ghi được khi đủ write quorum (≥3/4 drive) → chờ cluster khỏe
               until mc ready sm >/dev/null 2>&1; do echo "chờ quorum MinIO"; sleep 5; done
               for b in lakehouse cassandra-backup airflow-logs; do mc mb --ignore-existing "sm/$b"; done
               mc version enable sm/lakehouse

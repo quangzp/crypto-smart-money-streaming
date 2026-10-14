@@ -7,10 +7,10 @@
 | Hệ sinh thái Hadoop (ch.2) | Hive Metastore (Hadoop client libs), Spark S3A (`hadoop-aws`), image tự build đa kiến trúc | `infra/images/` |
 | NoSQL (ch.4) | Cassandra RF=3, LOCAL_QUORUM, CAP tunable; Redis Sentinel | `infra/helm/cassandra`, `redis` |
 | Message queue (ch.5) | Kafka KRaft ×3, RF=3/min ISR 2, DLQ, partition = trần song song | `infra/helm/kafka`, `jobs/kafka-topics.yaml` |
-| Spark batch (ch.6) | Window (cumsum, row_number), pivot/stack, pandas UDAF (HHI), broadcast/sort-merge join, bucketing (HMS), AQE | `smplatform/batch/daily.py` |
-| Streaming (ch.7) | 7 query append/update/complete, watermark + dropDuplicates, cửa sổ trượt 10p/1p, effectively-once | `smplatform/stream/job.py` |
-| Phân tích (ch.9) | KMeans (MLlib), PageRank + motif dump nhiều bước (GraphFrames), tương quan trễ, hit-rate | `smplatform/batch/analytics.py` |
-| Serving + dashboard | Cassandra query-first, FastAPI 3 replica + Redis Sentinel, React/ECharts kiểu CryptoQuant | `smplatform/serve/`, `platform/web/` |
+| Spark batch (ch.6) | Window (cumsum, row_number), pivot/stack, pandas UDAF (HHI), broadcast/sort-merge join, bucketing (HMS), AQE | `smplatform/processing/batch/daily.py` |
+| Streaming (ch.7) | 7 query append/update/complete, watermark + dropDuplicates, cửa sổ trượt 10p/1p, effectively-once | `smplatform/processing/speed/stream.py` |
+| Phân tích (ch.9) | KMeans (MLlib), PageRank + motif dump nhiều bước (GraphFrames), tương quan trễ, hit-rate | `smplatform/processing/batch/analytics.py` |
+| Serving + dashboard | Cassandra query-first, FastAPI 3 replica + Redis Sentinel, React/ECharts kiểu CryptoQuant | `smplatform/serving/`, `platform/web/` |
 | Kubernetes | StatefulSet, PDB, anti-affinity, PriorityClass, ResourceQuota, PSA | `infra/k8s/` |
 | Cấu hình theo môi trường | Helm values + Kustomize overlay dev/staging/prod | `infra/helm/*/values-*.yaml` |
 | Orchestration | Airflow 3 KubernetesExecutor → SparkApplication | `platform/dags/` |

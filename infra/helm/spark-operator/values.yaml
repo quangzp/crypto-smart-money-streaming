@@ -1,12 +1,9 @@
-# Kubeflow Spark Operator — job Spark (stream + batch) khai báo bằng CRD SparkApplication,
-# chạy cluster mode (driver pod + executor pods rải trên các worker). Operator nằm ở namespace
-# spark-operator, chỉ quản lý job trong namespace smart-money.
 spark:
   jobNamespaces:
     - smart-money
   serviceAccount:
     create: true
-    name: spark # driver dùng SA này để tạo/xóa executor pod
+    name: spark
   rbac:
     create: true
 controller:
@@ -16,7 +13,7 @@ controller:
     requests: { cpu: 50m, memory: 96Mi }
     limits: { cpu: 500m, memory: 256Mi }
 webhook:
-  enable: true # mount ConfigMap/Secret/volume, env, affinity vào driver/executor
+  enable: true
   resources:
     requests: { cpu: 20m, memory: 64Mi }
     limits: { cpu: 200m, memory: 128Mi }

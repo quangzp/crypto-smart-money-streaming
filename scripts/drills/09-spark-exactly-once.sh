@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Structured Streaming: giết DRIVER giữa chừng (kill -9 tương đương) khi đang đọc Kafka → Delta trên MinIO (S3A).
-# Kỳ vọng: spark-operator chạy lại driver, job tiếp tục từ checkpoint; kết quả cuối có đúng N bản
-# ghi, N id phân biệt → không mất, không trùng (exactly-once — chính xác là "effectively-once":
-# Kafka source replay được + checkpoint offset trên MinIO + Delta sink idempotent theo batchId).
 source "$(dirname "$0")/lib.sh"
 N="${N:-20000}"
 RUN="$(now)"

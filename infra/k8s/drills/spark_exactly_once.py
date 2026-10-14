@@ -1,13 +1,3 @@
-"""Drill exactly-once: Kafka → Structured Streaming → Delta (MinIO S3A), giết driver giữa chừng.
-
-Producer ghi N bản ghi có id duy nhất vào infra.drill.eo.v1. Job đọc theo micro-batch nhỏ
-(maxOffsetsPerTrigger) để chạy lâu, ghi Delta qua checkpoint. Driver bị giết → spark-operator chạy
-lại (restartPolicy OnFailure) → job đọc checkpoint, tiếp tục từ offset đã commit.
-
-Bất biến kiểm cuối: count == N và countDistinct(id) == N → không mất, không trùng.
-Job tự dừng khi đã thấy đủ N id và in "DRILL RESULT total=... distinct=...".
-"""
-
 import os
 import time
 
@@ -26,14 +16,13 @@ stream = (
     .option("kafka.bootstrap.servers", "kafka.smart-money.svc.cluster.local:9092")
     .option("subscribe", "infra.drill.eo.v1")
     .option("startingOffsets", "earliest")
-    .option("maxOffsetsPerTrigger", 500)  # batch nhỏ → nhiều batch → có cửa sổ để giết driver
+    .option("maxOffsetsPerTrigger", 500)
     .load()
     .where(F.col("key").cast("string") == RUN)
     .select(F.col("value").cast("string").alias("id"), "partition", "offset")
 )
 
 query = (
-    # Delta sink idempotent theo (queryId, batchId) → exactly-once khi chạy lại từ checkpoint
     stream.writeStream.format("delta")
     .option("checkpointLocation", CKPT)
     .outputMode("append")
@@ -48,7 +37,7 @@ while query.isActive:
         print(f"[drill] batch={progress['batchId']} rows={progress['numInputRows']}", flush=True)
     try:
         seen = spark.read.format("delta").load(TABLE).select("id").distinct().count()
-    except Exception:  # bảng chưa có commit đầu tiên
+    except Exception:
         seen = 0
     if seen >= N:
         query.stop()

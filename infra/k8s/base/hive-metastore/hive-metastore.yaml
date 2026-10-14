@@ -1,6 +1,3 @@
-# Hive Metastore — stateless (trạng thái nằm ở Postgres) → 2 replica sau 1 Service, mất 1 pod
-# Spark vẫn tra catalog được. Schema Postgres khởi tạo bởi Job hive-metastore-schema.
-# Warehouse trên MinIO (s3a://lakehouse/warehouse) — HMS cần S3A để tạo/kiểm thư mục bảng.
 apiVersion: v1
 kind: Service
 metadata:

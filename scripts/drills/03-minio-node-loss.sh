@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# MinIO (distributed 4 pod × 1 drive, EC:2): giết 1 pod trong lúc client ghi object mỗi giây.
-# Kỳ vọng: còn 3/4 drive ≥ write quorum (3) → đọc + ghi tiếp tục (vài lần lỗi/chậm nếu request đang đi
-# vào đúng pod bị giết; mc tự retry); pod quay lại tự heal phần object ghi trong lúc vắng mặt;
-# MỌI object đã ghi thành công đều đọc lại đúng nội dung.
-# RTO = tới khi 4/4 pod Ready và `mc admin info` báo 4 drive online.
 source "$(dirname "$0")/lib.sh"
 drill_start "mất 1/4 pod MinIO giữa lúc ghi object mỗi giây"
 minio_init
@@ -15,7 +10,6 @@ client="minio-$(( (v + 1) % 4 ))"
 P="lakehouse/_drill/node-loss-$(now)"
 info "giết $victim · client ghi qua Service minio:9000 từ pod $client → $P"
 
-# Writer: 90 lần × (ghi 1 object, nghỉ 1s); ghi lại số thứ tự các lần được ack
 mcsh "$client" "ok=0; fail=0; : > /tmp/drill-ok.txt
     for i in \$(seq 1 90); do
       if echo drill-\$i | timeout 15 mc pipe d/$P/f\$i >/dev/null 2>&1; then ok=\$((ok+1)); echo \$i >> /tmp/drill-ok.txt; else fail=\$((fail+1)); fi

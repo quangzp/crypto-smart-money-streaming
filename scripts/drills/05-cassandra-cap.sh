@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
-# Cassandra (RF=3): minh họa CAP có thể điều chỉnh.
-#   Pha 1 — mất 1/3 node: QUORUM (2/3) vẫn đọc/ghi được → vừa nhất quán vừa sẵn sàng.
-#   Pha 2 — mất 2/3 node: QUORUM bị từ chối (Unavailable), ONE vẫn phục vụ → chọn A, chấp nhận đọc cũ.
-# Kỳ vọng: pha 1 QUORUM OK · pha 2 QUORUM lỗi + ONE OK · hồi phục đủ 3 node UN.
 source "$(dirname "$0")/lib.sh"
 drill_start "Cassandra mất 1 rồi 2 node — QUORUM vs ONE"
 PW="$(secret_value "$NS" cassandra-credentials cassandra-password)"
 
-cql() { # <pod> <consistency> <câu lệnh>
+cql() {
     kx "$1" -c cassandra -- cqlsh -u cassandra -p "$PW" --request-timeout=10 -e "CONSISTENCY $2; $3" 2>&1
 }
 cql cassandra-0 QUORUM "CREATE TABLE IF NOT EXISTS smart_money.drill_kv (k text PRIMARY KEY, v text);" >/dev/null

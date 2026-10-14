@@ -1,11 +1,3 @@
-# Tạo topic idempotent (auto.create.topics.enable=false → mọi topic phải đi qua đây).
-#   transfers.v1      12 partition = trần parallelism (AD7), key=address, RF3, min ISR 2
-#   transfers.v1.dlq  bản ghi lỗi quality gate (kèm lý do) — giữ 30 ngày để điều tra/replay
-#   market.v1         giá + funding + open interest (Binance) cho speed layer
-#   audit.v1          audit log (ai chạy job nào khi nào) — rubric Security & Governance
-#   infra.smoke.v1    chỉ cho smoke test hạ tầng
-#   infra.drill.v1    diễn tập lỗi Kafka/node (scripts/drills/01,02,08)
-#   infra.drill.eo.v1 diễn tập exactly-once Spark Streaming (scripts/drills/09)
 apiVersion: batch/v1
 kind: Job
 metadata:

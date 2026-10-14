@@ -1,5 +1,3 @@
-# PROD — GKE zonal, node pool "data" rải 3 zone (infra/gcp/terraform). Đĩa: storageClass mặc định
-# standard-rwo (pd-balanced). Registry PROJECT_ID được cluster-up.sh thay bằng $REGISTRY lúc áp.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: smart-money

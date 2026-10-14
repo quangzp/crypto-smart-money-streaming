@@ -1,17 +1,3 @@
-"""Chọn ví NÓNG đang hoạt động của các sàn lớn từ Dune Spellbook → config/cex_hot_wallets.txt.
-
-Vì sao cần: eth-labels v1 (nguồn T1.3) không có ví nóng Binance (Binance 14/15/16…) và Bybit —
-danh bạ cũ chỉ có ví NẠP TIỀN đã ngừng dùng (Binance: 18 giao dịch / 30 ngày) → Exchange Flows sai.
-Spellbook (``cex_evms_addresses.sql``, commit pin trong build_seed_addresses.py) có nhãn ví nóng.
-
-Cách chọn (1 lệnh gọi Etherscan / ứng viên, ~2,5 lệnh/giây):
-  ứng viên = distinct_name dạng "<Sàn>" hoặc "<Sàn> <số>" (ví nóng đánh số, không phải ví nạp)
-  điểm hoạt động = số giao dịch ETH trong ``--days`` ngày (trần 1.000 của gói free)
-  giữ ``--top`` ví hoạt động nhất mỗi sàn → allowlist (commit vào git, build tái lập được)
-
-    ETHERSCAN_API_KEY=… python simulator/scripts/scan_cex_activity.py --sql cex_evms_addresses.sql
-"""
-
 from __future__ import annotations
 
 import argparse

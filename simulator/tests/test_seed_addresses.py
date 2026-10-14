@@ -1,5 +1,3 @@
-"""T1.3 acceptance criteria for config/seed_addresses.yaml."""
-
 from __future__ import annotations
 
 import re

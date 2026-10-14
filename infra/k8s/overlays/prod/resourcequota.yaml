@@ -1,4 +1,3 @@
-# Prod: 3 × e2-standard-4 (≈ 3 × 13 GiB / 3.9 CPU allocatable sau phần GKE giữ lại) + pool Spot.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
@@ -11,4 +10,4 @@ spec:
     limits.memory: 56Gi
     pods: "120"
     persistentvolumeclaims: "40"
-    services.nodeports: "0" # prod: không NodePort — truy cập UI qua kubectl port-forward
+    services.nodeports: "0"

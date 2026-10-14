@@ -1,15 +1,3 @@
-"""Backfill CLI — scrape Etherscan thật vào SQLite của simulator.
-
-Chạy:
-    ETHERSCAN_API_KEY=... python -m simulator.backfill.cli \
-        --addresses config/seed_addresses.yaml --db simulator.db \
-        [--start-block 0] [--pace 5] [--offset 10000]
-
-Resume: chạy lại là an toàn — watermark ``backfill_progress`` tiếp tục từ block
-đã hoàn thành; PK (tx_hash, log_index) + INSERT OR IGNORE bảo đảm không trùng;
-raw payload vẫn được ghi thêm (nén zlib) để kiểm toán.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -21,7 +9,14 @@ from pathlib import Path
 import yaml
 
 from simulator.backfill.etherscan import EtherscanClient, transform_token_tx, transform_tx
-from simulator.db import connect, get_progress, record_progress, save_raw, upsert_transfers
+from simulator.storage.sqlite import (
+    TOKEN_CONTRACTS,
+    connect,
+    get_progress,
+    record_progress,
+    save_raw,
+    upsert_transfers,
+)
 
 END_BLOCK_SENTINEL = 99_999_999
 MAX_RESULTS_PER_CALL = int(os.environ.get("ETHERSCAN_MAX_RESULTS", "1000"))
@@ -33,13 +28,8 @@ def load_addresses(path: Path) -> list[str]:
 
 
 def backfill_module(client: EtherscanClient, conn, address: str, module: str, args) -> int:
-    """Phân trang theo CỬA SỔ BLOCK: Etherscan chặn page × offset ≤ 10.000 → không thể tăng page.
-
-    Hết 1 trang đầy → hỏi lại từ block của bản ghi cuối (page=1). Block cuối bị đọc lại một phần
-    → trùng được loại bởi PK (tx_hash, log_index) + INSERT OR IGNORE. Chỉ khi cả trang nằm trong
-    MỘT block (cực hiếm) mới tăng page để không lặp vô hạn.
-    """
     transform = transform_tx if module == "txlist" else transform_token_tx
+    contract = TOKEN_CONTRACTS[module.split(":", 1)[1]] if ":" in module else None
     done = get_progress(conn, address, module)
     start_block = max(args.start_block, done + 1) if done is not None else args.start_block
     total = 0
@@ -49,7 +39,7 @@ def backfill_module(client: EtherscanClient, conn, address: str, module: str, ar
             payload = client.account_txs(address, start_block, args.end_block, page, args.offset)
         else:
             payload = client.token_transfers(
-                address, start_block, args.end_block, page, args.offset
+                address, start_block, args.end_block, page, args.offset, contract
             )
         if getattr(args, "raw", True):
             save_raw(conn, address, module, payload)
@@ -59,12 +49,9 @@ def backfill_module(client: EtherscanClient, conn, address: str, module: str, ar
         rows = [row for entry in entries if (row := transform(entry)) is not None]
         total += upsert_transfers(conn, rows)
         last_block = max(int(entry["blockNumber"]) for entry in entries)
-        # Gói free Etherscan trả tối đa 1.000 bản ghi/lần dù offset lớn hơn
-        # → "trang đầy" = chạm trần
         if len(entries) < min(args.offset, MAX_RESULTS_PER_CALL):
             record_progress(conn, address, module, last_block)
             break
-        # trang đầy: block cuối có thể còn bản ghi ở trang sau → watermark = last_block - 1
         record_progress(conn, address, module, last_block - 1)
         if last_block == start_block:
             page += 1
@@ -90,6 +77,11 @@ def main(argv: list[str] | None = None) -> int:
         "--offset", type=int, default=1000, help="số bản ghi mỗi trang (free: ≤1000)"
     )
     parser.add_argument(
+        "--token-contracts",
+        action="store_true",
+        help="tokentx theo từng contract whitelist (USDT/USDC/WBTC), không lấy mọi token",
+    )
+    parser.add_argument(
         "--no-raw",
         dest="raw",
         action="store_false",
@@ -111,7 +103,13 @@ def main(argv: list[str] | None = None) -> int:
 
     for index, address in enumerate(addresses, start=1):
         native = backfill_module(client, conn, address, "txlist", args)
-        tokens = backfill_module(client, conn, address, "tokentx", args)
+        if args.token_contracts:
+            tokens = sum(
+                backfill_module(client, conn, address, f"tokentx:{symbol}", args)
+                for symbol in TOKEN_CONTRACTS
+            )
+        else:
+            tokens = backfill_module(client, conn, address, "tokentx", args)
         print(f"[{index}/{len(addresses)}] {address}: +{native} native, +{tokens} token (deduped)")
 
     lo, hi = conn.execute("SELECT MIN(block_number), MAX(block_number) FROM transfers").fetchone()

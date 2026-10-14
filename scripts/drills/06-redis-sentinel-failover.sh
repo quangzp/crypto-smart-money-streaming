@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Redis: giết master. Kỳ vọng: Sentinel (quorum 2) bầu replica lên master; client hỏi Sentinel
-# nhận địa chỉ master mới; ghi được tiếp.
 source "$(dirname "$0")/lib.sh"
 drill_start "Redis master chết → Sentinel failover"
 PW="$(secret_value "$NS" redis-credentials redis-password)"

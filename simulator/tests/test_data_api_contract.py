@@ -1,5 +1,3 @@
-"""Golden fixture của Data API contract v1 phải đủ các trường bắt buộc."""
-
 import json
 from pathlib import Path
 

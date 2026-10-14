@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Dựng cluster kind STAGING: registry cục bộ + pull-through cache, kind multi-node, kích thước node.
-# (source từ cluster-up.sh)
 
 REG_NAME="kind-registry"
 REG_HOST_PORT=5001
-# <registry upstream>|<tên container mirror>|<URL upstream cho registry:2 proxy>
 MIRRORS=(
     "docker.io|kind-mirror-dockerhub|https://registry-1.docker.io"
     "ghcr.io|kind-mirror-ghcr|https://ghcr.io"
@@ -12,7 +9,7 @@ MIRRORS=(
     "registry.k8s.io|kind-mirror-k8s|https://registry.k8s.io"
 )
 
-_run_registry() { # <name> [env...]
+_run_registry() {
     local name="$1"; shift
     if [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" = "true" ]; then return; fi
     docker rm -f "$name" >/dev/null 2>&1 || true
@@ -52,7 +49,6 @@ configure_node_registries() {
 EOF
         for m in "${MIRRORS[@]}"; do
             IFS='|' read -r upstream name url <<<"$m"
-            # mirror trước, upstream thật làm fallback khi mirror lỗi
             docker exec -i "$node" sh -c "mkdir -p /etc/containerd/certs.d/$upstream && cat > /etc/containerd/certs.d/$upstream/hosts.toml" <<EOF
 server = "$url"
 [host."http://$name:5000"]
@@ -60,7 +56,6 @@ server = "$url"
 EOF
         done
     done
-    # KEP-1755: công bố registry cục bộ cho công cụ khác (tilt, skaffold…)
     kubectl apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: ConfigMap
@@ -74,8 +69,6 @@ data:
 EOF
 }
 
-# kind không chia tài nguyên: mỗi node "thấy" toàn bộ RAM/CPU của Docker VM → scheduler tưởng có
-# 3× tài nguyên thật. Đặt systemReserved để allocatable mỗi worker ≈ NODE_MEM_GI / NODE_CPU_M.
 size_worker_nodes() {
     local mem_gi="${NODE_MEM_GI:-6}" cpu_m="${NODE_CPU_M:-2500}"
     local total_b total_mi ncpu reserve_mi reserve_cpu node

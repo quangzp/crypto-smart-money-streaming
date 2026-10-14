@@ -1,16 +1,8 @@
 #!/usr/bin/env bash
-# Namespace thử nghiệm riêng cho từng thành viên: dev-<name> (đọc infra/team/members.yaml).
-#   - ResourceQuota nhỏ: 1 người thử nghiệm không chiếm hết cluster của cả nhóm
-#   - RoleBinding "edit" cho email của người đó (GKE map danh tính Google → user Kubernetes)
-#   - namespace smart-money (bản chính) chỉ deploy qua cluster-up.sh / CI
-#
-#   ./scripts/team.sh            # tạo/cập nhật (idempotent)
-#   ./scripts/team.sh --prune    # xóa namespace dev-* của người không còn trong members.yaml
 source "$(dirname "$0")/lib/common.sh"
 FILE="$ROOT/infra/team/members.yaml"
 [ -f "$FILE" ] || die "chưa có $FILE — cp infra/team/members.example.yaml infra/team/members.yaml rồi điền tên/email"
 
-# members.yaml có cấu trúc cố định (- name / email / role) → đọc bằng awk, không cần PyYAML
 members="$(awk '
     function flush() { if (name != "") print name, email, (role == "" ? "developer" : role); name = email = role = "" }
     /^[[:space:]]*-[[:space:]]*name:/ { flush(); sub(/.*name:[[:space:]]*/, ""); name = $0; next }

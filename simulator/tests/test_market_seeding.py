@@ -26,7 +26,7 @@ def test_rows_follow_data_api_contract():
     rows = generate(ENTRIES, days=2, seed=1, end_time=END)
     assert rows == sorted(rows, key=lambda r: (r["block_number"], r["log_index"], r["tx_hash"]))
     for r in rows:
-        assert r["from_address"] in SEED_ADDRS or r["to_address"] in SEED_ADDRS  # Data API trả được
+        assert r["from_address"] in SEED_ADDRS or r["to_address"] in SEED_ADDRS
         assert int(r["amount_raw"]) > 0 and r["to_address"] is not None
         assert (r["token_address"] is None) == (r["token_symbol"] == "ETH")
         assert END - 2 * 86400 <= r["block_time"] < END

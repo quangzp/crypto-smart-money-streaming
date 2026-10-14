@@ -1,5 +1,3 @@
-# Task Airflow (pod KubernetesExecutor, SA airflow-worker) được tạo/theo dõi/xóa SparkApplication
-# và đọc log driver trong namespace smart-money — không hơn (least privilege).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

@@ -1,6 +1,3 @@
-# Simulator (Bài 1) đóng gói để chạy như một "nguồn dữ liệu ngoài" trong namespace riêng trên cluster
-# (staging/prod cloud — laptop vẫn chạy trực tiếp bằng uvicorn như boundary-contract §1).
-# Build context = gốc repo.
 FROM python:3.12-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 SIM_DB_PATH=/data/simulator.db
 WORKDIR /app

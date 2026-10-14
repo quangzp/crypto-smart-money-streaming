@@ -1,5 +1,3 @@
-"""Determinism: cùng window (to_block cố định ≤ head) ở speed khác nhau → identical."""
-
 from __future__ import annotations
 
 from pathlib import Path

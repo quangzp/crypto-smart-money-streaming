@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Kafka: giết broker đang làm LEADER trong lúc producer ghi liên tục (acks=all, idempotent).
-# Kỳ vọng: leader chuyển sang replica khác trong vài giây, producer tự retry, KHÔNG mất bản ghi nào
-# đã được ack (offset tăng đúng bằng số bản ghi gửi thành công).
 source "$(dirname "$0")/lib.sh"
 TOPIC=infra.drill.v1
 N="${N:-30000}"
 drill_start "kill broker leader giữa lúc ghi ${N} bản ghi"
 
-offsets() { # tổng end-offset mọi partition
+offsets() {
     kx kafka-controller-0 -c kafka -- kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic "$TOPIC" --time -1 2>/dev/null \
         | awk -F: '{s+=$3} END {print s+0}'
 }

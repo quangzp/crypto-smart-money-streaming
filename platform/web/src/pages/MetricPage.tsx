@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 
-import { api } from "../api";
+import { api } from "../api/client";
 import MetricChart from "../components/MetricChart";
 import { Change, ErrorBox, Loading } from "../components/ui";
-import { metricValue } from "../format";
-import { useApi } from "../useApi";
+import { metricValue } from "../lib/format";
+import { useApi } from "../hooks/useApi";
 
 const RANGES = ["7d", "30d", "90d", "1y", "all"];
 

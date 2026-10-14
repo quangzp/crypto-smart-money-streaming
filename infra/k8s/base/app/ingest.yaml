@@ -1,6 +1,3 @@
-# Ingestion: poller (StatefulSet, mỗi pod 1 shard ví) + market poller (Binance).
-# StatefulSet để có ordinal ổn định → shard cố định (poller-0, poller-1); cursor ở Redis (Sentinel).
-# Đổi số shard: sửa replicas VÀ SHARD_COUNT cùng lúc (cursor theo ví nên không mất tiến độ).
 apiVersion: v1
 kind: Service
 metadata:
@@ -34,9 +31,9 @@ spec:
       containers:
         - name: poller
           image: smart-money/platform
-          command: ["python", "-m", "smplatform.ingest.poller"]
+          command: ["python", "-m", "smplatform.ingestion.poller"]
           env:
-            - { name: SHARD_COUNT, value: "2" } # = replicas
+            - { name: SHARD_COUNT, value: "2" }
             - { name: DATA_API_URL, value: "http://simulator:8000" }
             - { name: KAFKA_BOOTSTRAP, value: "kafka:9092" }
             - { name: REDIS_SENTINEL, value: "redis:26379" }
@@ -75,7 +72,7 @@ spec:
       containers:
         - name: market-poller
           image: smart-money/platform
-          command: ["python", "-m", "smplatform.ingest.market_poller"]
+          command: ["python", "-m", "smplatform.ingestion.market_poller"]
           env:
             - { name: KAFKA_BOOTSTRAP, value: "kafka:9092" }
             - { name: BACKFILL_DAYS, value: "90" }

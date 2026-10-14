@@ -1,5 +1,3 @@
-# Khởi tạo schema Hive Metastore trên Postgres (idempotent — bỏ qua nếu đã có).
-# Tách khỏi Deployment để 2 replica không cùng initSchema (race condition).
 apiVersion: batch/v1
 kind: Job
 metadata:

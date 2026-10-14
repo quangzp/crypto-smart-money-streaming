@@ -1,9 +1,9 @@
 import { Link, useNavigate } from "react-router-dom";
 
-import { api, type MetricRow } from "../api";
+import { api, type MetricRow } from "../api/client";
 import { Change, EthLogo, ErrorBox, Loading, Sparkline, StatusBadge } from "../components/ui";
-import { compact, metricValue, short, time, usd, usdCompact } from "../format";
-import { useApi } from "../useApi";
+import { compact, metricValue, short, time, usd, usdCompact } from "../lib/format";
+import { useApi } from "../hooks/useApi";
 
 function Header() {
   const { data: o } = useApi(api.overview, [], 30_000);

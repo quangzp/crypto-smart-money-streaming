@@ -1,6 +1,3 @@
-# Redis 8.2 + Sentinel — cache truy vấn nóng của Metrics API / dashboard (rubric Performance).
-# 3 pod, mỗi pod = redis + sentinel; Sentinel quorum 2/3 tự failover khi master chết.
-# Client phải kết nối qua Sentinel (master set "mymaster"), không trỏ cứng vào pod.
 global:
   security:
     allowInsecureImages: true

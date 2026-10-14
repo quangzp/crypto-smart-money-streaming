@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# MẤT CẢ MỘT NODE (= mất 1 zone): mọi pod trên node đó chết cùng lúc.
-#   staging: docker stop <worker kind>     prod: gcloud compute instances stop <VM GKE>
-# Kỳ vọng trong lúc node chết: Kafka ghi acks=all OK · MinIO đọc (checksum khớp) + ghi OK với 3/4
-# drive · Cassandra QUORUM OK · Redis có master. Sau khi node trở lại: mọi StatefulSet Ready, ISR/replica đủ.
-# MinIO 4 pod / 3 node rải 2-1-1 → chọn node chứa ĐÚNG 1 pod MinIO (node chứa 2 pod = mất write quorum,
-# đã có drill 07).
 source "$(dirname "$0")/lib.sh"
 ZONE_LABEL=topology.kubernetes.io/zone
 drill_start "mất nguyên 1 node/zone"
@@ -12,7 +6,6 @@ minio_init
 CPW="$(secret_value "$NS" cassandra-credentials cassandra-password)"
 RPW="$(secret_value "$NS" redis-credentials redis-password)"
 
-# chọn node chứa đúng 1 pod MinIO (Kafka/Cassandra/Redis 3 pod rải đủ mỗi node 1 pod)
 node="$(kubectl get pods -n "$NS" -l app.kubernetes.io/name=minio -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' \
     | sort | uniq -c | awk '$1 == 1 {print $2; exit}')"
 [ -n "$node" ] || die "precheck: không có node nào chứa đúng 1 pod MinIO"
@@ -20,7 +13,6 @@ zone="$(kubectl get node "$node" -o jsonpath="{.metadata.labels['topology\.kuber
 info "nạn nhân: node $node (zone $zone)"
 kubectl get pods -n "$NS" -o wide --field-selector "spec.nodeName=$node" --no-headers | awk '{print "      - " $1}'
 
-# pod "quan sát" phải nằm ở node khác
 on_other() { kubectl get pods -n "$NS" -l "$1" -o jsonpath="{range .items[?(@.spec.nodeName!=\"$node\")]}{.metadata.name}{\"\\n\"}{end}" | head -1; }
 K="$(on_other app.kubernetes.io/name=kafka)"; C="$(on_other app.kubernetes.io/name=cassandra)"
 R="$(on_other app.kubernetes.io/name=redis)"; M="$(on_other app.kubernetes.io/name=minio)"

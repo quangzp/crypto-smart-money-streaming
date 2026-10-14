@@ -1,5 +1,3 @@
-"""Envelope Etherscan V2: status=0 chỉ là "hết dữ liệu" với thông điệp No transactions found."""
-
 from __future__ import annotations
 
 import httpx

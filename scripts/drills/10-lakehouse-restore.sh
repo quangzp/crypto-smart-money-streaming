@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Lỗi do CON NGƯỜI trên lakehouse: erasure coding (hay replication) KHÔNG cứu được — lệnh ghi đè/xóa
-# được áp lên mọi shard. Hai lớp khôi phục point-in-time (thay cho HDFS snapshot trước đây):
-#   Pha A — job lỗi GHI ĐÈ cả bảng gold bằng dữ liệu rác → Delta time travel:
-#           RESTORE TABLE delta.`s3a://…` TO VERSION AS OF n
-#   Pha B — xóa nhầm CẢ thư mục bảng bằng mc (mất luôn _delta_log, Delta hết đường lùi) → MinIO object
-#           versioning: `mc undo` gỡ delete marker, mọi object về đúng phiên bản trước khi xóa
-# Bảng diễn tập riêng lake/gold/_drill_restore_<run> (không đụng bảng thật; bảng thật khôi phục y hệt).
-# Kỳ vọng: số dòng + tổng kiểm sum(id) sau mỗi pha = trước sự cố. RPO = 0 trong cửa sổ giữ phiên bản
-# (Delta log 30 ngày · ILM bucket lakehouse giữ bản cũ 7 ngày). RTO đo cho pha B (khôi phục bằng mc).
 source "$(dirname "$0")/lib.sh"
 RUN="$(now)"
 T="lakehouse/lake/gold/_drill_restore_$RUN"
@@ -28,16 +19,13 @@ from pyspark.sql import functions as F
 phase, path = sys.argv[1], sys.argv[2]
 spark = SparkSession.builder.appName(f"drill-restore-{phase}").getOrCreate()
 
-
 def rows(a, b):
     return (spark.range(a, b).withColumn("netflow_usd", F.col("id") * 1.5)
             .withColumn("day", F.expr("date_add(DATE'2025-01-01', CAST(id % 30 AS INT))")))
 
-
 def stats():
     r = spark.read.format("delta").load(path).agg(F.count("*").alias("n"), F.sum("id").alias("s")).first()
     return r["n"], r["s"] or 0
-
 
 if phase == "incident":
     rows(0, 10000).write.format("delta").mode("overwrite").partitionBy("day").save(path)  # v0
@@ -59,7 +47,7 @@ spark.stop()
 PY
 kubectl create configmap spark-drill-restore -n "$NS" --from-file="$TMP_DIR/lakehouse_restore.py" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
-manifest() { # <tên app> <pha> — SparkApplication ngắn, S3A bằng user quyền tối thiểu lakehouse
+manifest() {
     cat <<YAML
 apiVersion: sparkoperator.k8s.io/v1beta2
 kind: SparkApplication
@@ -121,7 +109,7 @@ sa_finished() {
     esac
 }
 RES=""
-spark_run() { # <pha> → RES = dòng "DRILL RESULT" của driver (rỗng nếu job lỗi)
+spark_run() {
     local app="drill-restore-$RUN-$1"
     RES=""
     manifest "$app" "$1" | kubectl apply -f - >/dev/null

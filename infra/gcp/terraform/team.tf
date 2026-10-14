@@ -1,16 +1,13 @@
-# Quyền cho thành viên nhóm — đọc từ infra/team/members.yaml (gitignored; mẫu: members.example.yaml).
-# Chủ project (Owner, người có credit) không khai ở đây. Thành viên KHÔNG cần thẻ/credit riêng:
-# họ `gcloud auth login` bằng Gmail của mình và làm việc trên cùng project/cluster.
 locals {
   members_file = "${path.module}/../../team/members.yaml"
   members      = fileexists(local.members_file) ? yamldecode(file(local.members_file)).members : []
 
   role_sets = {
     developer = [
-      "roles/container.developer",      # kubectl/deploy mọi namespace trên cluster
-      "roles/cloudbuild.builds.editor", # ./scripts/gcp.sh build
-      "roles/artifactregistry.reader",  # kéo image
-      "roles/logging.viewer",           # đọc log hệ thống GKE
+      "roles/container.developer",
+      "roles/cloudbuild.builds.editor",
+      "roles/artifactregistry.reader",
+      "roles/logging.viewer",
       "roles/serviceusage.serviceUsageConsumer",
     ]
     viewer = [
@@ -41,7 +38,6 @@ resource "google_project_iam_member" "team" {
   member   = "user:${each.value.email}"
 }
 
-# Developer chạy `gcloud builds submit --service-account=<builder>` → cần quyền "dùng" SA builder
 resource "google_service_account_iam_member" "team_use_builder" {
   for_each           = toset(local.developers)
   service_account_id = google_service_account.builder.name

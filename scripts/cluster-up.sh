@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# Dựng toàn bộ hạ tầng Smart Money Platform (idempotent — chạy lại an toàn).
-#
-#   ./scripts/cluster-up.sh            # staging: kind 1 control-plane + 3 worker trên máy này
-#   ./scripts/cluster-up.sh prod       # prod: kubectl context đang trỏ GKE, REGISTRY=<Artifact Registry>
-#
-# Thứ tự (theo phụ thuộc):
-#   0. cluster + registry (staging)  →  build/push image tự dựng
-#   1. Namespace, PriorityClass  →  Secret ngẫu nhiên
-#   2. monitoring (CRD ServiceMonitor phải có trước các chart khác)
-#   3. kho dữ liệu: Kafka (KRaft), MinIO (lakehouse), Cassandra, Redis, Postgres + spark-operator, Loki, Alloy
-#   4. Hive Metastore + RBAC + Job khởi tạo (kustomize overlay theo môi trường)
-#   5. Airflow + kafka-exporter
-#   6. chờ mọi thứ Ready → Job topic/MinIO/schema hoàn tất → in endpoint
-# Kiểm tra sau khi dựng: ./scripts/smoke-test.sh
 source "$(dirname "$0")/lib/common.sh"
 source "$ROOT/scripts/lib/secrets.sh"
 
@@ -75,10 +61,8 @@ helm_up loki grafana/loki "$CHART_LOKI" "$MON_NS" loki
 helm_up alloy grafana/alloy "$CHART_ALLOY" "$MON_NS" alloy
 
 step "4. Hive Metastore + Job khởi tạo (overlays/$ENV_NAME)"
-# Job là bất biến → xóa bản cũ (nếu còn) để áp lại được
 kubectl delete job -n "$NS" -l app.kubernetes.io/component=bootstrap --ignore-not-found >/dev/null
-# schema Cassandra: 1 nguồn duy nhất trong code (platform/src/smplatform/serve/schema.cql)
-kubectl create configmap cassandra-schema -n "$NS" --from-file=schema.cql="$ROOT/platform/src/smplatform/serve/schema.cql" \
+kubectl create configmap cassandra-schema -n "$NS" --from-file=schema.cql="$ROOT/platform/src/smplatform/serving/repositories/schema.cql" \
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl kustomize "$ROOT/infra/k8s/overlays/$ENV_NAME" | render_registry | kubectl apply -f - >/dev/null
 info "đã áp manifest"

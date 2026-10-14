@@ -1,16 +1,3 @@
-# Thành viên nhóm — NGUỒN DUY NHẤT cho:
-#   - Terraform (infra/gcp/terraform): cấp quyền IAM trên project GCP
-#   - scripts/team.sh: tạo namespace thử nghiệm dev-<name> (quota nhỏ) cho từng người
-#
-#   cp infra/team/members.example.yaml infra/team/members.yaml   (members.yaml nằm trong .gitignore —
-#   email là dữ liệu cá nhân, không đưa lên git)
-#
-# name : chữ thường, không dấu, [a-z0-9-] — dùng làm tên namespace dev-<name>
-# email: tài khoản Google người đó dùng để `gcloud auth login`
-# role : developer (mặc định) | viewer
-#   developer = deploy/kubectl trên cluster, build image qua Cloud Build, xem log
-#   viewer    = chỉ xem cluster, log, Grafana
-# Chủ project (người có credit) KHÔNG cần khai ở đây — đã là Owner.
 members:
   - name: member-b
     email: member-b@gmail.com

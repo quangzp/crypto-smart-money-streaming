@@ -14,22 +14,18 @@ build/
 htmlcov/
 .env
 
-# artefact tải sẵn cho docker build (scripts/build-images.sh)
 .cache/
 
-# Terraform (state chứa thông tin hạ tầng — không commit)
 infra/gcp/terraform/.terraform/
 infra/gcp/terraform/*.tfstate*
 infra/gcp/terraform/terraform.tfvars
 infra/team/members.yaml
 
-# dữ liệu SQLite của simulator (sinh lại được bằng seeding / backfill)
 *.db
 *.db-wal
 *.db-shm
 *.db-journal
 
-# frontend
 platform/web/node_modules/
 platform/web/dist/
 *.tsbuildinfo

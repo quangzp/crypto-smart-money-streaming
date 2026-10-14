@@ -1,25 +1,11 @@
 #!/usr/bin/env bash
-# Vòng đời môi trường PROD trên Google Cloud (credit dùng thử $300 / 90 ngày).
-#
-#   ./scripts/gcp.sh preflight   # gcloud đã login? billing? quota CPU/đĩa đủ chưa?
-#   ./scripts/gcp.sh state       # tạo bucket GCS chứa Terraform state (1 lần, chủ project chạy)
-#   ./scripts/gcp.sh infra       # terraform apply: GKE zonal (node 3 zone) + Artifact Registry + SA
-#   ./scripts/gcp.sh build       # Cloud Build: build 4 image amd64 → Artifact Registry
-#   ./scripts/gcp.sh deploy      # get-credentials + ./scripts/cluster-up.sh prod
-#   ./scripts/gcp.sh pause       # node pool → 0 node: ngừng tính tiền VM, GIỮ dữ liệu trên PD
-#   ./scripts/gcp.sh resume      # node pool → 1 node/zone, StatefulSet tự gắn lại đĩa cũ
-#   ./scripts/gcp.sh price       # đơn giá thật (Billing Catalog API) cho e2-standard-4 / spot / pd-balanced
-#   ./scripts/gcp.sh cost        # VM đang chạy + tổng dung lượng đĩa
-#   ./scripts/gcp.sh destroy     # xóa PVC (để CSI xóa PD) → terraform destroy → soát đĩa mồ côi
-#
-# Cấu hình: infra/gcp/terraform/terraform.tfvars (project_id, …).
 source "$(dirname "$0")/lib/common.sh"
 
 TF_DIR="$ROOT/infra/gcp/terraform"
 case "${1:-help}" in preflight|state|infra|build|deploy|pause|resume|price|cost|destroy) ;; *) sed -n '2,15p' "$0"; exit 0 ;; esac
 need gcloud
 
-tfvar() { # đọc biến từ terraform.tfvars (chuỗi "..." hoặc số); $2 = giá trị mặc định
+tfvar() {
     [ -f "$TF_DIR/terraform.tfvars" ] || die "thiếu $TF_DIR/terraform.tfvars (cp terraform.tfvars.example)"
     local v
     v="$(sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"?([^\"#[:space:]]*)\"?.*/\1/p" "$TF_DIR/terraform.tfvars" | head -1)"
@@ -56,7 +42,6 @@ for q in json.load(sys.stdin).get("quotas", []):
     info "CPUS cần: 3×4 (data) + 4×spot_max_nodes. Thiếu → data_machine_type=e2-standard-2 hoặc spot_pool_enabled=false"
     ;;
 state)
-    # State dùng chung cho cả nhóm: GCS có khóa (không 2 người apply cùng lúc) + versioning (rollback state).
     BUCKET="gs://$PROJECT-tfstate"
     if "${G[@]}" storage buckets describe "$BUCKET" >/dev/null 2>&1; then
         info "$BUCKET đã có"
@@ -97,7 +82,6 @@ resume)
         --enable-autoscaling --min-nodes 0 --max-nodes "$(tfvar spot_max_nodes 1)" --quiet 2>/dev/null || true
     ;;
 price)
-    # Giá thật từ Cloud Billing Catalog API (Compute Engine service 6F81-5844-456A) — không đoán.
     step "đơn giá E2 + pd-balanced tại $REGION (USD)"
     tok="$(gcloud auth print-access-token)"
     url="https://cloudbilling.googleapis.com/v1/services/6F81-5844-456A/skus?pageSize=5000"

@@ -1,10 +1,10 @@
 import ReactECharts from "echarts-for-react";
 import { useNavigate } from "react-router-dom";
 
-import { api } from "../api";
+import { api } from "../api/client";
 import { ErrorBox, Loading } from "../components/ui";
-import { compact, date } from "../format";
-import { useApi } from "../useApi";
+import { compact, date } from "../lib/format";
+import { useApi } from "../hooks/useApi";
 
 const PALETTE = ["#7b6cff", "#f0b90b", "#2ebd85", "#3d8bfd", "#f6465d", "#20c4cb", "#e07bff", "#ff9f43", "#9aa0ad", "#5ad1a0", "#c56cf0", "#ffcf5c"];
 
@@ -34,6 +34,11 @@ export default function Exchanges() {
       <p className="muted">
         Dòng ETH theo từng sàn (ví sàn trong danh bạ). Netflow dương (đỏ) = nạp ròng lên sàn; âm (xanh) = rút ròng.
         {data.reserve_relative && " Reserve là giá trị tương đối (Δ từ đầu kỳ theo dõi)."}
+      </p>
+      <p className="muted" style={{ fontSize: 12.5 }}>
+        ⚠ Mỗi sàn có hàng chục ví nóng (ví nhận lệnh gom nạp, ví chi trả rút…); hệ thống chỉ theo dõi một phần
+        → netflow / reserve sàn là <strong>ước lượng theo độ phủ ví</strong>, có thể lệch về một chiều. Dòng
+        tiền quỹ và “quỹ → sàn” (trang Funds, Alerts) đáng tin hơn: ví quỹ được theo dõi đủ hai chiều.
       </p>
 
       <div className="panel" style={{ marginTop: 16 }}>

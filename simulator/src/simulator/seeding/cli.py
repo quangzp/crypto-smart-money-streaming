@@ -1,14 +1,3 @@
-"""Seeding CLI — seed 4 kịch bản synthetic vào SQLite của simulator.
-
-Chạy:
-    python -m simulator.seeding.cli --db simulator.db --seed 42 \
-        [--start-block 20000000] [--out config/expected_outputs.json] \
-        [--addresses config/seed_addresses.yaml]
-
-An toàn chạy lại: transfer dùng INSERT OR IGNORE theo PK (tx_hash, log_index),
-ground truth dùng upsert — cùng seed luôn cho cùng trạng thái DB.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -17,9 +6,9 @@ from pathlib import Path
 
 import yaml
 
-from simulator.db import block_range, connect, upsert_seed_addresses
 from simulator.seeding.scenarios import DEFAULT_START_BLOCK, build_scenarios
 from simulator.seeding.writer import seed_scenarios, write_expected_outputs
+from simulator.storage.sqlite import block_range, connect, upsert_seed_addresses
 
 
 def load_entries(path: Path) -> list[dict]:

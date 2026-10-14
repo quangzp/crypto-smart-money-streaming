@@ -1,10 +1,8 @@
-"""Unit test VirtualClock — ngữ nghĩa speed theo Data API contract v1 (1x = 1 block/giây)."""
-
 from __future__ import annotations
 
 import time
 
-from simulator.clock import VirtualClock
+from simulator.server.clock import VirtualClock
 
 
 def test_head_starts_at_min_block() -> None:

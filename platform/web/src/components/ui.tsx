@@ -1,7 +1,7 @@
 import ReactECharts from "echarts-for-react";
 
-import type { Status } from "../api";
-import { pct, tone } from "../format";
+import type { Status } from "../api/client";
+import { pct, tone } from "../lib/format";
 
 const STATUS_LABEL: Record<Status, string> = { bullish: "Bullish", neutral: "Neutral", bearish: "Bearish" };
 
@@ -23,7 +23,6 @@ export function EthLogo({ size = 44 }: { size?: number }) {
   );
 }
 
-// Sparkline 7 ngày như cột "Chart: 7d" của CryptoQuant: xanh nếu cuối > đầu, đỏ nếu ngược lại.
 export function Sparkline({ data, width = 140, height = 40 }: { data: number[]; width?: number; height?: number }) {
   if (data.length < 2) return <span className="muted">-</span>;
   const up = data[data.length - 1] >= data[0];
@@ -65,6 +64,12 @@ export function ErrorBox({ message }: { message: string }) {
 }
 
 export function EntityChip({ type }: { type: string }) {
-  const label: Record<string, string> = { CEX: "Sàn", FUND_MM: "Quỹ / MM", OTHER: "Khác", UNKNOWN: "Chưa gắn nhãn" };
+  const label: Record<string, string> = {
+    CEX: "Sàn",
+    CEX_DEPOSIT: "Ví nạp sàn",
+    FUND_MM: "Quỹ / MM",
+    OTHER: "Khác",
+    UNKNOWN: "Chưa gắn nhãn",
+  };
   return <span className={`chip ${type}`}>{label[type] ?? type}</span>;
 }

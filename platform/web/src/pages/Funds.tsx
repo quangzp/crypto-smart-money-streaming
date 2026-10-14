@@ -2,16 +2,15 @@ import ReactECharts from "echarts-for-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { api } from "../api";
+import { api } from "../api/client";
 import { ErrorBox, Loading } from "../components/ui";
-import { compact, date, short, usdCompact } from "../format";
-import { useApi } from "../useApi";
+import { compact, date, short, usdCompact } from "../lib/format";
+import { useApi } from "../hooks/useApi";
 
 const WINDOWS = ["24h", "7d", "30d", "90d"];
 const PALETTE = ["#7b6cff", "#2ebd85", "#f0b90b", "#3d8bfd", "#f6465d", "#20c4cb", "#e07bff", "#ff9f43", "#9aa0ad", "#5ad1a0", "#c56cf0", "#ffcf5c"];
 
 function Signed({ v, invert = false }: { v: number; invert?: boolean }) {
-  // Quỹ: netflow dương = tích lũy (xanh). Sàn thì ngược lại — tham số invert dành cho cột "→ sàn"
   const good = invert ? v < 0 : v > 0;
   return <span className={`num ${v === 0 ? "flat" : good ? "up" : "down"}`}>{(v > 0 ? "+" : "") + compact(v, 2)}</span>;
 }

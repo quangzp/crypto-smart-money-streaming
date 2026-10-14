@@ -16,7 +16,7 @@ apiServer:
     ports:
       - name: api-server
         port: 8080
-        nodePort: 30880 # http://localhost:30880
+        nodePort: 30880
   resources:
     requests: { cpu: 100m, memory: 448Mi }
     limits: { cpu: "1", memory: 1Gi }

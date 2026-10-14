@@ -1,13 +1,3 @@
-"""Smoke DAG hạ tầng: Airflow (KubernetesExecutor) → SparkApplication (spark-operator).
-
-Chứng minh chuỗi orchestration của batch layer chạy thông: task Airflow tạo SparkApplication,
-operator dựng driver/executor pod, task chờ job xong và stream log driver. DAG nghiệp vụ thật
-(bronze → silver → gold → MLlib → Cassandra) sẽ dùng cùng khuôn này.
-
-Image Spark lấy từ Airflow Variable `spark_image` (env AIRFLOW_VAR_SPARK_IMAGE, đặt theo môi trường
-trong infra/helm/airflow/values-<env>.yaml) → cùng DAG chạy được ở staging lẫn prod.
-"""
-
 from datetime import datetime
 
 from airflow.providers.cncf.kubernetes.operators.spark_kubernetes import SparkKubernetesOperator

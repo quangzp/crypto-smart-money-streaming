@@ -1,16 +1,3 @@
-"""Build config/seed_addresses.yaml from the dawsbot/eth-labels dataset.
-
-T1.3 (Owner A): curate >=100 labeled seed addresses (funds/MM + CEX hot/deposit)
-mapped to FUND_MM | CEX | OTHER, deterministic output.
-
-Usage:
-    python simulator/scripts/build_seed_addresses.py --csv <path to accounts.csv>
-        [--out config/seed_addresses.yaml]  (default: <repo root>/config/seed_addresses.yaml)
-
-Dataset: https://github.com/dawsbot/eth-labels (branch v1), file data/csv/accounts.csv,
-filtered to chainId=1. The CSV is not committed (12 MB); re-run this script to regenerate.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -37,8 +24,6 @@ SOURCE_NOTES = (
 
 ADDRESS_RE = re.compile(r"^0x[0-9a-f]{40}$")
 
-# Nguồn bổ sung: ví NÓNG của sàn (eth-labels v1 không có Binance 14/15/16…, Bybit) — Dune Spellbook,
-# chọn ví đang hoạt động bằng simulator/scripts/scan_cex_activity.py → config/cex_hot_wallets.txt
 SPELLBOOK_DATASET = "duneanalytics/spellbook"
 SPELLBOOK_COMMIT = "e98fc1f2aa08bb84bb87768e6e12fc5c183d28a4"
 SPELLBOOK_URL = (
@@ -50,9 +35,7 @@ DEFAULT_HOT_WALLETS = Path(__file__).resolve().parents[2] / "config" / "cex_hot_
 
 Rule = tuple[str, str, "re.Pattern[str]", int]
 
-# (entity_name, entity_type, nameTag regex on rows already filtered by label, cap)
 RULES: list[tuple[str, str, str, str, int]] = [
-    # --- CEX: hot / deposit / cold wallets ---
     ("Binance", "CEX", "bilaxy", r"^Binance Dep:", 12),
     ("Binance", "CEX", "cold-wallet", r"^Binance 7$", 1),
     (
@@ -72,7 +55,6 @@ RULES: list[tuple[str, str, str, str, int]] = [
     ("Bithumb", "CEX", "bithumb", r"^Bithumb( \d+)?$|^Bithumb: Deposit Funder( \d+)?$", 5),
     ("Upbit", "CEX", "upbit", r"^Upbit( \d+)?$|^Upbit: Cold Wallet$", 5),
     ("Bitget", "CEX", "bitget", r"^Bitget(?! Dep)( \d+)?$", 5),
-    # --- Funds / market makers ---
     ("Alameda Research", "FUND_MM", "alameda-research", r"^Alameda Research", 28),
     ("Alameda Research", "FUND_MM", "fund", r"^Alameda Research", 28),
     ("Wintermute", "FUND_MM", "wintermute", r"^Wintermute", 8),
@@ -98,7 +80,6 @@ RULES: list[tuple[str, str, str, str, int]] = [
     ("Fasanara Capital", "FUND_MM", "fund", r"^Fasanara Capital", 1),
     ("Infinity Ventures Crypto", "FUND_MM", "fund", r"^Infinity Ventures Crypto$", 1),
     ("Taureon Capital", "FUND_MM", "fund", r"^Taureon Capital$", 1),
-    # --- OTHER: labeled but neither fund/MM nor CEX wallet ---
     ("Bybit Exploiter", "OTHER", "bybit-exploit", r"^[Bb]y[Bb]it Exploiter", 4),
 ]
 
@@ -155,7 +136,6 @@ def curate(rows: list[dict[str, str]]) -> list[dict[str, str]]:
 
 
 def load_hot_wallets(path: Path) -> list[dict[str, str]]:
-    """Allowlist ví nóng (address, sàn, tên Spellbook) — chọn theo mức hoạt động, commit git."""
     if not path.exists():
         return []
     out = []

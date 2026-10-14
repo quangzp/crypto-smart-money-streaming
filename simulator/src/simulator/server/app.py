@@ -1,16 +1,3 @@
-"""Mock Etherscan-replacement API server của Bài 1.
-
-Hai plane tách bạch theo Data API contract v1 (xem docs/design/boundary-contract.md):
-- Data plane    (mặc định port 8000): /v1/head · /v1/transfers · /healthz
-- Control plane (mặc định port 8001): /control/speed · /control/seek · /control/loop
-  · /control/status
-
-Chạy:
-    uvicorn simulator.server.app:data_app --port 8000
-    uvicorn simulator.server.app:control_app --port 8001
-Biến môi trường: SIM_DB_PATH (mặc định ./simulator.db)
-"""
-
 from __future__ import annotations
 
 import os
@@ -18,8 +5,8 @@ import os
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
-from simulator.clock import VirtualClock
-from simulator.db import (
+from simulator.server.clock import VirtualClock
+from simulator.storage.sqlite import (
     TOKEN_WHITELIST,
     block_range,
     connect,
@@ -39,9 +26,6 @@ class SimulatorState:
         self.conn = connect(db_path)
         self.seed_addresses = get_seed_addresses(self.conn)
         lo, hi = block_range(self.conn)
-        # SIM_SPEED / SIM_START_AT (min|max): cấu hình khi chạy như dịch vụ trên cluster
-        # — mặc định giữ
-        # hành vi cũ (bắt đầu từ block nhỏ nhất, 1 block/giây)
         speed = float(os.environ.get("SIM_SPEED", CLOCK_BLOCKS_PER_SECOND_AT_1X))
         start = hi if os.environ.get("SIM_START_AT") == "max" else None
         self.clock = VirtualClock(min_block=lo, max_block=hi, speed=speed, start_block=start)

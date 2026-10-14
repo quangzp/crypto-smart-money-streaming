@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Hive Metastore (stateless, 2 replica sau 1 Service): giết 1 pod.
-# Kỳ vọng: Service vẫn còn ≥1 endpoint, Thrift :9083 trả lời liên tục; Deployment tạo lại pod.
 source "$(dirname "$0")/lib.sh"
 drill_start "giết 1/2 Hive Metastore"
-# thăm dò TCP từ 1 pod client ổn định (bash /dev/tcp — không cần nc trong image)
 probe() { kx kafka-controller-0 -c kafka -- timeout 3 bash -c 'exec 3<>/dev/tcp/hive-metastore/9083'; }
 probe || die "precheck: hive-metastore:9083 không trả lời"
 victim="$(kubectl get pods -n "$NS" -l app.kubernetes.io/name=hive-metastore -o jsonpath='{.items[0].metadata.name}')"

@@ -1,4 +1,3 @@
-# Nguồn upload lên Cloud Build (gcloud builds submit) — chỉ cần infra/, scripts/, platform/, config/
 .git/
 .github/
 .cache/

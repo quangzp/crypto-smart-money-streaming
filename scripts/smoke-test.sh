@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Kiểm tra hạ tầng sau cluster-up: mỗi thành phần HA + một job Spark tích hợp + DAG Airflow.
-#   ./scripts/smoke-test.sh            # tất cả
-#   SKIP_SPARK=1 SKIP_AIRFLOW=1 ./scripts/smoke-test.sh
-# Thoát mã ≠ 0 nếu có mục FAIL.
 source "$(dirname "$0")/lib/common.sh"
 source "$ROOT/scripts/lib/secrets.sh"
 

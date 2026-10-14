@@ -1,5 +1,3 @@
-# Loki 3.6 SingleBinary — log tập trung của mọi pod (Alloy đẩy vào). Grafana datasource "Loki".
-# Đủ cho quy mô môn học; prod lớn mới cần SimpleScalable + object storage (GCS).
 deploymentMode: SingleBinary
 loki:
   auth_enabled: false
@@ -29,7 +27,6 @@ read:
   replicas: 0
 write:
   replicas: 0
-# memcached cache (~1 GB RAM mỗi cái) — thừa với lưu lượng log của project
 chunksCache:
   enabled: false
 resultsCache:

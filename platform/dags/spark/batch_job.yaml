@@ -1,4 +1,3 @@
-# Template SparkApplication cho task batch (Jinja của Airflow): params.job / params.script từ DAG.
 apiVersion: sparkoperator.k8s.io/v1beta2
 kind: SparkApplication
 metadata:
@@ -16,13 +15,12 @@ spec:
   mainApplicationFile: local:///opt/app/smplatform/{{ params.script }}
   sparkVersion: 3.5.9
   restartPolicy:
-    type: Never # Airflow lo retry — tránh 2 tầng retry chồng nhau
+    type: Never
   dynamicAllocation:
     enabled: true
     minExecutors: 1
     maxExecutors: 3
   sparkConf:
-    # Lakehouse trên MinIO qua S3A — khóa lấy từ env AWS_* (Secret lakehouse-s3, user quyền tối thiểu)
     spark.hadoop.fs.s3a.endpoint: http://minio.smart-money.svc.cluster.local:9000
     spark.hadoop.fs.s3a.path.style.access: "true"
     spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
@@ -38,7 +36,7 @@ spec:
     spark.dynamicAllocation.shuffleTracking.enabled: "true"
     spark.sql.adaptive.enabled: "true"
     spark.sql.adaptive.skewJoin.enabled: "true"
-    spark.sql.autoBroadcastJoinThreshold: "20971520" # 20 MB: Label Registry luôn được broadcast
+    spark.sql.autoBroadcastJoinThreshold: "20971520"
   driver:
     cores: 1
     coreRequest: 250m
@@ -57,7 +55,6 @@ spec:
     coreRequest: 250m
     memory: 1536m
     priorityClassName: smart-money-batch
-    # Executor batch được phép lên node Spot (pool batch-spot trên GKE) — rẻ, bị thu hồi thì Spark chạy lại task
     tolerations:
       - { key: smart-money.io/spot, operator: Equal, value: "true", effect: NoSchedule }
     env:

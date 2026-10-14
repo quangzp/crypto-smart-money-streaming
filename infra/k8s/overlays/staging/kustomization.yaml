@@ -1,5 +1,3 @@
-# STAGING — kind multi-node trên máy dev (scripts/cluster-up.sh staging).
-# Tag image PHẢI khớp infra/versions.env (cluster-up kiểm tra, lệch là dừng).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: smart-money

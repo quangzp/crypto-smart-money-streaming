@@ -37,7 +37,6 @@ button, input, select { font: inherit; color: inherit; }
 .down { color: var(--down); }
 .flat { color: var(--muted); }
 
-/* ---------- khung ---------- */
 .app { display: grid; grid-template-rows: auto auto 1fr; min-height: 100%; }
 .topbar {
   display: flex; align-items: center; gap: 24px;
@@ -86,7 +85,6 @@ button, input, select { font: inherit; color: inherit; }
   background: rgba(240, 185, 11, 0.08); border: 1px solid rgba(240, 185, 11, 0.3); color: #f3d27a; font-size: 13px;
 }
 
-/* ---------- search ---------- */
 .search { position: relative; width: 340px; }
 .search input {
   width: 100%; height: 36px; padding: 0 12px 0 34px; border-radius: 8px;
@@ -101,7 +99,6 @@ button, input, select { font: inherit; color: inherit; }
 .search-results button { display: flex; width: 100%; gap: 10px; align-items: center; padding: 9px 12px; background: none; border: 0; text-align: left; cursor: pointer; }
 .search-results button:hover { background: var(--panel); }
 
-/* ---------- summary header ---------- */
 .asset-head { display: flex; align-items: center; gap: 36px; flex-wrap: wrap; padding: 6px 0 26px; }
 .asset-id { display: flex; align-items: center; gap: 14px; }
 .asset-logo { width: 44px; height: 44px; }
@@ -120,7 +117,6 @@ h3 { font-size: 15px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
 .panel-pad { padding: 18px 20px; }
 
-/* ---------- bảng ---------- */
 table { width: 100%; border-collapse: collapse; }
 th {
   text-align: left; font-size: 12px; font-weight: 500; color: var(--muted);
@@ -152,10 +148,10 @@ td.right, th.right { text-align: right; }
 .chip { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
 .chip.CEX { color: #f0b90b; }
 .chip.FUND_MM { color: #8f86ff; }
+.chip.CEX_DEPOSIT { color: #c9a227; }
 .chip.CRITICAL { color: var(--down); background: var(--down-soft); border-color: transparent; }
 .chip.HIGH { color: var(--warn); background: rgba(240,185,11,.1); border-color: transparent; }
 
-/* ---------- biểu đồ chi tiết ---------- */
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0; }
 .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
 .seg button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; color: var(--muted); cursor: pointer; font-weight: 500; font-size: 13px; }

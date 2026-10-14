@@ -1,5 +1,3 @@
-"""Schema v2: migrate idempotent, CHECK whitelist token, v1→v2 giữ data raw."""
-
 from __future__ import annotations
 
 import json
@@ -7,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from simulator.db import (
+from simulator.storage.sqlite import (
     SCHEMA_VERSION,
     connect,
     load_raw,

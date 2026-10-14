@@ -4,7 +4,7 @@ import hashlib
 
 import pytest
 
-from smplatform.labels import Label, LabelRegistry
+from smplatform.core.labels import Label, LabelRegistry
 
 BINANCE_HOT = "0x" + "b1" * 20
 BINANCE_COLD = "0x" + "b2" * 20
@@ -12,7 +12,7 @@ COINBASE = "0x" + "c1" * 20
 WINTERMUTE = "0x" + "a1" * 20
 WINTERMUTE_2 = "0x" + "a2" * 20
 RETAIL = "0x" + "e1" * 20
-T0 = 1_790_000_000 - 1_790_000_000 % 86400  # đầu một ngày UTC
+T0 = 1_790_000_000 - 1_790_000_000 % 86400
 
 
 @pytest.fixture

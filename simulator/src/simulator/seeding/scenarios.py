@@ -1,16 +1,3 @@
-"""Sinh 4 kịch bản synthetic deterministic (thuần, không chạm DB).
-
-Bảo chứng:
-- Deterministic: ``tx_hash`` = sha256(scenario_id, seq, seed) → cùng seed ra cùng
-  dữ liệu, khác seed ra dữ liệu khác; không đụng độ PK (tx_hash, log_index).
-- Toàn bộ transfer dùng USDT (stablecoin 1:1 USD) với amount là bội chẵn của
-  $1M — ground truth KHÔNG phụ thuộc price join của Bài 2 (Bài 1 không biết giá).
-- Transfer ghi thẳng vào bảng ``transfers`` như dữ liệu thật; kịch bản chỉ được
-  biết qua bảng ``scenario_transfers`` (Bài 2 không được biết row nào synthetic).
-- ``block_time`` = block_number × 12s (giả lập 12s/block) → tăng dần và cho phép
-  thiết kế cửa sổ netflow 10 phút theo event time.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -19,11 +6,11 @@ from dataclasses import dataclass, field
 
 USDT_DECIMALS = 6
 USDT_ADDRESS = "0xdac17f958d2ee523a2206206994597c13d831ec7"
-ALERT_AMOUNT_USD = 5_000_000  # ≥ ngưỡng mặc định $1M của Bài 2
+ALERT_AMOUNT_USD = 5_000_000
 DEFAULT_START_BLOCK = 20_000_000
 BLOCKS_PER_SCENARIO = 100
 SECONDS_PER_BLOCK = 12
-WINDOW_SECONDS = 600  # cửa sổ netflow 10 phút (tham số Bài 2)
+WINDOW_SECONDS = 600
 
 
 @dataclass
@@ -49,7 +36,6 @@ def synthetic_tx_hash(scenario_id: str, seq: int, seed: int) -> str:
 
 
 def pick_roles(entries: list[dict]) -> Roles:
-    """Chọn ví theo entity_type từ seed YAML (cố định, không phụ thuộc seed)."""
     fund_entries = [e for e in entries if e["entity_type"] == "FUND_MM"]
     cex_entries = [e for e in entries if e["entity_type"] == "CEX"]
     other_entries = [e for e in entries if e["entity_type"] == "OTHER"]
@@ -98,7 +84,6 @@ def _tag(row: dict, expectation: str) -> dict:
 
 
 def dump_direct(rng: random.Random, start_block: int, roles: Roles, seed: int) -> Scenario:
-    """① Nạp sàn trực tiếp $5M FUND_MM→CEX — Bài 2 PHẢI bắt (ALERT)."""
     row = _usdt_row("dump_direct", 0, seed, start_block, roles.fund, roles.cex, ALERT_AMOUNT_USD)
     return Scenario(
         scenario_id="dump_direct",
@@ -109,7 +94,6 @@ def dump_direct(rng: random.Random, start_block: int, roles: Roles, seed: int) -
 
 
 def internal_transfer(rng: random.Random, start_block: int, roles: Roles, seed: int) -> Scenario:
-    """② Chuyển nội bộ cùng quỹ — Bài 2 PHẢI loại (MUST_FILTER)."""
     row = _usdt_row(
         "internal_transfer", 0, seed, start_block, roles.fund, roles.fund_internal, ALERT_AMOUNT_USD
     )
@@ -124,8 +108,7 @@ def internal_transfer(rng: random.Random, start_block: int, roles: Roles, seed: 
 def dump_via_intermediary(
     rng: random.Random, start_block: int, roles: Roles, seed: int
 ) -> Scenario:
-    """③ Dump qua ví trung gian: FUND_MM→OTHER→CEX — chỉ chân nạp sàn là ALERT."""
-    offset_leg2 = 5 + rng.randrange(0, 4)  # random hóa nhẹ vị trí, trong cửa sổ kịch bản
+    offset_leg2 = 5 + rng.randrange(0, 4)
     leg1 = _usdt_row(
         "dump_via_intermediary", 0, seed, start_block, roles.fund, roles.other, ALERT_AMOUNT_USD
     )
@@ -147,11 +130,6 @@ def dump_via_intermediary(
 
 
 def mixed_flow(rng: random.Random, start_block: int, roles: Roles, seed: int) -> Scenario:
-    """④ Inflow+outflow hỗn hợp qua ≥2 cửa sổ 10 phút — kiểm NetFlow (Problem 2).
-
-    W1 (offset block 0, 2  → block_time t, t+24s):  in $2M (CEX→fund), out $0.5M
-    W2 (offset block 55, 57 → block_time t+660s, t+684s): in $0.3M, out $1.5M (fund→CEX)
-    """
     offsets = (0, 2, 55, 57)
     w1_in = _usdt_row(
         "mixed_flow", 0, seed, start_block + offsets[0], roles.cex, roles.fund, 2_000_000
@@ -202,7 +180,6 @@ SCENARIO_SPECS = (dump_direct, internal_transfer, dump_via_intermediary, mixed_f
 
 
 def build_scenarios(seed: int, start_block: int, entries: list[dict]) -> list[Scenario]:
-    """Sinh đủ 4 kịch bản, mỗi kịch bản chiếm một cửa sổ ``BLOCKS_PER_SCENARIO`` block."""
     rng = random.Random(seed)
     roles = pick_roles(entries)
     scenarios: list[Scenario] = []

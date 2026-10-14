@@ -1,16 +1,13 @@
-"""Ghi kịch bản synthetic vào SQLite + xuất expected outputs cho Bài 2."""
-
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from simulator.db import record_scenario, upsert_transfers
 from simulator.seeding.scenarios import Scenario
+from simulator.storage.sqlite import record_scenario, upsert_transfers
 
 
 def seed_scenarios(conn, scenarios: list[Scenario], seed: int) -> int:
-    """Ghi transfer vào bảng ``transfers`` (như dữ liệu thật) + ground truth mapping."""
     total = 0
     for scenario in scenarios:
         total += upsert_transfers(conn, scenario.rows)

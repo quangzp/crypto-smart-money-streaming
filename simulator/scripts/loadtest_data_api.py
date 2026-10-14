@@ -1,15 +1,3 @@
-"""Load test Data API v1 — đo events/s khi server chạy ở speed cao (AC T2.2: ≥1000).
-
-Chạy THỦ CÔNG khi mock server đang chạy (control plane: POST /control/speed 100):
-    python simulator/scripts/loadtest_data_api.py \
-        --base-url http://localhost:8000 \
-        --addresses config/seed_addresses.yaml \
-        --seconds 10 --window-blocks 500
-
-Mỗi vòng: mọi address pull song song cửa sổ [head-window, head] với pagination
-``next_cursor``; in tổng events, số request và events/s.
-"""
-
 from __future__ import annotations
 
 import argparse

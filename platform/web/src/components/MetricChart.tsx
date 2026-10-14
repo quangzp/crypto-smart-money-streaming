@@ -1,7 +1,7 @@
 import ReactECharts from "echarts-for-react";
 
-import type { Point } from "../api";
-import { compact, usd } from "../format";
+import type { Point } from "../api/client";
+import { compact, usd } from "../lib/format";
 
 interface Props {
   points: Point[];
@@ -12,7 +12,6 @@ interface Props {
   height?: number;
 }
 
-// Biểu đồ chính kiểu CryptoQuant: chỉ số (cột xanh/đỏ theo dấu hoặc đường) + giá ETH trục phải.
 export default function MetricChart({ points, price, kind, unit, name, height = 440 }: Props) {
   const series: object[] = [
     {

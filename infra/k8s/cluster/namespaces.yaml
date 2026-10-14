@@ -1,6 +1,3 @@
-# Pod Security Admission: smart-money / spark-operator ép mức "baseline" (cấm privileged,
-# hostPath, hostNetwork…) và cảnh báo khi vi phạm "restricted". monitoring cần "privileged"
-# vì node-exporter đọc /proc, /sys của node.
 apiVersion: v1
 kind: Namespace
 metadata:

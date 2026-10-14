@@ -1,12 +1,10 @@
-"""Shared fixtures: SQLite nạp sẵn 6 transfers (block 100–105) + 2 app client."""
-
 from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
 
-from simulator.db import connect, upsert_seed_addresses, upsert_transfers
 from simulator.server.app import SimulatorState, create_control_app, create_data_app
+from simulator.storage.sqlite import connect, upsert_seed_addresses, upsert_transfers
 
 ADDRESS_A = "0x" + "aa" * 20
 ADDRESS_B = "0x" + "bb" * 20

@@ -27,7 +27,7 @@ flowchart LR
 
 - **Speed layer** cho số tạm thời trong vài giây; **batch layer** đọc lại bronze bất biến và GHI ĐÈ số
   chính thức (sửa dữ liệu đến trễ quá watermark, bản trùng ngoài cửa sổ dedup).
-- Mọi chỉ số định nghĩa một lần trong `smplatform/metrics/core.py` (Python thuần) — Spark stream/batch
+- Mọi chỉ số định nghĩa một lần trong `smplatform/core/flows.py` (Python thuần) — Spark stream/batch
   dùng cùng quy tắc; chế độ demo và unit test dùng trực tiếp bản Python.
 
 ## 2. Chỉ số (ETH)
@@ -41,29 +41,49 @@ flowchart LR
 
 Quy tắc dòng tiền: inflow sàn X = chuyển tới ví X từ ví **không thuộc X** (loại chuyển nội bộ hot↔cold);
 "Total" cộng mọi sàn. Trạng thái 24h (Bullish/Neutral/Bearish) so giá trị 24h với phân phối 30 ngày của
-chính chỉ số (z-score / phân vị) — `smplatform/metrics/signals.py`. **Không phải khuyến nghị đầu tư.**
+chính chỉ số (z-score / phân vị) — `smplatform/core/signals.py`. **Không phải khuyến nghị đầu tư.**
 
 **Exchange Reserve tuyệt đối** cần số dư nền của ví sàn tại thời điểm bắt đầu theo dõi
 (`config/exchange_baseline.yaml`, key `eth_balance: {Binance: …}` — lấy từ Etherscan `balancemulti`).
 Chưa có file → reserve **tương đối** (Δ từ đầu kỳ), frontend ghi rõ "Δ từ đầu kỳ".
 
-## 3. Thành phần mã nguồn
+## 3. Cấu trúc mã nguồn (theo kiến trúc Lambda)
 
-| Thư mục | Vai trò |
-|---|---|
-| `platform/src/smplatform/ingest/` | `poller.py` (Data API → Kafka, shard, cursor Redis, at-least-once) · `quality.py` · `market_poller.py` · `replay.py` (SQLite crawl → quality gate → JSON lines cho Spark local, gộp nhiều DB) |
-| `platform/src/smplatform/market.py` | Binance/CoinGecko client (retry + circuit breaker), `PriceBook` quy đổi USD |
-| `platform/src/smplatform/metrics/` | `catalog.py` (định nghĩa chỉ số) · `core.py` (công thức tham chiếu) · `signals.py` |
-| `platform/src/smplatform/stream/job.py` | Speed layer — 7 query Structured Streaming |
-| `platform/src/smplatform/batch/` | `daily.py` (silver, restate, reserve, whale ratio, HHI UDAF, pivot, bucketing, hồ sơ ví) · `analytics.py` (tương quan trễ, hit-rate, KMeans, PageRank, motif) |
-| `platform/src/smplatform/serve/` | FastAPI `api.py` · `service.py` · `repository.py` (Memory / Cassandra) · `schema.cql` · `demo.py` · `lake.py` (đọc lớp gold Delta bằng delta-rs) |
-| `platform/web/` | Frontend React + TypeScript + ECharts |
-| `platform/dags/smart_money_daily.py` | Airflow: daily_metrics → analytics (SparkKubernetesOperator) |
-| `simulator/src/simulator/seeding/market.py` | Dữ liệu demo tổng hợp 60 ngày (có dump trực tiếp + dump nhiều bước) |
-| `simulator/src/simulator/backfill/` | Crawl Etherscan **API V2** (`chainid=1`; V1 đã ngừng) — phân trang theo cửa sổ block (trần 1.000 bản ghi/lần của gói free, page×offset ≤ 10.000), watermark để chạy tiếp, `--days`, `--no-raw` |
-| `simulator/scripts/scan_cex_activity.py` | Chọn ví NÓNG đang hoạt động của 13 sàn từ Dune Spellbook (commit pin) → `config/cex_hot_wallets.txt` → `build_seed_addresses.py` gộp vào danh bạ |
-| `scripts/local-pipeline.sh` | Toàn bộ pipeline Spark trên laptop với dữ liệu crawl thật: replay → stream → batch → analytics → API `--lake` |
-| `infra/k8s/base/app/` | simulator · poller · market-poller · SparkApplication stream · metrics-api (HPA, PDB) · job schema Cassandra |
+```
+platform/src/smplatform/
+  core/                  nghiệp vụ thuần, không phụ thuộc hạ tầng
+    transfer.py            schema Transfer v1, whitelist + contract chuẩn của token
+    labels.py              Label, LabelRegistry (danh bạ ví → thực thể)
+    pricing.py             MarketPoint, PriceBook (quy đổi USD)
+    quality.py             quality gate → Transfer hợp lệ | Rejected (DLQ)
+    flows.py               công thức tham chiếu: dòng tiền, reserve, whale ratio, alert, ví nạp, hồ sơ ví
+    catalog.py · signals.py   định nghĩa chỉ số · trạng thái Bullish/Neutral/Bearish
+  infra/                 hạ tầng dùng chung
+    config.py              đọc danh bạ / baseline từ config/
+    resilience.py          circuit breaker + retry HTTP
+    redis.py               kết nối Redis (Sentinel)
+    clients/               binance.py · coingecko.py
+  ingestion/             tầng thu thập → Kafka
+    poller.py · market_poller.py · replay.py
+    ports.py               Sink, CursorStore (interface)
+    adapters/              data_api.py · sink.py (Kafka) · cursor_store.py (Redis/bộ nhớ)
+  processing/            Spark — lõi Lambda
+    common/                settings · schemas · labels (gắn nhãn, suy luận ví nạp) · rules · io
+    speed/stream.py        speed layer: Structured Streaming (7 query)
+    batch/daily.py         batch layer: silver, restate chỉ số, hồ sơ ví, bucketing
+    batch/analytics.py     MLlib KMeans, GraphFrames PageRank/motif, tương quan trễ
+  serving/               tầng phục vụ
+    api.py · service.py · cache.py · __main__.py
+    repositories/          base (interface) · memory · cassandra · schema.cql
+    loaders/               lake.py (gold Delta) · demo.py (SQLite)
+platform/web/src/        api/ · hooks/ · lib/ · components/ · pages/
+platform/dags/           Airflow: batch daily → analytics (SparkKubernetesOperator)
+simulator/src/simulator/ nguồn dữ liệu: backfill/ (Etherscan V2) · seeding/ · server/ (Data API) · storage/ (SQLite)
+```
+
+Phụ thuộc một chiều: `core` ← `infra` ← `ingestion` / `processing` / `serving`; ba thành phần Lambda không
+import lẫn nhau. Thêm nguồn dữ liệu mới = thêm adapter trong `ingestion/adapters/`; thêm nơi lưu serving = thêm
+repository trong `serving/repositories/`. Code không dùng comment — giải thích thiết kế nằm trong `Doc/`.
 
 ## 4. Chạy
 
@@ -72,7 +92,7 @@ Chưa có file → reserve **tương đối** (Δ từ đầu kỳ), frontend gh
 ```bash
 cd simulator && PYTHONPATH=src python -m simulator.seeding.market --db simulator.db --days 60
 cd ../platform/web && npm ci && npm run build
-cd ../src && python -m smplatform.serve --demo ../../simulator/simulator.db   # http://localhost:8080
+cd ../src && python -m smplatform.serving --demo ../../simulator/simulator.db   # http://localhost:8080
 ```
 
 Phát triển frontend: `npm run dev` (http://localhost:5173, proxy `/api` → :8080).
@@ -84,14 +104,41 @@ Phát triển frontend: `npm run dev` (http://localhost:5173, proxy `/api` → :
 set -a && source .env && set +a && cd simulator
 # ví quỹ / MM (eth-labels) — giữ payload thô để kiểm toán
 PYTHONPATH=src python -m simulator.backfill.cli --addresses ../config/seed_addresses.yaml --db real.db --days 90
-# ví nóng sàn (Spellbook) — khối lượng lớn: tiến trình riêng, DB riêng, không lưu payload thô
-PYTHONPATH=src python -m simulator.backfill.cli --addresses <danh-bạ-chỉ-ví-nóng>.yaml --db real_cex.db --days 90 --no-raw
+# ví nóng sàn (Spellbook) — khối lượng lớn: tiến trình riêng, DB riêng, không lưu payload thô,
+# tokentx theo từng contract (USDT/USDC/WBTC) thay vì mọi token
+PYTHONPATH=src python -m simulator.backfill.cli --addresses <danh-bạ-chỉ-ví-nóng>.yaml --db real_cex.db \
+  --days 30 --no-raw --token-contracts
 cd .. && DB="simulator/real.db simulator/real_cex.db" PYTHON=<python3.12> ./scripts/local-pipeline.sh   # → http://localhost:8080
 ```
 
 Gói free Etherscan: 3 lệnh/giây, 100k lệnh/ngày, 1.000 bản ghi/lệnh. Thực tế bị giới hạn bởi độ trễ
 (~0,4–1,1 lệnh/giây mỗi tiến trình) → crawl ví quỹ và ví sàn chạy song song, `replay` gộp hai DB bằng
 `ATTACH … UNION` (transfer quỹ → sàn có ở cả hai DB chỉ tính một lần).
+
+**Phạm vi dữ liệu thật (giới hạn gói free):** ví quỹ/MM 90 ngày · Binance 14 + 15 (2 ví nóng lớn nhất)
+90 ngày · 16 ví nóng của 12 sàn khác (Coinbase, OKX, Bybit, KuCoin, Gemini, Crypto.com, Kraken, Bitfinex,
+Upbit, Bithumb, HTX) **30 ngày**. Lý do: riêng Binance 14 mất ~8 giờ crawl cho 90 ngày; 53 ví × 90 ngày
+≈ vài ngày + 20–40 GB. Hệ quả: Exchange Flows các sàn ngoài Binance chỉ đầy đủ trong 30 ngày gần nhất
+(biểu đồ dài hơn có bậc nhảy tại mốc −30 ngày) và là ước lượng trên tập ví nóng đã chọn, không phải toàn sàn.
+
+**Ví nạp tiền sàn (suy luận, giống CryptoQuant gom cụm địa chỉ nạp):** quỹ KHÔNG gửi thẳng vào ví nóng
+(dữ liệu thật: 1 giao dịch quỹ → ví nóng / 90 ngày, ngược lại 7.643 lệnh ví nóng → quỹ). Mỗi khách nạp vào
+một địa chỉ nạp riêng, sàn gom về ví nóng. Batch (`infer_deposits`, tham chiếu `infer_deposit_labels`) gắn
+nhãn `CEX_DEPOSIT` cho ví chưa có nhãn mà ≥ 90% giá trị chuyển ra đi về đúng một sàn (≥ $1k) → bảng
+`gold/deposit_addresses` (stream và analytics nạp lại khi khởi động). Quy ước:
+
+| Giao dịch | Tính vào |
+|---|---|
+| quỹ → ví nạp sàn X | `fund_to_exchange`, alert quỹ → sàn (KHÔNG cộng exchange inflow) |
+| ví nạp → ví nóng X (sàn gom) | `exchange_inflow` X — đại diện cho MỌI khoản khách nạp (ví khách không crawl nên không thấy lệnh nạp, nhưng lệnh gom về ví nóng thì thấy đủ) |
+| ví nóng X → ví nạp X (nạp gas) | nội bộ, bị loại |
+
+Giới hạn: chỉ thấy giao dịch có một đầu là ví đã crawl → "≥ 90% chuyển ra" tính trên phần nhìn thấy được;
+lệnh gom trễ vài phút–vài giờ sau lệnh nạp.
+
+**Bài học chất lượng dữ liệu:** dữ liệu thật có token giả mạo (address poisoning) đặt tên "USDC"/"USDT"
+với contract khác → nếu lọc theo symbol sẽ bị quy giá $1. Crawler (`transform_token_tx`) và quality gate
+(`token_contract_mismatch` → DLQ) đều kiểm contract chuẩn (`TOKEN_CONTRACTS`).
 
 **Trên cluster:** `./scripts/cluster-up.sh` (staging) hoặc `./scripts/gcp.sh deploy` (GKE) — dashboard:
 `kubectl -n smart-money port-forward svc/metrics-api 8080:80`.
@@ -100,7 +147,7 @@ Gói free Etherscan: 3 lệnh/giây, 100k lệnh/ngày, 1.000 bản ghi/lệnh. 
 
 | Kiểm tra | Kết quả |
 |---|---|
-| Unit test platform (core, signals, quality gate, poller, circuit breaker, API) | 48 passed |
+| Unit test platform (core, signals, quality gate, poller, circuit breaker, API) | 49 passed |
 | Demo end-to-end: 72.332 transfer (60 ngày) → quality gate → chỉ số → API → frontend | 100% hợp lệ; header khớp CoinGecko thật |
 | Spark local (Java 17, file source thay Kafka): stream → bronze → batch → gold → analytics | chạy hết, không lỗi |
 | **Đối chiếu Spark batch ↔ Python reference** — 8 chỉ số × {all, Binance, Coinbase, Wintermute} × 61 ngày | **max \|Δ\| = 0** |
@@ -109,12 +156,16 @@ Gói free Etherscan: 3 lệnh/giây, 100k lệnh/ngày, 1.000 bản ghi/lệnh. 
 | Pivot ngày × sàn → unpivot (`stack`) | 671 = 671 dòng |
 | GraphFrames motif quỹ → ví trung gian → sàn (≤ 6 giờ) | 21 vụ dump nhiều bước (vd a16z → ví lạ → Binance, $9,2M) — né được rule trực tiếp |
 | MLlib KMeans 4 cụm trên 771 ví · PageRank top 50 | chạy được (chất lượng cụm chưa đánh giá) |
-| **Dữ liệu Etherscan thật** — 170 ví quỹ/MM/sàn, 90 ngày (15/07 → 13/10/2026) | 531.884 transfer (snapshot giữa chừng) → quality gate 530.810 hợp lệ, 1.074 vào DLQ (0,2%) |
-| Spark local trên dữ liệu thật: stream → batch → analytics → `serve --lake` | 43.536 điểm 1h · 2.892 điểm 1d · 175.721 hồ sơ ví · KMeans 175.721 ví · 3.383 chuỗi chuyển nhiều bước (GraphFrames) |
-| Dashboard Funds / Whales trên dữ liệu thật | Wintermute netflow 90 ngày −221,6K ETH; Whale Watch: Wintermute $18,95B, Bitget $9,66B, FalconX $9,30B |
+| **Dữ liệu Etherscan thật** — 78 thực thể quỹ/MM + 53 ví sàn (90 ngày ví quỹ, Binance 14/15; 30 ngày 16 ví nóng sàn khác) | 5.556.419 transfer → quality gate 5.554.794 hợp lệ; DLQ: 1.220 amount ≤ 0 · 227 **token giả mạo** · 178 lỗi giá trị |
+| Spark local: replay → stream → batch → analytics (driver 4 GB, 4 core) | silver 5.554.305 · 83.037 điểm 1h · 5.984 điểm 1d · 3.095.410 hồ sơ ví · **287.092 ví nạp sàn suy luận** |
+| Alert quỹ → sàn ≥ $1M | 1.800 (80 CRITICAL ≥ $10M); lớn nhất Wintermute → Binance 1.048 lần / $4,38B, FalconX, Jump, Galaxy → Binance/Coinbase |
+| Trước/sau suy luận ví nạp | alert 0 → 1.800 · "chuỗi xả nhiều bước" GraphFrames 3.383 → 1 (đa số chỉ là nạp qua ví nạp) |
+| Dashboard `serve --lake` (20k ví lớn nhất + danh bạ) | nạp 5 s, RAM đỉnh 3,1 GB; Funds 30 ngày: Wintermute → sàn 506.791 ETH, Jump 105.748 ETH |
 | Chưa chạy | trên Kafka/Cassandra/MinIO thật (cluster tạm dừng / chưa có GCP); smoke test + drill |
 
 Tương quan netflow ↔ lợi nhuận giá trong dữ liệu demo **không có ý nghĩa** (on-chain tổng hợp, giá thật).
-Trên dữ liệu thật (chỉ ví quỹ) |corr| ≤ 0,08 với độ trễ 0–3 ngày — chưa có tín hiệu; Exchange Flows và
-alert quỹ → sàn chỉ đúng nghĩa khi crawl xong ví nóng sàn (`real_cex.db`). Danh bạ cũ (eth-labels) chỉ có
+Trên dữ liệu thật |corr(netflow, lợi nhuận)| ≤ 0,08 với độ trễ 0–3 ngày — chưa có tín hiệu (một lần chạy
+trung gian ra −0,34 là do inflow bị đếm thiếu, đã sửa); netflow / reserve
+sàn lệch theo độ phủ ví nóng (Binance +3,9M ETH / 90 ngày, Coinbase chỉ thấy chiều nạp) → chỉ là ước lượng;
+dòng tiền quỹ và quỹ → sàn đáng tin hơn. Danh bạ cũ (eth-labels) chỉ có
 ví NẠP TIỀN đã ngừng dùng của sàn (Binance: 18 giao dịch / 30 ngày) → alert = 0 trước khi có ví nóng.

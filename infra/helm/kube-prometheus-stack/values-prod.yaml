@@ -1,4 +1,3 @@
-# GKE: control-plane do Google quản lý → giữ các mục tắt ở values.yaml.
 prometheus:
   prometheusSpec:
     retention: 7d

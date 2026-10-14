@@ -1,7 +1,3 @@
-# Image job Spark = runtime Spark (infra/images/spark) + code smplatform + danh bạ ví.
-# Tách khỏi image runtime: đổi code job không phải build lại Spark/JDK/jar (layer nặng được cache).
-#   stream : local:///opt/app/smplatform/stream/job.py
-#   batch  : local:///opt/app/smplatform/batch/daily.py · analytics.py
 ARG SPARK_IMAGE=smart-money/spark:3.5.9-2
 FROM ${SPARK_IMAGE}
 

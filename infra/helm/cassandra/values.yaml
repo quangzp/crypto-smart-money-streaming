@@ -1,7 +1,3 @@
-# Cassandra 5.0 — NoSQL serving layer (thay Postgres): view chỉ số chuỗi thời gian kiểu
-# CryptoQuant, query-first, partition theo (metric, asset, ngày), clustering theo thời gian.
-# 3 node, keyspace RF=3 (NetworkTopologyStrategy). Đọc/ghi LOCAL_QUORUM → W+R > N: mất 1 node vẫn
-# nhất quán; hạ xuống ONE thì luôn sẵn sàng nhưng có thể đọc cũ (AP tunable — bài học CAP).
 global:
   security:
     allowInsecureImages: true
@@ -18,17 +14,15 @@ pdb:
 
 cluster:
   seedCount: 2
-  numTokens: 16 # Cassandra 5 khuyến nghị 16 vnode (thay 256)
+  numTokens: 16
   datacenter: dc1
   rack: rack1
   endpointSnitch: GossipingPropertyFileSnitch
 
 dbUser:
   user: cassandra
-  existingSecret: cassandra-credentials # key: cassandra-password (scripts/lib/secrets.sh)
+  existingSecret: cassandra-credentials
 
-# Chạy khi mỗi node khởi tạo lần đầu — idempotent.
-# system_auth RF=1 mặc định → node giữ dữ liệu auth chết là KHÔNG ai login được; nâng lên 3.
 initDB:
   01-keyspaces.cql: |
     ALTER KEYSPACE system_auth WITH replication = {'class': 'NetworkTopologyStrategy', 'dc1': 3};

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 
-import { api, type Health, type MetricDef, type SearchHit } from "../api";
-import { short } from "../format";
-import { useApi } from "../useApi";
+import { api, type Health, type MetricDef, type SearchHit } from "../api/client";
+import { short } from "../lib/format";
+import { useApi } from "../hooks/useApi";
 import { EntityChip } from "./ui";
 
 const CATEGORY: { id: MetricDef["category"]; title: string }[] = [

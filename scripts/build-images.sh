@@ -1,30 +1,18 @@
 #!/usr/bin/env bash
-# Build các image tự dựng (infra/images/*) và push lên registry.
-#
-#   staging (mặc định): build cho kiến trúc máy đang chạy, push vào registry cục bộ của kind
-#       ./scripts/build-images.sh
-#   prod: multi-arch, push lên Artifact Registry
-#       REGISTRY=asia-southeast1-docker.pkg.dev/<project>/smart-money PLATFORMS=linux/amd64,linux/arm64 \
-#           ./scripts/build-images.sh
-#   FORCE=1 để build lại dù image đã có trên registry.
-#   FETCH_ONLY=1 chỉ tải tarball · SKIP_FETCH=1 bỏ bước tải (Cloud Build: 2 step riêng — infra/gcp/cloudbuild.yaml)
-#
-# Tarball Apache được tải trên HOST rồi đưa vào build qua named context "apache"
-# (xem infra/images/hive-metastore/Dockerfile — archive.apache.org không tới được qua IPv4 từ một số mạng).
 source "$(dirname "$0")/lib/common.sh"
 
 PLATFORMS="${PLATFORMS:-}"
 FORCE="${FORCE:-0}"
 CACHE="$ROOT/.cache/apache"
 
-_sha() { # <algo> <file> — macOS có shasum, Linux (Cloud Build) có sha512sum/sha256sum
+_sha() {
     if command -v "sha$1sum" >/dev/null 2>&1; then "sha$1sum" "$2"; else shasum -a "$1" "$2"; fi
 }
-sha_ok() { # <file> <algo 256|512> <expected>
+sha_ok() {
     [ -f "$1" ] && [ "$(_sha "$2" "$1" | cut -d' ' -f1)" = "$3" ]
 }
 
-fetch() { # <file> <algo> <sha> <url...>
+fetch() {
     local file="$1" algo="$2" sha="$3"; shift 3
     mkdir -p "$CACHE"
     if sha_ok "$CACHE/$file" "$algo" "$sha"; then info "$file đã có (checksum OK)"; return; fi
@@ -40,15 +28,15 @@ fetch() { # <file> <algo> <sha> <url...>
     die "không tải được $file"
 }
 
-exists_in_registry() { # <image-ref không có registry, vd smart-money/spark:3.5.9-1>
+exists_in_registry() {
     local name="${1%%:*}" tag="${1##*:}"
-    [ -z "$PLATFORMS" ] || return 1 # registry remote: để buildx quyết định
+    [ -z "$PLATFORMS" ] || return 1
     curl -fsS -o /dev/null \
         -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.v2+json,application/vnd.oci.image.manifest.v1+json" \
         "http://$REGISTRY/v2/$name/manifests/$tag" 2>/dev/null
 }
 
-build() { # <image-ref> <dockerfile> <context> [extra args...]
+build() {
     local ref="$1" dockerfile="$2" context="$3"; shift 3
     if [ "$FORCE" != 1 ] && exists_in_registry "$ref"; then
         info "$(img "$ref") đã có trên registry — bỏ qua (FORCE=1 để build lại)"; return

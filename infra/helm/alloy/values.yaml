@@ -1,6 +1,3 @@
-# Grafana Alloy — thu log mọi pod qua Kubernetes API (không cần hostPath → tương thích PSA) và
-# Kubernetes events (OOMKilled, FailedScheduling, Evicted… — nguyên liệu cho bài RCA), đẩy vào Loki.
-# 1 replica Deployment là đủ cho cluster nhỏ; cluster lớn chuyển DaemonSet đọc file log trên node.
 controller:
   type: deployment
   replicas: 1

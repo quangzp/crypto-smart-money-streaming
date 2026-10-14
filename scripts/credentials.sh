@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# In thông tin đăng nhập các UI/dịch vụ của cluster hiện tại (đọc từ Secret — không lưu trong git).
 source "$(dirname "$0")/lib/common.sh"
 source "$ROOT/scripts/lib/secrets.sh"
 

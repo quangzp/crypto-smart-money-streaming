@@ -1,6 +1,3 @@
-# Prometheus + Alertmanager + Grafana + node-exporter + kube-state-metrics (namespace monitoring).
-# Prometheus nhận MỌI ServiceMonitor/PodMonitor/PrometheusRule trong cluster (không cần label
-# release) → chart Kafka/Cassandra/Redis… và manifest tự viết (Hive Metastore) tự được scrape.
 prometheus:
   prometheusSpec:
     serviceMonitorSelectorNilUsesHelmValues: false
@@ -10,7 +7,7 @@ prometheus:
 
 grafana:
   admin:
-    existingSecret: grafana-admin # keys: admin-user, admin-password
+    existingSecret: grafana-admin
   defaultDashboardsTimezone: Asia/Ho_Chi_Minh
   additionalDataSources:
     - name: Loki
@@ -18,8 +15,6 @@ grafana:
       url: http://loki.monitoring.svc.cluster.local:3100
       access: proxy
 
-# Thành phần control-plane của kind (etcd, scheduler, controller-manager, kube-proxy) bind
-# 127.0.0.1 → không scrape được, tắt để khỏi báo động giả. Trên GKE control-plane do Google quản lý.
 kubeEtcd:
   enabled: false
 kubeControllerManager:

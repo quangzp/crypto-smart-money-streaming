@@ -1,10 +1,2 @@
-# cp terraform.tfvars.example terraform.tfvars  (terraform.tfvars đã nằm trong .gitignore)
 project_id = "smart-money-xxxxxx"
 
-# Tùy chọn: tạo budget cảnh báo email ở 50/80/100% (Billing → Account ID)
-# billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
-# budget_usd         = 250
-
-# Nếu quota CPUS của project dùng thử < 16 vCPU: hạ máy hoặc tắt pool Spot
-# data_machine_type = "e2-standard-2"
-# spot_pool_enabled = false

@@ -1,5 +1,3 @@
-"""Seeding deterministic + ground truth khớp DB + phục vụ qua HTTP (không network)."""
-
 from __future__ import annotations
 
 import json
@@ -8,7 +6,6 @@ from pathlib import Path
 import yaml
 from fastapi.testclient import TestClient
 
-from simulator.db import connect, fetch_scenario_transfers
 from simulator.seeding.cli import run
 from simulator.seeding.scenarios import (
     ALERT_AMOUNT_USD,
@@ -17,6 +14,7 @@ from simulator.seeding.scenarios import (
     pick_roles,
 )
 from simulator.server.app import SimulatorState, create_data_app
+from simulator.storage.sqlite import connect, fetch_scenario_transfers
 
 ROOT = Path(__file__).parents[2]
 SEED_YAML = ROOT / "config" / "seed_addresses.yaml"

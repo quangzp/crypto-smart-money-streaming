@@ -1,19 +1,3 @@
-"""Sinh dòng tiền ETH/stablecoin TỔNG HỢP (synthetic) nhiều tuần cho 170 ví seed — dữ liệu demo.
-
-Mục đích: có đủ khối lượng (~50k transfer / 60 ngày) để phát triển dashboard và test pipeline khi
-chưa crawl Etherscan thật. KHÔNG phải dữ liệu thị trường thật: dùng ví thật trong danh bạ nhưng
-giao dịch là mô phỏng (đánh dấu trong bảng ``scenarios`` id ``market_synthetic``).
-
-Mô hình (deterministic theo ``seed``):
-- "Áp lực" theo ngày p ∈ [-1, 1] (AR(1)): p > 0 → nạp sàn nhiều hơn, quỹ xả lên sàn; p < 0 → rút
-  về ví
-- Mỗi giờ (Poisson): retail nạp/rút sàn (lognormal), chuyển nội bộ cùng sàn (phải bị loại khỏi
-  flow), chuyển giữa 2 sàn, quỹ → sàn (≥ $1M thường xuyên → Whale Alert), sàn → quỹ, nội bộ quỹ,
-  USDT/USDC
-- ``block_time`` là thời gian thật (giờ UTC), ``block_number`` = mốc − Δt/12s → khớp tài liệu Data
-  API
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -26,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from simulator.db import connect, upsert_seed_addresses, upsert_transfers
+from simulator.storage.sqlite import connect, upsert_seed_addresses, upsert_transfers
 
 ANCHOR_BLOCK = 24_000_000
 SECONDS_PER_BLOCK = 12
@@ -39,7 +23,6 @@ EXCHANGE_WEIGHT = {"Binance": 0.33, "Coinbase": 0.2, "OKX": 0.11, "Bybit": 0.08,
 
 
 def _poisson(rng: random.Random, lam: float) -> int:
-    # Knuth — đủ nhanh với λ nhỏ (< 30)
     limit, k, p = math.exp(-lam), 0, 1.0
     while True:
         p *= rng.random()
@@ -126,7 +109,7 @@ def generate(entries: list[dict], days: int, seed: int, end_time: int) -> list[d
             def at() -> int:
                 return base + rng.randint(0, 3599)  # noqa: B023 — base cố định trong vòng giờ
 
-            for _ in range(_poisson(rng, 14 * dep)):  # retail nạp sàn
+            for _ in range(_poisson(rng, 14 * dep)):
                 emit(
                     at(),
                     u.retail_wallet(),
@@ -134,7 +117,7 @@ def generate(entries: list[dict], days: int, seed: int, end_time: int) -> list[d
                     "ETH",
                     min(3000, rng.lognormvariate(0.3, 1.3)),
                 )
-            for _ in range(_poisson(rng, 13 * wd)):  # retail rút về ví
+            for _ in range(_poisson(rng, 13 * wd)):
                 emit(
                     at(),
                     u.cex_wallet(),
@@ -142,24 +125,24 @@ def generate(entries: list[dict], days: int, seed: int, end_time: int) -> list[d
                     "ETH",
                     min(3000, rng.lognormvariate(0.3, 1.3)),
                 )
-            for _ in range(_poisson(rng, 0.6)):  # nội bộ hot ↔ cold cùng sàn — phải bị loại
+            for _ in range(_poisson(rng, 0.6)):
                 name = u.exchange()
                 emit(at(), u.cex_wallet(name), u.cex_wallet(name), "ETH", rng.uniform(200, 4000))
-            if rng.random() < 0.15:  # sàn A → sàn B
+            if rng.random() < 0.15:
                 a, b = u.exchange(), u.exchange()
                 if a != b:
                     emit(at(), u.cex_wallet(a), u.cex_wallet(b), "ETH", rng.uniform(100, 2000))
-            for _ in range(_poisson(rng, 0.05 * (1 + 2.5 * max(pressure, 0)))):  # quỹ xả lên sàn
+            for _ in range(_poisson(rng, 0.05 * (1 + 2.5 * max(pressure, 0)))):
                 emit(at(), u.fund_wallet(), u.cex_wallet(), "ETH", rng.uniform(300, 6000))
-            for _ in range(_poisson(rng, 0.05 * (1 + 2.5 * max(-pressure, 0)))):  # quỹ gom từ sàn
+            for _ in range(_poisson(rng, 0.05 * (1 + 2.5 * max(-pressure, 0)))):
                 emit(at(), u.cex_wallet(), u.fund_wallet(), "ETH", rng.uniform(300, 6000))
-            if rng.random() < 0.03:  # nội bộ cùng quỹ — phải bị loại
+            if rng.random() < 0.03:
                 name = rng.choice(u.fund_names)
                 emit(at(), u.fund_wallet(name), u.fund_wallet(name), "ETH", rng.uniform(500, 5000))
-            if rng.random() < 0.04:  # quỹ → ví OTC / đối tác
+            if rng.random() < 0.04:
                 emit(at(), u.fund_wallet(), u.retail_wallet(), "ETH", rng.uniform(50, 2000))
-            if rng.random() < 0.012:  # dump NHIỀU BƯỚC: quỹ → ví trung gian mới → sàn trong 1–5 giờ
-                hop = _addr(f"hop:{seed}:{seq}")  # ví chưa gắn nhãn → né rule FUND_MM→CEX trực tiếp
+            if rng.random() < 0.012:
+                hop = _addr(f"hop:{seed}:{seq}")
                 t1, amount = at(), rng.uniform(400, 4000)
                 emit(t1, u.fund_wallet(), hop, "ETH", amount)
                 emit(
