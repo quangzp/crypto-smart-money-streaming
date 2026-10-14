@@ -3,8 +3,10 @@
 > Pin mọi thành phần trước đầu tuần 2. Sau freeze: chỉ viết artifact, không nâng version.
 > Đổi version sau freeze = hỏi cả team + ghi vào bảng "Thay đổi" cuối file.
 > Nguồn: `docs/design/infra-ram.md` (đo T1.4, 2026-09-28) · `pyproject.toml` 2 module · CI.
+>
+> **2026-10-14 — K8s dời về Phase 4 (plan.md AD4):** §1, §2, §6 là pin của **phase K8s** — giữ nguyên làm mốc, áp dụng lại ở T4.0a (manifest/values/`infra-ram.md` khôi phục từ commit `9dffb0f`). Môi trường hiện hành tuần 4–6: **§7 docker compose local**.
 
-## 1. Cluster & tooling (chốt từ T1.4)
+## 1. Cluster & tooling (chốt từ T1.4) — *phase K8s (T4.0a)*
 
 | Thành phần | Version | Ghi chú |
 |---|---|---|
@@ -15,7 +17,7 @@
 | Docker Desktop | 27.2.0 | WSL2, VM cap 12.4 GB |
 | StorageClass | `standard` (local-path) | ship sẵn kind ≥0.33 |
 
-## 2. Helm charts + images (catalog `bitnamilegacy` frozen)
+## 2. Helm charts + images (catalog `bitnamilegacy` frozen) — *phase K8s (T4.0a)*
 
 | Chart | Version | App |
 |---|---|---|
@@ -78,7 +80,7 @@ dependency từ đó phải qua review cả team.
 | test jobs | pytest trong `simulator/` và `platform/` |
 | docker job | build `platform/Dockerfile` |
 
-## 6. Monitoring stack (chốt tại T2.5, 2026-10-13)
+## 6. Monitoring stack (chốt tại T2.5, 2026-10-13) — *phase K8s (T4.0a); local dùng §7*
 
 Namespace riêng `monitoring` (không ăn quota `smart-money`). Values: `infra/helm/values-monitoring.yaml`,
 `values-loki.yaml`, `values-kafka-exporter.yaml`. Install idempotent trong `scripts/cluster-up.ps1` (bước 8a–8c).
@@ -97,6 +99,22 @@ Namespace riêng `monitoring` (không ăn quota `smart-money`). Values: `infra/h
   uid `sm-cp1`); datasource Prometheus uid `prometheus` + Loki (auto-provision kps).
 - Grafana dev: `kubectl -n monitoring port-forward svc/kps-grafana 3300:80` → http://127.0.0.1:3300 (admin/admin).
 
+## 7. Local stack — docker compose (môi trường chính tuần 4–6, từ 2026-10-14)
+
+File: `docker-compose.dev.yml` · runbook: `docs/design/local-run.md`. Stateful + observability trong compose; ứng dụng chạy trên host.
+
+| Service | Image pin | Profile | Ghi chú |
+|---|---|---|---|
+| kafka | `apache/kafka:4.0.0` | platform | KRaft 1 node; listener EXTERNAL `localhost:9092` (host) + INTERNAL `kafka:19092` (container) |
+| kafka-init | `apache/kafka:4.0.0` | platform | topic `transfers.v1` (12p), `transfers.v1.dlq` (1p), `alerts.v1` (3p) |
+| minio / minio-init | `minio/minio:RELEASE.2025-07-23T15-54-02Z` | platform | bucket `bronze`, `silver`, `gold` (`mc` kèm trong image) |
+| postgres | `postgres:17.4-alpine` | platform | db `smart_money` |
+| kafka-exporter | `danielqsj/kafka-exporter:v1.9.0` | observability | cùng image với phase K8s (§6) |
+| prometheus | `prom/prometheus:v3.5.0` | observability | scrape poller host `host.docker.internal:9100` + kafka-exporter; retention 6h |
+| grafana | `grafana/grafana:12.1.0` | observability | :3300, admin/admin; datasource uid `prometheus`; dashboard `infra/grafana/dashboards/` |
+
+Kafka/MinIO/Postgres cùng version app với chart §2 → hành vi khớp khi lên K8s. Prometheus/Grafana cùng dòng major với kube-prometheus-stack 92.3.0 (§6).
+
 ## Thay đổi
 
 - 2026-10-10: khởi tạo từ `infra-ram.md` §2 + pyproject; T1.6 thêm deltalake + pyarrow.
@@ -106,3 +124,5 @@ Namespace riêng `monitoring` (không ăn quota `smart-money`). Values: `infra/h
   cũ `pip install --upgrade ruff` tự đỏ khi ruff phát hành rule mới.
 - 2026-10-13: T2.5 thêm §6 monitoring stack (kps 92.3.0 / loki 7.3.0 /
   prometheus-kafka-exporter 4.0.0) + prometheus-client ≥0.21 (poller metrics).
+- 2026-10-14: K8s dời về Phase 4 — §1/§2/§6 thành pin phase K8s; thêm §7 local compose
+  (thêm prometheus v3.5.0 + grafana 12.1.0 thay kps ở local; không đổi version Kafka/MinIO/Postgres).

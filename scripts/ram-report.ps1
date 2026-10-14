@@ -9,6 +9,3 @@ $os = Get-CimInstance Win32_OperatingSystem
 docker info --format "- VM Total Memory: {{.MemTotal}}"
 "- Containers (docker stats --no-stream):"
 docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.CPUPerc}}"
-"## kubectl top"
-kubectl top node
-kubectl top pods -A --sort-by=memory

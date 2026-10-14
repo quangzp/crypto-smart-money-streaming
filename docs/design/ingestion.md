@@ -2,6 +2,8 @@
 
 > Code: `simulator/src/simulator/backfill/` (Bài 1) · `platform/src/smplatform/ingest/` (Bài 2).
 > Hợp đồng biên giới: `boundary-contract.md` v2.0. Cập nhật: 2026-10-10.
+>
+> **2026-10-14:** (1) contract **v3.0** đã duyệt — poller sẽ chuyển sang kéo theo khoảng block + consumer riêng ghi bronze (T3.0/T3.0b); tài liệu này mô tả bản v2 đang chạy. (2) **K8s dời về Phase 4** — tuần 4–6 poller chạy trên host với stack compose (`docs/design/local-run.md`); các mục nhắc pod/PVC/`kubectl` (D1, D3, §5, §6) áp dụng lại ở T4.0b, manifest tại commit `9dffb0f`.
 
 ## 1. Tổng quan đường dữ liệu
 
@@ -98,7 +100,8 @@ $env:ETHERSCAN_API_KEY=...  # hoặc .env
 python -m simulator.backfill.cli --addresses config/seed_addresses.yaml --db simulator.db --start-block <9-tuần-trước>
 uvicorn simulator.server.app:data_app --host 0.0.0.0 --port 8000
 
-# Bài 2 (cluster):
+# Bài 2 (local, tuần 4–6): xem docs/design/local-run.md §3.3
+# Bài 2 (cluster, Phase 4 — manifest khôi phục từ commit 9dffb0f):
 docker build -f platform/Dockerfile -t smplatform:0.1.0 .
 kind load docker-image smplatform:0.1.0 --name smart-money
 kubectl apply -f infra/k8s/poller-data-pvc.yaml -f infra/k8s/poller-deployment.yaml

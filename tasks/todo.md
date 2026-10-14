@@ -27,30 +27,57 @@
 - [x] Synthetic + replay thật chảy end-to-end trên K8s (nguồn → Kafka → stream → gold) · **✅ 2026-10-14**: mock server (host, loop replay) → poller (K8s, produced ~1.6M msgs vào `transfers.v1` 12 partitions) → stream Job **trong cluster** (`infra/k8s/stream-job.yaml` — Spark local[2], checkpoint MinIO `s3://silver/checkpoints/stream-silver`, kafka pkg + hadoop-aws qua SPARK_EXTRA_PACKAGES, image `smplatform:0.1.0-spark` từ `platform/Dockerfile.spark` — JRE17) → silver **161,914 rows** (vòng 1) → gold Job (`infra/k8s/gold-job.yaml`, MERGE idempotent) → **`g_alerts` bắt 2 alert THẬT từ backfill (Alameda→sàn $5M CRITICAL + $1.5M HIGH — khớp Risk #2: 4,555 sự kiện ≥$1M)** + `g_netflow` 302,093 rows · sản phẩm phụ CP1: fix Docker Desktop WSL2 thrash ×3 (restart cycle + scale poller 0 khi build), Binance 14 dense-block crawl → watermark advance surgical (`UPDATE poll_progress` qua exec), disk drain stream ~1.6M offsets
 - [x] Grafana thấy dòng chảy; cả team review · **✅ Grafana live 2026-10-14**: dashboard `sm-cp1` (8 panels) + datasource Prometheus/Loki — số thật: `sm_poller_transfers_produced_total` ~636k+, DLQ breakdown (invalid: amount>0 ×840, native-ETH token_address ×173), kafka topic offsets 12 partitions · **review cả team: hẹn CP review — deferred nhỏ**: stream job bị kill theo yêu cầu ở batch 273/~323 (~1.37M/1.61M offsets, còn ~240k msgs chưa drain — checkpoint `s3://silver/checkpoints/stream-silver` nguyên vẹn, resume = `kubectl apply -f infra/k8s/stream-job.yaml` chạy đến Complete rồi `kubectl apply -f infra/k8s/gold-job.yaml`, verify synthetic: `g_alerts` có dump_direct 0xf584f872→0x28c6c062 $5M + `g_netflow` window block_time 314186304 ±1.5M/−1.2M; ground truth đã verified ở T2.4 tầng transform)
 
-## Tuần 4–6 → CP2
+## Tuần 4–6 → CP2 (🔷 chạy LOCAL — không K8s)
 
-- [ ] T3.1 (B) Alert Job (Problem 1) + Label Registry + loại chuyển nội bộ
-- [ ] T3.2 (B) NetFlow Job (Problem 2) + determinism test + recovery drill tự động
-- [ ] T3.3 (C) Spark Batch: validation + alpha hit-rate + sweep + benchmark tuning trước/sau
+> 🔶 **Refactor 2026-10-14 (✅ ĐÃ DUYỆT — contract v3 + AD9/AD10):** tách đường nóng (Kafka → stream → Postgres/`alerts.v1` → push) khỏi đường lake/batch; ingest theo block (Data API v3); label registry tách khỏi seed list. Lý do + AD9/AD10 + chi tiết AC: `tasks/plan.md`. Đường găng: **T3.0 → T3.0b → T3.1**.
+>
+> 🔷 **K8s dời về tuần 7–8 (2026-10-14):** chốt luồng dữ liệu trên docker compose + host trước — runbook `docs/design/local-run.md`. Manifest K8s CP1 khôi phục từ commit `9dffb0f` ở T4.0a.
+
+- [x] 🔶 Duyệt refactor AD9/AD10 + contract v3 (cả 4 owner) · **✅ 2026-10-14**: `docs/design/boundary-contract.md` v3.0 + `docs/design/architecture.md` §2–§4, §10 cập nhật · #5 chốt: giữ `/v1/*` deprecated tới khi T3.0b verified
+- [x] 🔷 Gỡ K8s khỏi repo + dựng stack local · **2026-10-14**: xóa `infra/k8s`, `infra/helm`, `scripts/cluster-*`, `infra-ram.md` (khôi phục `9dffb0f`) · `docker-compose.dev.yml`: Kafka 2 listener (host `localhost:9092` — bản cũ advertise `kafka:9092`, host không kết nối được), `minio-init` tạo bucket bronze/silver/gold, topic `alerts.v1`, profile `observability` (Prometheus v3.5.0 + Grafana 12.1.0 :3300 + kafka-exporter) · dashboard `sm-cp1` → `infra/grafana/dashboards/` · runbook `docs/design/local-run.md` · ⚠️ chưa chạy thử `up` end-to-end (mới validate `compose config`)
+- [ ] 🔷 Chạy thử runbook `local-run.md` end-to-end trên stack local (smoke: synthetic ① ra `g_alerts`) — việc đầu tuần 4, ai rảnh trước
+- [ ] 🔶 Quyết Open Question #4 (stablecoin nạp sàn có tính "xả hàng"?) — câu hỏi nghiệp vụ, cả team
+- [ ] 🔶 T3.0 (A) Boundary contract v3: endpoint theo khoảng block + loop dịch thời gian + synthetic `block_time` thật (hiện = năm 1979) + lịch sử ví trung gian cho ③ ⛔ chặn T3.0b/T3.1
+- [ ] 🔶 T3.0b (B) Poller theo block (1 con trỏ, chỉ ghi Kafka) + consumer group ghi raw zone/bronze + 🔷 job làm sạch đổi nguồn Kafka → **bronze** (silver suy ra từ bronze, dựng lại được không cần Kafka)
+- [ ] T3.1 (B) Alert Job (Problem 1) — 🔶 **đường nóng**: đọc thẳng Kafka, enrich registry (broadcast giữ trong bộ nhớ, làm mới 10–15 phút / khi version đổi — **cấm stream-static join**), loại nội bộ, dedup → Postgres `provisional` + `alerts.v1` (🔷 **không ghi gold**) · AC thêm: p95 ≤ 30s @100x; ngưỡng config nạp lại không restart
+- [ ] T3.2 (B) NetFlow Job (Problem 2) + determinism test + recovery drill tự động — 🔶 đọc Kafka, output mode update → Postgres; freshness p95 ≤ 60s
+- [ ] 🔶 T3.3a (C) Label registry v2: eth-labels đầy đủ + heuristic deposit address + Delta SCD2 · AC: FUND_MM→CEX ≥$1M trên data thật > 0 (hiện = 0)
+- [ ] 🔶 T3.3b (C) Baseline z-score (median/MAD per entity × giờ) → broadcast vào stream (WS4)
+- [ ] 🔶 T3.3c (C) Đối soát provisional → final/retracted (cấm hạ cấp) + reliability %
+- [ ] T3.3d (C) Spark Batch: validation (GE toàn bộ gold) + benchmark tuning trước/sau trên job đối soát/nhãn/baseline — 🔷 phần alpha + sweep tách sang T4.7 (làm sau bài 1 + 2)
 - [ ] T3.4 (A) Late-arriving policy + DLQ inspect/replay tool
-- [ ] T3.5 (D) HPA + load test (replay 100x loop) + resource tuning
-- [ ] T3.6 (D) RBAC + Secrets + MinIO policy + TLS + audit log
+- [ ] 🔶 T3.7 (D) Đo độ trễ theo chặng (Kafka header + Prometheus histogram) + `docs/design/slo.md` · đo baseline trước T3.1
+- [ ] 🔶 T4.5 (D — 🔷 làm sớm tuần 5, local) Alert dispatcher: `alerts.v1` → Telegram + Streamlit, idempotent theo `alert_id`
+- [ ] 🔷 T3.5a (D) Load test local 10x/100x (loop replay epoch): throughput ceiling, latency p95 dưới burst, lag hồi phục — mốc so sánh cho T3.5 trên K8s
 
 ### ✅ Checkpoint 2 (cuối tuần 6)
 
 - [ ] Alert đúng trên synthetic ground truth (① bắt · ② loại · ③④ đúng)
-- [ ] Benchmark tuning có số trước/sau; HPA scale thật; security baseline đạt
+- [ ] Benchmark tuning có số trước/sau · ~~HPA scale thật; security baseline đạt~~ → 🔷 dời CP3
+- [ ] 🔶 Alert đi đường nóng, p95 đo được ≤ 30s; alert thật FUND_MM→CEX xuất hiện nhờ label registry v2
+- [ ] 🔷 Toàn bộ luồng chạy end-to-end trên local (checklist `local-run.md` §4) + load test local có số (T3.5a)
 
-## Tuần 7–8 → CP3
+## Tuần 7–8 → CP3 (🔷 K8s)
 
-- [ ] T4.1 (D) Drills: pod-kill (app + K8s), PVC backup/restore, node drain + DR runbook
-- [ ] T4.2 (B+C) Hot/cold policy (Postgres 30 ngày / Parquet cold) + Streamlit dashboard
+- [ ] 🔷 T4.0a (D) Cluster + stateful + monitoring trên K8s: khôi phục `9dffb0f`, thêm `alerts.v1`, dashboard ConfigMap sinh từ `infra/grafana/dashboards/*.json`, đo lại RAM
+- [ ] 🔷 T4.0b (B+D) Ứng dụng lên K8s theo AD9: poller (1 replica) · consumer bronze · SparkApplication stream · CronJob batch · dispatcher · Secrets — AC: kết quả khớp local trên cùng window
+- [ ] T3.5 (D) HPA + load test (replay 100x loop) + resource tuning — 🔶 HPA chuyển sang consumer ghi bronze (poller 1 replica, AD7 cập nhật); loop cần dịch thời gian (T3.0) · 🔷 chuyển từ tuần 4–6, so với mốc T3.5a
+- [ ] T3.6 (🔷 A+D) RBAC + Secrets + MinIO policy + TLS + audit log — 🔶 + ACL `alerts.v1`, role Postgres · 🔷 chuyển từ tuần 4–6; phần không cần K8s làm sớm trên local được
+- [ ] T4.1 (D) Drills: pod-kill (app + K8s), PVC backup/restore, node drain + DR runbook — 🔶 + drill kill alert stream giữa burst (Postgres không trùng/mất)
+- [ ] T4.2 (B+C) Hot/cold policy (Postgres 30 ngày / Parquet cold) + Streamlit dashboard — 🔶 hot/cold chỉ còn retention, không nằm trên đường alert; hiển thị provisional/final/retracted · 🔷 mục "độ tin cậy tín hiệu" thêm sau T4.7
 - [ ] T4.3 (All) RCA post-mortem từ failure tiêm có chủ đích
 - [ ] T4.4 (D) Grafana alert rules → Telegram/email
+
+**🔷 Bài toán 3 — alpha (bắt đầu khi CP2 đạt, chạy local hoặc K8s đều được):**
+
+- [ ] 🔷 T4.6 (C) Thu chuỗi giá theo phút/giờ → `gold/prices` (MERGE token × timestamp, không điền giá tương lai)
+- [ ] 🔷 T4.7 (C) Alpha: hit-rate sau alert `final` (1h/4h/24h) vs baseline ngẫu nhiên + sweep ngưỡng (tĩnh vs z-score) → `gold/alpha` + Postgres (dashboard) + báo cáo CSV/markdown → team duyệt → `config/gold.yaml` → stream nạp lại
 
 ### ✅ Checkpoint 3 (cuối tuần 8)
 
 - [ ] Kill-pod + restore + HPA chạy live trước cả team
+- [ ] 🔷 Pipeline trên K8s cho kết quả khớp local; security baseline đạt
+- [ ] 🔷 Bài toán 3: báo cáo hit-rate + sweep ngưỡng (đo Success Metric #5)
 
 ## Tuần 9 — Docs + tự chấm
 

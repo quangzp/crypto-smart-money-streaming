@@ -6,7 +6,7 @@ Nền tảng dữ liệu streaming end-to-end giám sát dòng tiền on-chain c
 
 ## Tổng quan kiến trúc
 
-Hệ thống tách thành **2 module độc lập** trong một monorepo, tiếp xúc nhau duy nhất qua **Data API v1** (HTTP contract):
+Hệ thống tách thành **2 module độc lập** trong một monorepo, tiếp xúc nhau duy nhất qua **Data API v3** (HTTP contract, transfer theo khoảng block):
 
 ```mermaid
 flowchart TB
@@ -15,15 +15,17 @@ flowchart TB
         BF["Backfill CLI<br/>Etherscan thật · pace ≤5 req/s"] --> DB[(SQLite<br/>canonical + raw)]
         DB --> MS["Mock Data API server<br/>+ virtual clock 1x/10x/100x"]
     end
-    subgraph S2["Platform (Bài 2) · Kubernetes"]
+    subgraph S2["Platform (Bài 2) · docker compose local → Kubernetes (Phase 4)"]
         direction LR
-        IN["Poller Ingestion<br/>quality gate · raw zone · bronze"] --> K["Kafka transfers.v1"]
-        K --> SP["Spark Structured Streaming<br/>Alert + NetFlow · exactly-once"]
-        SP --> LH["Delta Lakehouse<br/>silver → gold"]
-        LH --> SB["Spark Batch<br/>validation · alpha · tuning"]
-        SB --> SV["Postgres + Streamlit"]
+        IN["Poller theo block<br/>quality gate → Kafka"] --> K["Kafka transfers.v1"]
+        K --> SP["Spark Structured Streaming<br/>Alert + NetFlow (đường nóng)"]
+        SP --> SV["Postgres + alerts.v1<br/>→ Streamlit / Telegram"]
+        K --> LH["Delta Lakehouse<br/>bronze → silver → gold"]
+        LH --> SB["Spark Batch<br/>đối soát · nhãn · baseline · alpha"]
+        SB --> SV
+        SB -.->|"nhãn + baseline"| SP
     end
-    MS -.->|"Data API v1 (HTTP)"| IN
+    MS -.->|"Data API v3 (HTTP)"| IN
 ```
 
 **Nguyên tắc biên giới:** Platform không biết (và không cần biết) phía sau Data API là mock server hay Etherscan thật — đường code ingestion giống hệt production. Hợp đồng: [`docs/design/boundary-contract.md`](docs/design/boundary-contract.md).
@@ -39,7 +41,7 @@ flowchart TB
 | `contracts/` | Schema pydantic dùng chung |
 | `config/seed_addresses.yaml` | Danh bạ ~100–300 ví có nhãn từ `eth-labels` (FUND_MM / CEX / OTHER) |
 
-### 2. `platform/` — Data Platform (trên K8s)
+### 2. `platform/` — Data Platform (local docker compose; K8s ở Phase 4)
 | Thành phần | Vai trò |
 |---|---|
 | `ingest/` | Poller đọc Data API v1 → quality gate → raw zone + bronze → Kafka `transfers.v1` |
@@ -61,8 +63,8 @@ flowchart TB
 | Messaging | Apache Kafka 4.0 (`transfers.v1` + DLQ) |
 | Compute | Spark 3.5 (Structured Streaming + PySpark) · Java 17 |
 | Storage | Delta Lake · MinIO (S3) · SQLite (simulator) · Postgres 17 (serving) |
-| Platform | Kubernetes kind/k3d · Helm (Bitnami) · HPA |
-| Observability | kube-prometheus-stack · Loki · Grafana |
+| Platform | docker compose (tuần 4–6) → Kubernetes kind/k3d · Helm (Bitnami) · HPA (Phase 4) |
+| Observability | Prometheus · Grafana · kafka-exporter (local) → kube-prometheus-stack · Loki (Phase 4) |
 | Serving | Streamlit |
 
 ## Cấu trúc repo
@@ -71,14 +73,14 @@ flowchart TB
 ├── simulator/          # Bài 1 — Data Simulator (chạy trên host, không Docker)
 │   ├── src/simulator/  # backfill · seeding · server · clock · db
 │   └── tests/          # golden fixtures data_api_v1
-├── platform/           # Bài 2 — Data Platform (chạy trên K8s)
-│   ├── src/smplatform/ # ingest · stream · batch · serve · contracts
+├── platform/           # Bài 2 — Data Platform (local compose; K8s ở Phase 4)
+│   ├── src/smplatform/ # ingest · stream · gold · batch · serve · contracts
 │   └── tests/          # golden fixtures transfer_v1
-├── config/             # seed_addresses.yaml (danh bạ ví dùng chung)
-├── infra/              # k8s manifests + helm values (Kafka/MinIO/Postgres)
-├── docs/design/        # architecture · boundary-contract · infra-ram
-├── scripts/            # cluster-up/down (kind), ram-report
-└── docker-compose.dev.yml
+├── config/             # seed_addresses.yaml (danh bạ ví dùng chung), gold.yaml
+├── infra/              # prometheus + grafana (local); k8s/helm khôi phục ở Phase 4 (commit 9dffb0f)
+├── docs/design/        # architecture · boundary-contract · local-run · gold · streaming · ingestion
+├── scripts/            # setup-spark-windows, ram-report, build fixtures
+└── docker-compose.dev.yml  # Kafka · MinIO · Postgres (+ observability)
 ```
 
 ## Chạy nhanh
@@ -86,24 +88,25 @@ flowchart TB
 ```bash
 # Bài 1 — Simulator (không cần Docker)
 ETHERSCAN_API_KEY=... python -m simulator.backfill.cli --addresses config/seed_addresses.yaml
-uvicorn simulator.server.app:data_app --port 8000     # data plane
-uvicorn simulator.server.app:control_app --port 8001  # control plane (clock)
+python -m simulator.server.run --db simulator.db     # :8000 data + :8001 control, chung clock
 
-# Bài 2 — Platform (dev stack không cần K8s)
-docker compose --profile platform up -d   # Kafka 4.0 · MinIO · Postgres 17
+# Bài 2 — Platform (local: stateful trong compose, ứng dụng chạy trên host)
+docker compose -f docker-compose.dev.yml --profile platform --profile observability up -d
+#   Kafka localhost:9092 · MinIO :9000/:9001 · Postgres :5432 · Prometheus :9090 · Grafana :3300
 
 # Test
 pytest
 ```
 
-Cluster K8s đầy đủ: `./scripts/cluster-up.sh` (kind) → Helm install qua `infra/helm/`.
+Runbook end-to-end (poller → Kafka → stream → silver → gold, checklist kiểm tra): [`docs/design/local-run.md`](docs/design/local-run.md).
+K8s (bắt buộc theo môn học) làm ở **Phase 4 (tuần 7–8)** sau khi luồng dữ liệu đã chốt trên local — manifest CP1 khôi phục từ commit `9dffb0f`.
 
 ## Tài liệu
 
 - [`BUSINESS.md`](BUSINESS.md) — đặc tả bài toán nghiệp vụ
 - [`docs/design/architecture.md`](docs/design/architecture.md) — kiến trúc chi tiết + mapping 11 yêu cầu rubric
-- [`docs/design/boundary-contract.md`](docs/design/boundary-contract.md) — hợp đồng Data API v1
-- [`docs/design/infra-ram.md`](docs/design/infra-ram.md) — ngân sách RAM cluster
+- [`docs/design/boundary-contract.md`](docs/design/boundary-contract.md) — hợp đồng Data API v3
+- [`docs/design/local-run.md`](docs/design/local-run.md) — chạy luồng dữ liệu end-to-end trên local (không K8s)
 - [`tasks/plan.md`](tasks/plan.md) — kế hoạch triển khai 10 tuần
 
 ---

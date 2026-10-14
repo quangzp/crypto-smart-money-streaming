@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: smart-money
-  labels:
-    app.kubernetes.io/part-of: smart-money-platform
