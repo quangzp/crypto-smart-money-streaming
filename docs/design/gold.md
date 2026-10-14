@@ -1,90 +1,164 @@
-# Gold Modeling — silver → gold (AD8, chốt 2026-10-13)
+# Gold Modeling — silver → gold (AD8 2026-10-13 · cập nhật AD9/AD10 2026-10-14)
 
-> Thiết kế layer gold theo `plan.md` T2.4/T3.1–T3.3, `BUSINESS.md` §3–§4/§7,
-> `architecture.md` §3/§9.2. Ba quyết định AD8 ở cuối file. Code:
+> Thiết kế layer gold theo `plan.md` (T2.4, T3.1–T3.3, T4.6–T4.7), `BUSINESS.md` §3–§4/§7,
+> `architecture.md` §3/§9.2/§10. Quyết định ở §6. Code hiện có:
 > `platform/src/smplatform/gold/` (T2.4 — batch transform + GE suite).
+>
+> **Cập nhật 2026-10-14:** gold là đầu ra **duy nhất của đường chính xác** — chỉ batch ghi;
+> stream **không ghi** gold và **chỉ đọc** nhóm bảng tham chiếu (§1B). Bản `provisional`
+> chỉ nằm ở kho phục vụ (Postgres). Trạng thái tín hiệu trong gold: `final` | `retracted`.
+> Mục đánh dấu *(chưa code)* là thiết kế đích — T2.4 hiện mới hiện thực §1A ở dạng tối thiểu.
 
-## 1. Bảng
+## 0. Vị trí của gold trong kiến trúc
 
-### 1.1. `g_label_registry` — dimension enrich (không phải đầu ra, bảng DIM)
+```
+silver ─► Spark batch ─► GOLD ─┬─► (A) Kết quả final ──► Postgres (ghi đè final / retracted)
+                               ├─► (B) Bảng tham chiếu ─► Spark Streaming (đọc định kỳ, broadcast)
+                               └─► (C) Phân tích ──────► Postgres + báo cáo   [bài toán 3 — làm sau]
+```
 
-Nguồn `config/seed_addresses.yaml` (50 ví, seed v2). `entity_name` trong YAML
-đã chuẩn hóa ("Binance" chứ không "Binance 14" — tag gốc giữ ở `source_tag`).
+| Bảng (`s3://gold/…`) | Nhóm | Batch ghi | Stream đọc | Postgres nhận | Task |
+|---|---|---|---|---|---|
+| `alerts` | A | ✓ | ✗ | ✓ `final` / `retracted` | T2.4 → T3.3c |
+| `netflow`, `netflow_by_token` | A | ✓ | ✗ | ✓ `final` / `retracted` | T2.4 → T3.3c |
+| `label_registry` | B | ✓ | ✓ | tùy chọn (hiển thị tên) | T3.3a |
+| `baseline` | B | ✓ | ✓ | ✗ | T3.3b |
+| `prices`, `alpha`, `threshold_sweep` | C | ✓ | ✗ | ✓ hit-rate tổng hợp | T4.6, T4.7 |
 
-| cột | ghi chú |
-|---|---|
-| address | PK, lowercase 0x…40 |
-| entity_name, entity_type | `entity_type ∈ {FUND_MM, CEX, OTHER}` |
-| entity_key | = `normalize(entity_name)`: cắt đuôi số (`"Binance 14"`→`"Binance"`) — phòng khi nguồn sau này có hậu tố |
-| source_label, source_tag | nguyên gốc eth-labels |
-| label_version | int, mặc định 1 — version hóa khi registry đổi |
+Không lưu cột wall-clock trong gold (row deterministic — AC T3.2). Lineage dùng
+`source_silver_version` (version Delta của silver mà batch đã đọc) — deterministic với cùng input.
 
-Broadcast join vào from và to của silver (bảng nhỏ, join const).
+## 1A. Kết quả final — bài toán 1 & 2
 
-### 1.2. `g_alerts` — Bài toán 1, event-level (stream T3.1 ghi provisional; batch T2.4 recompute `final`)
+### 1A.1. `g_alerts` — Bài toán 1, event-level
 
 Grain: 1 row = 1 transfer khớp rule. Rule (BUSINESS §3.2):
 `from_entity_type = FUND_MM ∧ to_entity_type = CEX ∧ value_usd ≥ threshold_usd`
-∧ `from_entity_key ≠ to_entity_key` (loại nội bộ).
+∧ `from_entity_key ≠ to_entity_key` (loại nội bộ). `CEX` gồm cả **deposit address**
+(§1B.1 — đúng định nghĩa "Hot/Deposit Wallets" BUSINESS §2.1).
 
 | cột | kiểu | ghi chú |
 |---|---|---|
-| alert_id | string | MERGE key = `dedup_key` silver → idempotent |
+| alert_id | string | MERGE key = `dedup_key` silver → idempotent; trùng khóa với bản `provisional` ở Postgres |
 | tx_hash, log_index | string, long | trace về silver/bronze |
 | block_time, date | long, string | event-time; partition `date` |
 | from_address, from_entity_key, from_entity_name | string | phía FUND_MM |
-| to_address, to_entity_key, to_entity_name | string | phía CEX |
+| to_address, to_entity_key, to_entity_name | string | phía CEX (hot wallet hoặc deposit) |
 | token_symbol, amount, amount_raw, price_usd, value_usd | | detail BUSINESS §3.3 |
-| threshold_usd | double | snapshot ngưỡng lúc cháy (audit sweep) |
-| severity | string | `HIGH` / `CRITICAL` — băng AD8(2): CRITICAL = `value_usd ≥ absolute_critical_usd (5,000,000) ∨ z_score ≥ 3` |
-| z_score | double nullable | baseline adaptive (WS4) — null khi chưa có baseline ⇒ severity chỉ theo băng tuyệt đối |
+| threshold_usd | double | snapshot ngưỡng lúc tính (audit sweep) |
+| severity | string | `HIGH` / `CRITICAL` — AD8(2): CRITICAL = `value_usd ≥ absolute_critical_usd (5,000,000) ∨ z_score ≥ 3` |
+| z_score | double nullable | từ `g_baseline` (§1B.2); null khi entity chưa đủ lịch sử ⇒ severity chỉ theo băng tuyệt đối. *(T2.4 hiện luôn null)* |
 | detection_rule | string | `static_threshold` / `adaptive_zscore` — rule nào quyết định severity |
-| signal_state | string | `provisional` (stream) / `final` (batch recompute) |
-| label_version | int | bản registry dùng lúc enrich |
+| signal_state | string | `final` / `retracted` (§2.3). *(T2.4 hiện chỉ ghi `final`)* |
+| retract_reason | string nullable | *(chưa code — T3.3c)* `label_changed` / `price_revised` / `below_threshold` / `not_cex_destination` / `same_entity` — null khi `final` |
+| from_label_version, to_label_version | long | *(chưa code — T3.3c)* version SCD2 của nhãn hai phía **tại `block_time`**. T2.4 hiện có một cột `label_version` (chỉ phía from) |
+| source_silver_version | long | *(chưa code — T3.3c)* version Delta của silver dùng để tính |
 
-Không lưu cột wall-clock ⇒ row deterministic (AC T3.2). Message hiển thị
-("Cảnh báo áp lực bán tháo…") render ở serving, không lưu.
+Message hiển thị ("Cảnh báo áp lực bán tháo…") render ở serving, không lưu.
 
-### 1.3. `g_netflow` — Bài toán 2, tổng USD (AD8(1): tách bảng, không có row `'ALL'`)
+### 1A.2. `g_netflow` — Bài toán 2, tổng USD (AD8(1): tách bảng, không có row `'ALL'`)
 
 Grain: `(entity_key, window_start_ts)`. Cửa sổ trượt Δt=10p, bước 1p
 (`config/gold.yaml`): mỗi phút 1 row/entity, `window = [start, start+600s)`.
 
 | cột | ghi chú |
 |---|---|
-| entity_key, entity_type | từ registry |
+| entity_key, entity_type | từ `g_label_registry` tại `block_time` |
 | window_start_ts, window_minutes | long PK, int (10) |
 | inflow_usd, outflow_usd, netflow_usd | `netflow = inflow − outflow` (exact, GE check) |
 | tx_in_count, tx_out_count | đếm transfer |
-| signal_state | provisional / final như g_alerts |
+| signal_state, retract_reason | như `g_alerts`; cửa sổ bị rút khi đối soát không còn giao dịch nào thuộc entity |
+| source_silver_version | như `g_alerts` *(chưa code)* |
 
 Event nội bộ (from và to cùng entity_key) góp **cả hai chiều** → tự triệt tiêu
-đúng BUSINESS §4.3. Không cột wall-clock.
+đúng BUSINESS §4.3. Không partition (chốt 2026-10-14 — chưa cần ở quy mô hiện tại; xem lại khi có số đo T3.3d).
 
-### 1.4. `g_netflow_by_token` — AD8(1): bảng riêng per-token
+### 1A.3. `g_netflow_by_token` — AD8(1): bảng riêng per-token
 
 Grain `(entity_key, token_symbol, window_start_ts)` — cùng công thức, thêm chiều
 token (ETH/USDT/USDC/WBTC). KHÔNG có rollup `'ALL'`; tổng = đọc `g_netflow`.
 GE check chéo 2 bảng: `Σ by_token(netflow_usd) == g_netflow.netflow_usd` theo
-(entity, window).
+(entity, window). Cột trạng thái/lineage như `g_netflow`.
 
-### 1.5. Bảng batch cuối ngày (T3.3 — chưa code ở T2.4)
+### 1A.4. Alert bị loại — KHÔNG có bảng (AD8(3))
 
-| bảng | grain | nội dung |
-|---|---|---|
-| (reconcile) | — | batch recompute đè `signal_state='final'` (MERGE cùng key); % khớp provisional = reliability ≥95% (Success Metric #4) |
-| `g_entity_holdings` | (entity, token, date) | snapshot phục vụ `exposure_pct` (WS6) |
-| `g_alpha_report` | (alert_id, horizon) | hit-rate vs baseline, xuất CSV + markdown (T3.3) |
-| `g_threshold_sweep` | (threshold, mode) | băng severity/adaptive vs static (T3.3) |
+Metric `alerts_suppressed_total{reason=...}` + log, lý do trên candidate
+"FUND_MM && value ≥ threshold": `same_entity` (đích cùng entity_key — kịch bản ②),
+`not_cex_destination` (đích không phải CEX). Cả stream (T3.1) lẫn batch phát metric này.
+Silver giữ đủ dữ liệu để tái lập. Khác với `retracted`: alert bị loại là **chưa từng**
+thành alert; `retracted` là alert đã phát (`provisional` hoặc `final` trước đó) rồi bị rút.
 
-### 1.6. Alert bị loại — KHÔNG có bảng (AD8(3))
+## 1B. Bảng tham chiếu — "hợp đồng" giữa batch và stream (AD10)
 
-Metric `alerts_suppressed_total{reason=...}` + log, hai lý do trên candidate
-"FUND_MM && value ≥ threshold": `same_entity` (đích cùng entity_key — kịch bản
-②), `not_cex_destination` (đích OTHER — kịch bản ③ leg1). Silver giữ đủ dữ
-liệu để tái lập bất cứ lúc nào.
+Ghi bởi batch, đọc bởi **driver** của Spark Streaming lúc khởi động và khi làm mới
+(quá 10–15 phút **hoặc** version Delta đổi), broadcast xuống executor. Ràng buộc:
 
-## 2. Transform (T2.4, batch Spark — nền cho stream T3.1/T3.2)
+- **Nhỏ** (< 10 MB) để broadcast; stream chỉ đọc bản ghi `is_current = true`.
+- **Ghi nguyên khối** theo version Delta — stream không bao giờ đọc bảng đang ghi dở.
+- **Cấm stream-static join** với các bảng này (Delta đọc lại bảng tĩnh mỗi micro-batch).
+- Batch chết → stream dùng bản gần nhất; độ trễ nhãn 10–15 phút được đối soát (§2.3) sửa lại.
+
+### 1B.1. `g_label_registry` — SCD2 theo event-time *(chưa code — T3.3a)*
+
+Thay nguồn hiện tại (`config/seed_addresses.yaml`, 50 ví, `label_version = 1` cố định).
+Nguồn mới: toàn bộ ví đã gán nhãn trong eth-labels (tái dùng logic
+`simulator/scripts/build_seed_addresses.py`) + **deposit address do batch suy ra** + nhãn tay.
+
+| cột | ghi chú |
+|---|---|
+| address | lowercase 0x…40; **duy nhất trong các bản ghi `is_current`** |
+| entity_key, entity_name, entity_type | `entity_type ∈ {FUND_MM, CEX, OTHER}`; `entity_key = normalize(entity_name)` (cắt đuôi số `"Binance 14"`→`"Binance"`). Deposit address mang `entity_key` của sàn mà nó chuyển tiếp tới |
+| label_source | `eth-labels` / `deposit_heuristic` / `manual` |
+| confidence | 0–1; `eth-labels`/`manual` = 1.0; `deposit_heuristic` theo số lần chuyển tiếp vào hot wallet CEX |
+| source_label, source_tag | nguyên gốc eth-labels (null với deposit_heuristic) |
+| label_version | long, tăng mỗi khi nhãn của address đổi |
+| valid_from_ts, valid_to_ts | **event-time** (`block_time`, unix s): nhãn có hiệu lực cho giao dịch có `block_time ∈ [valid_from_ts, valid_to_ts)`; `valid_to_ts` null = đang hiệu lực |
+| is_current | `valid_to_ts IS NULL` |
+
+- **Heuristic deposit address** (tham số trong `config/gold.yaml`): address không có nhãn, nhận
+  tiền từ bên ngoài rồi chuyển tiếp vào hot wallet của **một** sàn ≥ N lần trong T giờ ⇒ nhãn
+  `CEX`, `entity_key` = sàn đó, `valid_from_ts` = `block_time` của lần chuyển tiếp thứ N.
+- **Tra nhãn**: stream dùng bản `is_current`; batch đối soát dùng **as-of join** theo `block_time`
+  — giao dịch được gán nhãn có hiệu lực **tại thời điểm xảy ra**.
+
+### 1B.2. `g_baseline` — ngưỡng động z-score *(chưa code — T3.3b)*
+
+| cột | ghi chú |
+|---|---|
+| entity_key, hour_of_day | PK; giờ UTC 0–23 |
+| median_usd, mad_usd | median / MAD giá trị nạp sàn theo giờ, cửa sổ lịch sử `window_days` |
+| sample_days | số ngày có dữ liệu — dưới ngưỡng tối thiểu ⇒ không phát z-score (null) |
+| window_days, computed_through_ts | cửa sổ tính (30–90 ngày) + event-time cuối cùng đã tính |
+
+`z = (value_usd − median_usd) / (1.4826 · mad_usd)`; điền vào `g_alerts.z_score` (batch) và
+alert `provisional` (stream).
+
+## 1C. Phân tích — bài toán 3 *(chưa code — Phase 4, làm sau khi bài 1 + 2 xong)*
+
+| bảng | grain | nội dung | task |
+|---|---|---|---|
+| `g_prices` | (token, ts_minute) | chuỗi giá theo phút/giờ — **tách khỏi** giá daily ở poller (giá daily chỉ dùng tính `value_usd`); không điền giá tương lai | T4.6 |
+| `g_alpha` | (alert_id, horizon) | lợi suất sau alert `final` ở các horizon (1h/4h/24h), cờ hit, so với baseline thời điểm ngẫu nhiên | T4.7 |
+| `g_threshold_sweep` | (threshold, mode) | hit-rate + số alert theo ngưỡng tĩnh vs z-score → đo Success Metric #5 | T4.7 |
+
+Đầu ra: hit-rate tổng hợp vào Postgres (dashboard "độ tin cậy tín hiệu") + báo cáo CSV/markdown
+→ team duyệt → `config/gold.yaml` → stream nạp lại ngưỡng.
+
+`g_entity_holdings` (WS6, exposure %) — **chưa có trong kế hoạch**, nằm trong thứ tự cắt (architecture §9.2).
+
+## 2. Batch job ghi gold
+
+### 2.1. Thứ tự chạy mỗi chu kỳ
+
+```
+silver ─► (1) label_registry (T3.3a) ─► (2) baseline (T3.3b) ─► (3) đối soát alerts/netflow (T3.3c)
+                                                                         │
+g_prices (T4.6) ─────────────────────────────────────────────────────────┴─► (4) alpha (T4.7, sau)
+```
+
+(3) phụ thuộc (1) để tra nhãn as-of và (2) để điền `z_score`.
+
+### 2.2. Transform (T2.4 — code dùng chung với stream)
 
 ```
 silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
@@ -93,11 +167,25 @@ silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
                                                    └───► g_netflow_by_token
 ```
 
+- **Một logic, hai đường:** `gold/transform.py` (rule alert, severity, `enrich`) được stream T3.1
+  tái dùng ⇒ `provisional` và `final` tính bằng cùng code; khác biệt chỉ đến từ dữ liệu (trễ,
+  nhãn đổi, giá sửa) — nền tảng để reliability % có nghĩa.
 - **Window grid**: event tại τ góp vào mọi `start` trên lưới 60s với
   `start ∈ (τ−600s, τ]` ⇒ ≤10 window/event; đủ để tái lập mọi cửa sổ trượt.
-- **Idempotent**: ghi bằng Delta MERGE cùng cơ chế silver (`merge_insert`).
-- **Severity**: `z_score` null ở T2.4 (chưa có baseline) ⇒ chỉ băng tuyệt đối;
-  cột sẵn sàng cho WS4.
+- **Severity**: `z_score` null cho tới khi có `g_baseline` ⇒ chỉ băng tuyệt đối.
+
+### 2.3. Đối soát và rút lại (T3.3c)
+
+- **Ghi:** Delta MERGE upsert theo khóa (`alert_id`; `(entity_key, window_start_ts)`;
+  `(entity_key, token_symbol, window_start_ts)`). Batch là **writer duy nhất** của gold ⇒
+  `whenMatchedUpdateAll` an toàn.
+- **Rút lại bằng trạng thái, không xóa:** batch so kết quả mới với gold hiện có — row có ở lần trước
+  nhưng không còn trong kết quả mới ⇒ cập nhật `signal_state = 'retracted'` + `retract_reason`;
+  row giữ lại để đếm được (reliability %, audit). Row `retracted` xuất hiện lại ở lần sau ⇒ về `final`.
+- **Đẩy sang Postgres:** MERGE `final` / `retracted` vào kho phục vụ; Postgres áp quy tắc
+  **cấm hạ cấp** (`final`/`retracted` không bị `provisional` của stream ghi đè — AD8 cập nhật).
+- **Reliability %** = alert `provisional` giữ nguyên khi thành `final` / tổng alert `provisional`
+  (mẫu số gồm cả `retracted`) — Success Metric #4 (≥ 95%).
 
 ## 3. GE validation suite (`gold/validation.py`, chạy trong CI)
 
@@ -106,35 +194,61 @@ scale skeleton là đủ, giữ pipeline không cần JVM khi validate):
 
 - `g_alerts`: key non-null + unique; `from_entity_type='FUND_MM'`;
   `to_entity_type='CEX'`; `value_usd ≥ threshold_usd`; `from_entity_key ≠ to_entity_key`;
-  `severity ∈ {HIGH, CRITICAL}`; `signal_state ∈ {provisional, final}`.
+  `severity ∈ {HIGH, CRITICAL}`; `signal_state ∈ {final, retracted}` *(T2.4 hiện cho phép
+  `{provisional, final}` — đổi ở T3.3c)*; `retract_reason` non-null ⇔ `retracted`.
 - `g_netflow`: key non-null + unique; `netflow_usd == inflow_usd − outflow_usd`
   (cột phái sinh `netflow_delta` rồi ExpectColumnPairValuesToBeEqual);
   `window_minutes = 10`.
 - `g_netflow_by_token`: như trên + `token_symbol` trong whitelist.
+- `g_label_registry` *(T3.3a)*: `address` unique trong `is_current`; khoảng
+  `[valid_from_ts, valid_to_ts)` của cùng address không chồng nhau; `entity_type` ∈ enum;
+  `label_source` ∈ enum; `confidence ∈ [0, 1]`.
+- `g_baseline` *(T3.3b)*: `mad_usd ≥ 0`; `hour_of_day ∈ [0, 23]`; PK unique.
 - AC T2.4 "GE bắt được fixture lỗi": suite trả `success=False` khi bơm row phá
-  rule (severity lạ, value dưới ngưỡng, netflow lệch) —
-  `tests/test_gold_validation.py`.
+  rule (severity lạ, value dưới ngưỡng, netflow lệch) — `tests/test_gold_validation.py`.
 
-## 4. Ground truth synthetic (AC "gold có dữ liệu sau khi replay")
+## 4. Ground truth synthetic
 
-Nguồn sự thật: `config/expected_outputs.json` (T1.5) — 4 kịch bản. Test đọc
-trực tiếp file JSON này (không import module simulator — tách module, CI platform
-không cài simulator):
+Nguồn sự thật: `config/expected_outputs.json` (T1.5). Test đọc trực tiếp file JSON này
+(không import module simulator — CI platform không cài simulator).
 
-- ① dump_direct $5M USDT Jump→Binance ⇒ `g_alerts` có row, `CRITICAL`.
-- ② internal_transfer Jump→Jump $5M ⇒ KHÔNG alert; metric suppressed
-  `same_entity` +1.
-- ③ dump_via_intermediary FUND_MM→OTHER→CEX: base rule không bắt chân nào
-  (leg1 FUND_MM→OTHER, leg2 OTHER→CEX — tag ground truth `ALERT` cho leg2
-  thuộc multi-hop WS5, P1) ⇒ assert không false-alert leg1; WS5 xử lý phần còn lại.
+> **Đổi ở T3.0:** (a) `block_time` synthetic theo thang thời gian thật của vị trí block (hiện
+> `block_number × 12` → năm 1977–1979, stream có watermark sẽ bỏ); (b) **một nguồn đáp án duy nhất**
+> — hiện có 2 bản lệch nhau (`config/expected_outputs.json` vs
+> `tests/fixtures/synthetic_v1/expected_outputs.json`); (c) kỳ vọng ③ đổi như dưới.
+
+- ① dump_direct $5M USDT Jump→Binance ⇒ `g_alerts` có row, `CRITICAL`, `final`.
+- ② internal_transfer Jump→Jump $5M ⇒ KHÔNG alert; metric suppressed `same_entity` +1.
+- ③ dump_via_intermediary FUND_MM→X→CEX:
+  - *Hiện tại (T2.4):* X là ví `OTHER` không có lịch sử ⇒ base rule không bắt chân nào; assert không false-alert leg1.
+  - **Đích (T3.0 + T3.3a):** synthetic bổ sung lịch sử X chuyển tiếp vào Binance ≥ N lần ⇒ heuristic
+    gán X = `CEX`, `entity_key = Binance` (deposit) ⇒ **leg1 FUND_MM→X = ALERT**; leg2 X→Binance hot wallet
+    = cùng entity ⇒ bị loại `same_entity` (không trùng alert).
 - ④ mixed_flow: `netflow_windows` trong JSON (W1 +1.5M, W2 −1.2M) phải khớp
   cửa sổ lưới `g_netflow` tại `window_start` tương ứng; cộng thêm alert HIGH
   từ $1.5M FUND_MM→CEX.
 
-## 5. AD8 — ba quyết định chốt 2026-10-13
+## 5. Bố cục lưu trữ
+
+`s3://gold/` (MinIO, Delta): `alerts` (partition `date`) · `netflow` · `netflow_by_token` ·
+`label_registry` · `baseline` · *(sau)* `prices` · `alpha` · `threshold_sweep`. Đường dẫn
+`label_registry`/`baseline`/`prices`/`alpha` chốt khi code T3.3a/T3.3b/T4.6/T4.7.
+
+## 6. Quyết định
+
+**AD8 — chốt 2026-10-13:**
 
 1. Netflow **tách 2 bảng** (`g_netflow` tổng USD, `g_netflow_by_token`
    per-token) — không dùng row `'ALL'`; consumer chọn bảng, không lọc cột.
 2. Severity hybrid: `CRITICAL = (value_usd ≥ 5,000,000) ∨ (z_score ≥ 3)`;
    `HIGH` = còn lại; mọi ngưỡng trong `config/gold.yaml`.
 3. Suppressed chỉ log metric — không bảng; silver là audit trail.
+
+**Cập nhật 2026-10-14 (AD9/AD10, `plan.md`):**
+
+4. Gold chỉ do batch ghi; stream không ghi gold, chỉ đọc nhóm bảng tham chiếu (§1B).
+5. Trạng thái trong gold: `final` | `retracted`; **rút lại bằng đổi trạng thái, không xóa row** (§2.3).
+6. Lineage `source_silver_version` trên các bảng kết quả (không dùng wall-clock).
+7. `g_label_registry` là **SCD2 theo event-time** (`block_time`); batch tra nhãn as-of, stream dùng `is_current`.
+8. `g_netflow` **chưa partition** — xem lại khi có số đo T3.3d.
+9. Kỳ vọng kịch bản ③ đổi thành ALERT ở leg1 khi ví trung gian được gán nhãn deposit (cần sửa synthetic ở T3.0).
