@@ -31,10 +31,11 @@
 
 > 🔶 **Refactor 2026-10-14 (✅ ĐÃ DUYỆT — contract v3 + AD9/AD10):** tách đường nóng (Kafka → stream → Postgres/`alerts.v1` → push) khỏi đường lake/batch; ingest theo block (Data API v3); label registry tách khỏi seed list. Lý do + AD9/AD10 + chi tiết AC: `tasks/plan.md`. Đường găng: **T3.0 → T3.0b → T3.1**.
 >
-> 🔷 **K8s dời về tuần 7–8 (2026-10-14):** chốt luồng dữ liệu trên docker compose + host trước — runbook `docs/design/local-run.md`. Manifest K8s CP1 khôi phục từ commit `9dffb0f` ở T4.0a.
+> 🔷 **Thứ tự tích hợp (2026-10-14): luồng dữ liệu (local) → K8s (tuần 7–8) → observability cuối cùng (T4.8).** Chốt luồng dữ liệu trên docker compose + host trước — runbook `docs/design/local-run.md` (quan sát bằng log, Spark UI, `curl /metrics`). Manifest K8s CP1 khôi phục từ `9dffb0f` ở T4.0a; cấu hình Prometheus/Grafana từ `35ab93e` ở T4.8.
 
 - [x] 🔶 Duyệt refactor AD9/AD10 + contract v3 (cả 4 owner) · **✅ 2026-10-14**: `docs/design/boundary-contract.md` v3.0 + `docs/design/architecture.md` §2–§4, §10 cập nhật · #5 chốt: giữ `/v1/*` deprecated tới khi T3.0b verified
 - [x] 🔷 Gỡ K8s khỏi repo + dựng stack local · **2026-10-14**: xóa `infra/k8s`, `infra/helm`, `scripts/cluster-*`, `infra-ram.md` (khôi phục `9dffb0f`) · `docker-compose.dev.yml`: Kafka 2 listener (host `localhost:9092` — bản cũ advertise `kafka:9092`, host không kết nối được), `minio-init` tạo bucket bronze/silver/gold, topic `alerts.v1`, profile `observability` (Prometheus v3.5.0 + Grafana 12.1.0 :3300 + kafka-exporter) · dashboard `sm-cp1` → `infra/grafana/dashboards/` · runbook `docs/design/local-run.md` · ⚠️ chưa chạy thử `up` end-to-end (mới validate `compose config`)
+- [x] 🔷 Dời observability về cuối, sau K8s · **2026-10-14**: gỡ profile `observability` (prometheus/grafana/kafka-exporter) khỏi compose + `infra/prometheus`, `infra/grafana` (khôi phục `35ab93e` ở T4.8) · code metrics poller giữ nguyên · `local-run.md` §4 chuyển sang kiểm tra bằng log/Spark UI/CLI
 - [ ] 🔷 Chạy thử runbook `local-run.md` end-to-end trên stack local (smoke: synthetic ① ra `g_alerts`) — việc đầu tuần 4, ai rảnh trước
 - [ ] 🔶 Quyết Open Question #4 (stablecoin nạp sàn có tính "xả hàng"?) — câu hỏi nghiệp vụ, cả team
 - [ ] 🔶 T3.0 (A) Boundary contract v3: endpoint theo khoảng block + loop dịch thời gian + synthetic `block_time` thật (hiện = năm 1979) + lịch sử ví trung gian cho ③ ⛔ chặn T3.0b/T3.1
@@ -46,9 +47,9 @@
 - [ ] 🔶 T3.3c (C) Đối soát provisional → final/retracted (cấm hạ cấp) + reliability %
 - [ ] T3.3d (C) Spark Batch: validation (GE toàn bộ gold) + benchmark tuning trước/sau trên job đối soát/nhãn/baseline — 🔷 phần alpha + sweep tách sang T4.7 (làm sau bài 1 + 2)
 - [ ] T3.4 (A) Late-arriving policy + DLQ inspect/replay tool
-- [ ] 🔶 T3.7 (D) Đo độ trễ theo chặng (Kafka header + Prometheus histogram) + `docs/design/slo.md` · đo baseline trước T3.1
+- [ ] 🔶 T3.7 (D) Đo độ trễ theo chặng (mốc trong Kafka header) + `docs/design/slo.md` · 🔷 chưa có Prometheus: ghi mẫu vào Postgres `latency_samples` + script p50/p95 (histogram expose sẵn cho T4.8) · đo baseline trước T3.1
 - [ ] 🔶 T4.5 (D — 🔷 làm sớm tuần 5, local) Alert dispatcher: `alerts.v1` → Telegram + Streamlit, idempotent theo `alert_id`
-- [ ] 🔷 T3.5a (D) Load test local 10x/100x (loop replay epoch): throughput ceiling, latency p95 dưới burst, lag hồi phục — mốc so sánh cho T3.5 trên K8s
+- [ ] 🔷 T3.5a (D) Load test local 10x/100x (loop replay epoch): throughput ceiling, latency p95 dưới burst, lag hồi phục — mốc so sánh cho T3.5 trên K8s · bằng chứng: Spark UI + script (chưa có Grafana)
 
 ### ✅ Checkpoint 2 (cuối tuần 6)
 
@@ -59,14 +60,15 @@
 
 ## Tuần 7–8 → CP3 (🔷 K8s)
 
-- [ ] 🔷 T4.0a (D) Cluster + stateful + monitoring trên K8s: khôi phục `9dffb0f`, thêm `alerts.v1`, dashboard ConfigMap sinh từ `infra/grafana/dashboards/*.json`, đo lại RAM
+- [ ] 🔷 T4.0a (D) Cluster + stateful trên K8s (chưa cài monitoring): khôi phục `9dffb0f`, thêm `alerts.v1`, đo lại RAM
 - [ ] 🔷 T4.0b (B+D) Ứng dụng lên K8s theo AD9: poller (1 replica) · consumer bronze · SparkApplication stream · CronJob batch · dispatcher · Secrets — AC: kết quả khớp local trên cùng window
 - [ ] T3.5 (D) HPA + load test (replay 100x loop) + resource tuning — 🔶 HPA chuyển sang consumer ghi bronze (poller 1 replica, AD7 cập nhật); loop cần dịch thời gian (T3.0) · 🔷 chuyển từ tuần 4–6, so với mốc T3.5a
 - [ ] T3.6 (🔷 A+D) RBAC + Secrets + MinIO policy + TLS + audit log — 🔶 + ACL `alerts.v1`, role Postgres · 🔷 chuyển từ tuần 4–6; phần không cần K8s làm sớm trên local được
 - [ ] T4.1 (D) Drills: pod-kill (app + K8s), PVC backup/restore, node drain + DR runbook — 🔶 + drill kill alert stream giữa burst (Postgres không trùng/mất)
 - [ ] T4.2 (B+C) Hot/cold policy (Postgres 30 ngày / Parquet cold) + Streamlit dashboard — 🔶 hot/cold chỉ còn retention, không nằm trên đường alert; hiển thị provisional/final/retracted · 🔷 mục "độ tin cậy tín hiệu" thêm sau T4.7
-- [ ] T4.3 (All) RCA post-mortem từ failure tiêm có chủ đích
-- [ ] T4.4 (D) Grafana alert rules → Telegram/email
+- [ ] 🔷 T4.8 (D, đầu tuần 8) **Observability — tích hợp cuối cùng:** kube-prometheus-stack + Loki + kafka-exporter (pin `versions.md` §6, values `9dffb0f`) · Pod/ServiceMonitor mọi thành phần · dashboard `sm-cp1` (`35ab93e`) + panel độ trễ theo chặng, executor, HPA · AC: `up=1` mọi target, p95 Grafana khớp script T3.7, Loki truy vết 1 alert
+- [ ] T4.3 (All) RCA post-mortem từ failure tiêm có chủ đích — 🔷 sau T4.8 (cần timeline Grafana/Loki)
+- [ ] T4.4 (🔷 A) Grafana alert rules → Telegram/email — 🔷 sau T4.8
 
 **🔷 Bài toán 3 — alpha (bắt đầu khi CP2 đạt, chạy local hoặc K8s đều được):**
 
@@ -77,6 +79,7 @@
 
 - [ ] Kill-pod + restore + HPA chạy live trước cả team
 - [ ] 🔷 Pipeline trên K8s cho kết quả khớp local; security baseline đạt
+- [ ] 🔷 Observability đủ chặng (đường nóng + đường chính xác) + Loki truy vết (T4.8)
 - [ ] 🔷 Bài toán 3: báo cáo hit-rate + sweep ngưỡng (đo Success Metric #5)
 
 ## Tuần 9 — Docs + tự chấm

@@ -87,8 +87,8 @@ flowchart LR
 
     subgraph PLAT["Nền tảng (xuyên suốt)"]
         direction LR
-        OBS["Giám sát<br/><i>Prometheus · Grafana · kafka-exporter</i>"]
         DEP["Triển khai<br/><i>docker compose (tuần 4–6)<br/>→ Kubernetes kind + Helm (Phase 4)</i>"]
+        OBS["Giám sát — tích hợp cuối cùng, sau K8s<br/><i>Prometheus · Grafana · kafka-exporter · Loki</i>"]
     end
 
     ONC --> PO
@@ -138,7 +138,12 @@ Ghi chú (cập nhật 2026-10-14):
 
 ### Vận hành (K8s + Observability)
 
-> **Lộ trình môi trường (cập nhật 2026-10-14):** tuần 4–6 chạy **local** — docker compose (Kafka/MinIO/Postgres + Prometheus/Grafana/kafka-exporter) + ứng dụng trên host (`docs/design/local-run.md`, pin `versions.md` §7) để chốt luồng dữ liệu tách biệt khỏi hạ tầng. Mục này mô tả **đích K8s ở Phase 4 (tuần 7–8, T4.0a/T4.0b)**; manifest CP1 khôi phục từ commit `9dffb0f`, chỉ đổi cấu hình (bảng khác biệt `local-run.md` §6), không đổi logic.
+> **Lộ trình môi trường (cập nhật 2026-10-14):** thứ tự tích hợp = **luồng dữ liệu (local) → K8s → observability**.
+> - Tuần 4–6: **local** — docker compose (Kafka/MinIO/Postgres) + ứng dụng trên host (`docs/design/local-run.md`, pin `versions.md` §7); quan sát bằng log, Spark UI, `curl /metrics`.
+> - Phase 4 (tuần 7–8): **K8s** (T4.0a/T4.0b) — manifest CP1 khôi phục từ commit `9dffb0f`, chỉ đổi cấu hình (bảng khác biệt `local-run.md` §6), không đổi logic.
+> - Cuối cùng, sau K8s: **observability** (T4.8) — kube-prometheus-stack + Loki + kafka-exporter + dashboard (cấu hình khôi phục từ `9dffb0f`/`35ab93e`).
+>
+> Mục này mô tả **đích cuối** trên K8s.
 
 - Cluster: **kind/k3d single-node**; stateful (Kafka, MinIO, Postgres) qua **Helm charts (Bitnami)**, pin chart version.
 - App: **Deployment (poller ingestion — stateless)** + **`SparkApplication` qua spark-operator (stream/batch jobs — cluster mode: driver + executor pods)**, ConfigMap/Secrets, liveness/readiness probes, resource requests/limits. Bài 1 chạy ngoài cluster không Docker: backfill CLI + mock Data API server (uvicorn); poller trong cluster trỏ API_BASE_URL về host qua **`host.docker.internal`** (chốt T2.1 — Docker Desktop resolve từ pod; chi tiết D1 trong `docs/design/ingestion.md`).
@@ -148,7 +153,7 @@ Ghi chú (cập nhật 2026-10-14):
   - Trần parallelism = **số partition `transfers.v1` = 12** — chốt trước lần chạy production đầu (không đổi sau khi có checkpoint dữ liệu thật). Key: ~~`address`~~ — ingest theo block fetch mỗi transfer đúng 1 lần nên key không còn phục vụ dedup; dùng **`from_address`** (giữ thứ tự theo ví gửi cho multi-hop WS5).
   - **Backpressure**: `maxOffsetsPerTrigger` giới hạn kích thước micro-batch; phần dư thể hiện là consumer lag — tín hiệu scale chung (dynamic allocation phản ứng qua scheduler backlog; KEDA scale consumer bronze).
 - Load test qua replay `loop` + `speed 100x` — loop có **replay epoch** (contract v3 §5.2) nên mỗi vòng là event mới, đường nghiệp vụ chịu tải thật; chứng minh scale bằng số đo trên Grafana/Spark UI: consumer bronze replicas ↑, executor count ↑, consumer lag hồi phục sau load, độ trễ alert vẫn trong SLO, không OOM.
-- Observability: **kube-prometheus-stack** (metrics: consumer lag, throughput, alert count, job duration) + **Loki** (log aggregation) + Grafana dashboards + alert rules (→ Telegram/email).
+- Observability (**tích hợp cuối cùng, sau K8s — T4.8**): **kube-prometheus-stack** (metrics: consumer lag, throughput, alert count, job duration, độ trễ theo chặng) + **Loki** (log aggregation) + Grafana dashboards + alert rules (→ Telegram/email, T4.4). Ứng dụng đã expose metrics từ trước (poller `/metrics`, mốc thời gian theo chặng T3.7) nên T4.8 chỉ là gắn hạ tầng scrape/hiển thị, không sửa code.
 - Security: RBAC, K8s Secrets, MinIO bucket policy + SSE, TLS in-transit, audit log (bảng + Kafka audit topic).
 - Fault tolerance: Kafka replication factor, Delta time travel, PVC backup/restore drill, pod-kill drill (tầng app: kill giữa chừng → restart từ checkpoint, không mất không trùng).
 
@@ -191,7 +196,7 @@ Nghiệp vụ không đổi (BUSINESS.md); dưới đây là **đường dữ li
 | Storage | Delta Lake · MinIO (S3) · Postgres (serving) |
 | Chất lượng | Great Expectations · synthetic generator |
 | Platform | Tuần 4–6: docker compose local · Phase 4: Kubernetes kind/k3d · Helm · HPA/KEDA (consumer bronze) · spark-operator (Spark jobs) |
-| Observability | Local: Prometheus + Grafana + kafka-exporter (compose) · Phase 4: kube-prometheus-stack · Loki · Grafana · kafka-exporter/JMX (consumer lag) |
+| Observability | Tích hợp cuối cùng, sau K8s (T4.8): kube-prometheus-stack · Loki · Grafana · kafka-exporter/JMX (consumer lag) — trước đó dùng log + Spark UI |
 | Serving | Streamlit |
 
 ## 7. Phân công & lịch
@@ -250,7 +255,7 @@ Multi-chain · Telegram trading bot · behavioral whale discovery / wallet clust
 | Recovery time (kill executor/broker giữa burst) | < 2 min, checkpoint khớp | Drill + Spark UI |
 | Elastic response | executor 1→3, poller replica ↑, lag hồi phục < 5 min sau burst | Grafana |
 
-Chi tiết đo lường sẽ tách thành `docs/design/slo.md` khi triển khai (T3.7). Lưu ý: ở 100x, 1 giây thực ≈ 20 phút event-time — SLO độ trễ **luôn đo bằng thời gian thực** từ lúc event xuất hiện ở API, không đo bằng `block_time`. Mốc thời gian theo chặng nằm ở Kafka header + metrics, **không** lưu vào gold (giữ determinism AD8).
+Chi tiết đo lường sẽ tách thành `docs/design/slo.md` khi triển khai (T3.7). Trước khi có observability (T4.8), số đo SLO lấy từ **mốc thời gian theo chặng** ghi vào log/bảng Postgres và script tính p50/p95; T4.8 chuyển cùng số đó sang Prometheus histogram + Grafana. Lưu ý: ở 100x, 1 giây thực ≈ 20 phút event-time — SLO độ trễ **luôn đo bằng thời gian thực** từ lúc event xuất hiện ở API, không đo bằng `block_time`. Mốc thời gian theo chặng nằm ở Kafka header + metrics, **không** lưu vào gold (giữ determinism AD8).
 
 ### 9.4. Load Profiles — "Market Event Day" (1 kịch bản replay duy nhất)
 

@@ -64,7 +64,7 @@ flowchart TB
 | Compute | Spark 3.5 (Structured Streaming + PySpark) · Java 17 |
 | Storage | Delta Lake · MinIO (S3) · SQLite (simulator) · Postgres 17 (serving) |
 | Platform | docker compose (tuần 4–6) → Kubernetes kind/k3d · Helm (Bitnami) · HPA (Phase 4) |
-| Observability | Prometheus · Grafana · kafka-exporter (local) → kube-prometheus-stack · Loki (Phase 4) |
+| Observability | kube-prometheus-stack · Grafana · Loki · kafka-exporter — tích hợp cuối cùng, sau K8s |
 | Serving | Streamlit |
 
 ## Cấu trúc repo
@@ -77,10 +77,9 @@ flowchart TB
 │   ├── src/smplatform/ # ingest · stream · gold · batch · serve · contracts
 │   └── tests/          # golden fixtures transfer_v1
 ├── config/             # seed_addresses.yaml (danh bạ ví dùng chung), gold.yaml
-├── infra/              # prometheus + grafana (local); k8s/helm khôi phục ở Phase 4 (commit 9dffb0f)
 ├── docs/design/        # architecture · boundary-contract · local-run · gold · streaming · ingestion
 ├── scripts/            # setup-spark-windows, ram-report, build fixtures
-└── docker-compose.dev.yml  # Kafka · MinIO · Postgres (+ observability)
+└── docker-compose.dev.yml  # Kafka · MinIO · Postgres
 ```
 
 ## Chạy nhanh
@@ -91,15 +90,15 @@ ETHERSCAN_API_KEY=... python -m simulator.backfill.cli --addresses config/seed_a
 python -m simulator.server.run --db simulator.db     # :8000 data + :8001 control, chung clock
 
 # Bài 2 — Platform (local: stateful trong compose, ứng dụng chạy trên host)
-docker compose -f docker-compose.dev.yml --profile platform --profile observability up -d
-#   Kafka localhost:9092 · MinIO :9000/:9001 · Postgres :5432 · Prometheus :9090 · Grafana :3300
+docker compose -f docker-compose.dev.yml --profile platform up -d
+#   Kafka localhost:9092 · MinIO :9000/:9001 · Postgres :5432
 
 # Test
 pytest
 ```
 
 Runbook end-to-end (poller → Kafka → stream → silver → gold, checklist kiểm tra): [`docs/design/local-run.md`](docs/design/local-run.md).
-K8s (bắt buộc theo môn học) làm ở **Phase 4 (tuần 7–8)** sau khi luồng dữ liệu đã chốt trên local — manifest CP1 khôi phục từ commit `9dffb0f`.
+Thứ tự tích hợp: **luồng dữ liệu (local) → K8s → observability**. K8s (bắt buộc theo môn học) làm ở **Phase 4 (tuần 7–8)** sau khi luồng dữ liệu đã chốt trên local — manifest CP1 khôi phục từ commit `9dffb0f` (thư mục `infra/` sẽ xuất hiện lại khi đó). Prometheus/Grafana/Loki tích hợp **cuối cùng, sau K8s**.
 
 ## Tài liệu
 

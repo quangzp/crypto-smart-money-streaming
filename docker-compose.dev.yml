@@ -5,10 +5,12 @@
 #       python -m simulator.server.run --db simulator.db      # :8000 data · :8001 control
 #   Bài 2 (platform): stateful services trong compose, ứng dụng (poller/stream/batch) chạy trên HOST:
 #       docker compose -f docker-compose.dev.yml --profile platform up -d
-#       docker compose -f docker-compose.dev.yml --profile platform --profile observability up -d
+#
+# Observability (Prometheus/Grafana/kafka-exporter) KHÔNG có ở đây — tích hợp cuối cùng,
+# sau K8s (plan.md T4.8). Cấu hình local cũ khôi phục từ commit 35ab93e nếu cần.
 #
 # Kafka 2 listener: EXTERNAL localhost:9092 (tiến trình trên host) · INTERNAL kafka:19092
-# (container trong compose, vd kafka-exporter). Advertise `kafka:9092` như bản cũ làm
+# (container trong compose, vd kafka-init). Advertise `kafka:9092` như bản cũ làm
 # client trên host không resolve được broker.
 # Version pinned khớp mốc CP1 (versions.md §7): Kafka 4.0.0 · MinIO 2025.7.23 · Postgres 17.4.
 services:
@@ -106,48 +108,6 @@ services:
       interval: 10s
       timeout: 10s
       retries: 10
-
-  # ---- observability (bật kèm profile platform) — thay kube-prometheus-stack ở phase local
-  kafka-exporter:
-    image: danielqsj/kafka-exporter:v1.9.0
-    container_name: kafka-exporter
-    profiles: [observability]
-    command: ["--kafka.server=kafka:19092"]
-    depends_on:
-      kafka:
-        condition: service_healthy
-    ports:
-      - "9308:9308"
-
-  prometheus:
-    image: prom/prometheus:v3.5.0
-    container_name: prometheus
-    profiles: [observability]
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.retention.time=6h
-    extra_hosts:
-      - "host.docker.internal:host-gateway" # Linux; Docker Desktop đã có sẵn
-    volumes:
-      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    ports:
-      - "9090:9090"
-
-  grafana:
-    image: grafana/grafana:12.1.0
-    container_name: grafana
-    profiles: [observability]
-    depends_on:
-      - prometheus
-    environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/smart-money-cp1.json
-    volumes:
-      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
-    ports:
-      - "3300:3000"
 
 volumes:
   minio-data:

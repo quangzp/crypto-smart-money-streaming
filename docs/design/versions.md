@@ -80,7 +80,7 @@ dependency từ đó phải qua review cả team.
 | test jobs | pytest trong `simulator/` và `platform/` |
 | docker job | build `platform/Dockerfile` |
 
-## 6. Monitoring stack (chốt tại T2.5, 2026-10-13) — *phase K8s (T4.0a); local dùng §7*
+## 6. Monitoring stack (chốt tại T2.5, 2026-10-13) — *tích hợp cuối cùng, sau K8s (T4.8)*
 
 Namespace riêng `monitoring` (không ăn quota `smart-money`). Values: `infra/helm/values-monitoring.yaml`,
 `values-loki.yaml`, `values-kafka-exporter.yaml`. Install idempotent trong `scripts/cluster-up.ps1` (bước 8a–8c).
@@ -101,7 +101,7 @@ Namespace riêng `monitoring` (không ăn quota `smart-money`). Values: `infra/h
 
 ## 7. Local stack — docker compose (môi trường chính tuần 4–6, từ 2026-10-14)
 
-File: `docker-compose.dev.yml` · runbook: `docs/design/local-run.md`. Stateful + observability trong compose; ứng dụng chạy trên host.
+File: `docker-compose.dev.yml` · runbook: `docs/design/local-run.md`. Chỉ stateful services trong compose; ứng dụng chạy trên host. **Observability không có ở local** — tích hợp cuối cùng sau K8s (T4.8, dùng pin §6).
 
 | Service | Image pin | Profile | Ghi chú |
 |---|---|---|---|
@@ -109,11 +109,8 @@ File: `docker-compose.dev.yml` · runbook: `docs/design/local-run.md`. Stateful 
 | kafka-init | `apache/kafka:4.0.0` | platform | topic `transfers.v1` (12p), `transfers.v1.dlq` (1p), `alerts.v1` (3p) |
 | minio / minio-init | `minio/minio:RELEASE.2025-07-23T15-54-02Z` | platform | bucket `bronze`, `silver`, `gold` (`mc` kèm trong image) |
 | postgres | `postgres:17.4-alpine` | platform | db `smart_money` |
-| kafka-exporter | `danielqsj/kafka-exporter:v1.9.0` | observability | cùng image với phase K8s (§6) |
-| prometheus | `prom/prometheus:v3.5.0` | observability | scrape poller host `host.docker.internal:9100` + kafka-exporter; retention 6h |
-| grafana | `grafana/grafana:12.1.0` | observability | :3300, admin/admin; datasource uid `prometheus`; dashboard `infra/grafana/dashboards/` |
 
-Kafka/MinIO/Postgres cùng version app với chart §2 → hành vi khớp khi lên K8s. Prometheus/Grafana cùng dòng major với kube-prometheus-stack 92.3.0 (§6).
+Kafka/MinIO/Postgres cùng version app với chart §2 → hành vi khớp khi lên K8s.
 
 ## Thay đổi
 
@@ -126,3 +123,5 @@ Kafka/MinIO/Postgres cùng version app với chart §2 → hành vi khớp khi l
   prometheus-kafka-exporter 4.0.0) + prometheus-client ≥0.21 (poller metrics).
 - 2026-10-14: K8s dời về Phase 4 — §1/§2/§6 thành pin phase K8s; thêm §7 local compose
   (thêm prometheus v3.5.0 + grafana 12.1.0 thay kps ở local; không đổi version Kafka/MinIO/Postgres).
+- 2026-10-14 (2): observability dời về cuối, sau K8s (T4.8) — gỡ prometheus/grafana/kafka-exporter
+  khỏi compose local (cấu hình cũ ở commit 35ab93e); §6 giữ làm pin cho T4.8.
