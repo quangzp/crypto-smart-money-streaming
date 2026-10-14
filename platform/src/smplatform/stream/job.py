@@ -11,7 +11,8 @@ Cấu hình qua CLI hoặc env (12-factor, cùng phong cách poller):
 
 Spark session: Delta 3.x (extension + DeltaCatalog), timezone UTC (bắt buộc
 cho ``date``/event-time determinism). Jars Delta: ``SPARK_DELTA_JARS`` (đường
-dẫn local — không cần mạng) hoặc ``configure_spark_with_delta_pip`` (CI).
+dẫn local — không cần mạng) hoặc ``configure_spark_with_delta_pip`` (CI);
+``SPARK_EXTRA_PACKAGES`` (Kafka, hadoop-aws) áp dụng ở cả hai trường hợp.
 Checkpoint có thể là ``s3a://`` (MinIO): đặt ``MINIO_ENDPOINT`` để tự gắn
 fs.s3a.* ; URI ``s3://`` được chuẩn hóa thành ``s3a://``.
 """
@@ -52,6 +53,33 @@ def local_delta_jars() -> str | None:
         elif os.path.exists(chunk):
             paths.append(chunk)
     return os.pathsep.join(paths) if paths else None
+
+
+def extra_packages() -> list[str]:
+    """Maven coordinates từ ``SPARK_EXTRA_PACKAGES`` (phân tách dấu phẩy) — Kafka, hadoop-aws."""
+    raw = os.environ.get("SPARK_EXTRA_PACKAGES", "")
+    return [pkg.strip() for pkg in raw.split(",") if pkg.strip()]
+
+
+def configure_jars(builder: SparkSession.Builder) -> SparkSession.Builder:
+    """Gắn jar Delta + extra packages vào builder.
+
+    - ``SPARK_DELTA_JARS`` đặt (Windows dev, không mạng): Delta qua classpath local;
+      extra packages (nếu có) vẫn resolve qua ``spark.jars.packages`` — trước đây bị
+      bỏ qua, job đọc Kafka/MinIO thiếu connector.
+    - Không đặt (CI/cluster): ``configure_spark_with_delta_pip`` gộp Delta + extra packages.
+    """
+    extra = extra_packages()
+    jars = local_delta_jars()
+    if jars:
+        builder = builder.config("spark.driver.extraClassPath", jars)
+        builder = builder.config("spark.executor.extraClassPath", jars)
+        if extra:
+            builder = builder.config("spark.jars.packages", ",".join(extra))
+        return builder
+    from delta import configure_spark_with_delta_pip
+
+    return configure_spark_with_delta_pip(builder, extra_packages=extra or None)
 
 
 def to_spark_uri(uri: str) -> str:
@@ -104,15 +132,7 @@ def build_spark_session(app_name: str = "sm-stream-silver") -> SparkSession:
         .config("spark.log.level", os.environ.get("SPARK_LOG_LEVEL", "WARN"))
     )
     builder = apply_minio_conf(builder)
-    jars = local_delta_jars()
-    if jars:
-        builder = builder.config("spark.driver.extraClassPath", jars)
-        builder = builder.config("spark.executor.extraClassPath", jars)
-        return builder.getOrCreate()
-    from delta import configure_spark_with_delta_pip
-
-    extra = [pkg for pkg in os.environ.get("SPARK_EXTRA_PACKAGES", "").split(",") if pkg.strip()]
-    return configure_spark_with_delta_pip(builder, extra_packages=extra or None).getOrCreate()
+    return configure_jars(builder).getOrCreate()
 
 
 def run_stream_job(
