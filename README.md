@@ -75,11 +75,11 @@ flowchart TB
 │   ├── src/simulator/  # backfill · seeding · server · clock · db
 │   └── tests/          # golden fixtures data_api_v1
 ├── platform/           # Bài 2 — Data Platform (local compose; K8s ở Phase 4)
-│   ├── src/smplatform/ # ingest · stream · gold · batch · serve · contracts
+│   ├── src/smplatform/ # ingest · stream · gold · serve · contracts
 │   └── tests/          # golden fixtures transfer_v1
 ├── config/             # seed_addresses.yaml (danh bạ ví dùng chung), gold.yaml
 ├── docs/design/        # architecture · boundary-contract · local-run · gold · streaming · ingestion
-├── scripts/            # setup-spark-windows, ram-report, build fixtures
+├── scripts/            # setup-spark-windows, build fixtures
 └── docker-compose.dev.yml  # Kafka · MinIO · Postgres
 ```
 
