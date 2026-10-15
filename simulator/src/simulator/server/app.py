@@ -1,7 +1,8 @@
 """Mock Etherscan-replacement API server của Bài 1.
 
-Hai plane tách bạch theo Data API contract v1 (xem docs/design/boundary-contract.md):
-- Data plane    (mặc định port 8000): /v1/head · /v1/transfers · /healthz
+Hai plane tách bạch theo Data API contract v3 (xem docs/design/boundary-contract.md):
+- Data plane    (mặc định port 8000): /v3/head · /v3/transfers · /v3/tokens · /healthz
+  (+ /v1/* deprecated tới contract v3.2 — phục vụ theo block vật lý)
 - Control plane (mặc định port 8001): /control/speed · /control/seek · /control/loop
   · /control/status
 
@@ -26,14 +27,26 @@ from simulator.clock import VirtualClock
 from simulator.db import (
     TOKEN_WHITELIST,
     block_range,
+    block_time_of,
     connect,
     fetch_transfers,
+    fetch_whole_blocks,
     get_seed_addresses,
 )
+from simulator.server.v3 import (
+    SECONDS_PER_BLOCK,
+    CursorError,
+    Geometry,
+    decode_cursor,
+    encode_cursor,
+    page_transfers,
+)
 
-SCHEMA_VERSION = "v1"
+SCHEMA_VERSION = "v3"
+SCHEMA_VERSION_V1 = "v1"
 CHAIN_ID = 1
 DEFAULT_LIMIT = 500
+DEFAULT_LIMIT_V3 = 1000
 MAX_LIMIT = 5000
 CLOCK_BLOCKS_PER_SECOND_AT_1X = 1.0
 
@@ -61,6 +74,15 @@ class SimulatorState:
         self.seed_addresses = get_seed_addresses(self.conn)
         lo, hi = block_range(self.conn)
         self.clock = VirtualClock(min_block=lo, max_block=hi, speed=CLOCK_BLOCKS_PER_SECOND_AT_1X)
+        first_time = block_time_of(self.conn, lo) or 0
+        last_time = block_time_of(self.conn, hi) or first_time
+        self.geometry = Geometry(
+            min_block=lo, max_block=hi, span_seconds=last_time - first_time + SECONDS_PER_BLOCK
+        )
+
+    def physical_head(self) -> int:
+        """Head theo block vật lý — chỉ cho /v1 (deprecated, không biết replay epoch)."""
+        return self.clock.physical(self.clock.head())
 
 
 def create_state(db_path: str | None = None) -> SimulatorState:
@@ -74,12 +96,60 @@ def create_data_app(state: SimulatorState) -> FastAPI:
     def healthz() -> dict:
         return {"status": "ok"}
 
+    @app.get("/v3/head")
+    def head_v3() -> dict:
+        with state.db_lock:
+            head_block = state.clock.head()
+        return {"schema_version": SCHEMA_VERSION, "chain_id": CHAIN_ID, "head_block": head_block}
+
+    @app.get("/v3/transfers")
+    def transfers_v3(
+        from_block: int = Query(ge=0),
+        to_block: int | None = Query(default=None, ge=0),
+        cursor: str | None = Query(default=None, max_length=512),
+        limit: int = Query(default=DEFAULT_LIMIT_V3, ge=1, le=MAX_LIMIT),
+    ) -> dict:
+        with state.db_lock:
+            head = state.clock.head()
+            effective_to = head if to_block is None else min(to_block, head)
+            if to_block is not None and from_block > to_block:
+                raise HTTPException(status_code=422, detail="from_block > to_block")
+            if from_block > effective_to:
+                raise HTTPException(status_code=422, detail="from_block is beyond simulated head")
+            try:
+                after = decode_cursor(cursor, from_block, effective_to) if cursor else None
+            except CursorError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            rows, next_key = page_transfers(
+                lambda lo, hi, n: fetch_whole_blocks(state.conn, lo, hi, n),
+                state.geometry,
+                from_block,
+                effective_to,
+                after,
+                limit,
+            )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "chain_id": CHAIN_ID,
+            "from_block": from_block,
+            "to_block": effective_to,
+            "transfers": rows,
+            "next_cursor": (
+                encode_cursor(from_block, effective_to, next_key) if next_key else None
+            ),
+            "complete_through_block": effective_to if next_key is None else None,
+        }
+
+    @app.get("/v3/tokens")
+    def tokens_v3() -> dict:
+        return {"schema_version": SCHEMA_VERSION, "whitelist": list(TOKEN_WHITELIST)}
+
     @app.get("/v1/head")
     def head() -> dict:
         with state.db_lock:
-            head_block = state.clock.head()
+            head_block = state.physical_head()
         return {
-            "schema_version": SCHEMA_VERSION,
+            "schema_version": SCHEMA_VERSION_V1,
             "chain_id": CHAIN_ID,
             "head_block": head_block,
         }
@@ -94,7 +164,7 @@ def create_data_app(state: SimulatorState) -> FastAPI:
         if address not in state.seed_addresses:
             raise HTTPException(status_code=422, detail="unknown seed address")
         with state.db_lock:
-            head = state.clock.head()
+            head = state.physical_head()
             effective_to = head if to_block is None else min(to_block, head)
             if from_block > effective_to:
                 raise HTTPException(status_code=422, detail="from_block is beyond simulated head")
@@ -103,7 +173,7 @@ def create_data_app(state: SimulatorState) -> FastAPI:
         page = rows[:limit]
         next_cursor = page[-1]["block_number"] if has_more and page else None
         return {
-            "schema_version": SCHEMA_VERSION,
+            "schema_version": SCHEMA_VERSION_V1,
             "chain_id": CHAIN_ID,
             "address": address,
             "from_block": from_block,
@@ -114,7 +184,7 @@ def create_data_app(state: SimulatorState) -> FastAPI:
 
     @app.get("/v1/tokens")
     def tokens() -> dict:
-        return {"schema_version": SCHEMA_VERSION, "whitelist": list(TOKEN_WHITELIST)}
+        return {"schema_version": SCHEMA_VERSION_V1, "whitelist": list(TOKEN_WHITELIST)}
 
     return app
 

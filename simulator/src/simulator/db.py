@@ -48,6 +48,8 @@ CREATE INDEX IF NOT EXISTS idx_transfers_to_block
     ON transfers (to_address, block_number);
 CREATE INDEX IF NOT EXISTS idx_transfers_block
     ON transfers (block_number, log_index);
+CREATE INDEX IF NOT EXISTS idx_transfers_total_key
+    ON transfers (block_number, log_index, tx_hash);
 CREATE TABLE IF NOT EXISTS raw_etherscan (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     address      TEXT    NOT NULL,
@@ -291,6 +293,57 @@ def block_range(conn: sqlite3.Connection) -> tuple[int, int]:
     lo = row["lo"] if row and row["lo"] is not None else 0
     hi = row["hi"] if row and row["hi"] is not None else 0
     return int(lo), int(hi)
+
+
+_TRANSFER_COLUMNS = """
+    tx_hash, log_index, block_number, block_time,
+    from_address, to_address, token_symbol, token_address,
+    amount_raw, decimals
+"""
+
+
+def block_time_of(conn: sqlite3.Connection, block_number: int) -> int | None:
+    row = conn.execute(
+        "SELECT MIN(block_time) AS t FROM transfers WHERE block_number = ?", (block_number,)
+    ).fetchone()
+    return int(row["t"]) if row and row["t"] is not None else None
+
+
+def fetch_whole_blocks(
+    conn: sqlite3.Connection,
+    from_block: int,
+    to_block: int,
+    min_rows: int,
+) -> list[dict]:
+    """Bản ghi của các block vật lý ``[from_block, to_block]``, ít nhất ``min_rows`` dòng
+    (nếu còn), luôn gồm **trọn** block cuối — cho phép sort lại trong từng block mà không
+    bỏ sót bản ghi (Data API v3, tx_hash phục vụ có thể khác tx_hash gốc)."""
+    rows = conn.execute(
+        f"""
+        SELECT {_TRANSFER_COLUMNS}
+        FROM transfers
+        WHERE block_number >= :from_block AND block_number <= :to_block
+        ORDER BY block_number ASC, log_index ASC, tx_hash ASC
+        LIMIT :limit
+        """,
+        {"from_block": from_block, "to_block": to_block, "limit": min_rows},
+    ).fetchall()
+    result = [dict(row) for row in rows]
+    if len(result) < min_rows or not result:
+        return result
+    last_block = result[-1]["block_number"]
+    tail = conn.execute(
+        f"""
+        SELECT {_TRANSFER_COLUMNS}
+        FROM transfers
+        WHERE block_number = :block
+        ORDER BY log_index ASC, tx_hash ASC
+        """,
+        {"block": last_block},
+    ).fetchall()
+    return [row for row in result if row["block_number"] != last_block] + [
+        dict(row) for row in tail
+    ]
 
 
 def fetch_transfers(
