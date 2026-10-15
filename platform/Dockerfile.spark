@@ -1,0 +1,28 @@
+# Image Spark cho các job của luồng Batching (silver, label registry + gold, publish).
+# Dùng ở local (docker compose, service `spark-job`) và K8s (T4.0b — SparkApplication / CronJob).
+#
+# - python:3.12 (project yêu cầu >= 3.12) + Java 17: pin bookworm vì `default-jre-headless` của
+#   bookworm là OpenJDK 17 (Spark 3.5 hỗ trợ chính thức Java 8/11/17; trixie đã lên Java 21).
+# - Cài sẵn smplatform[spark] (pyspark + delta-spark + deps). Ở local, compose mount
+#   platform/src + config đè lên bản cài (PYTHONPATH đứng trước site-packages) ⇒ sửa code không
+#   cần build lại; chỉ build lại khi đổi dependency.
+# - Jar Delta + hadoop-aws (s3a) resolve qua Maven lúc khởi động Spark (SPARK_EXTRA_PACKAGES),
+#   cache ở /root/.ivy2 (compose gắn volume để không tải lại).
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends default-jre-headless \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY config/ config/
+COPY platform/ platform/
+
+RUN pip install --no-cache-dir "./platform[spark]" && rm -rf /app/platform
+
+CMD ["sh", "-c", "java -version 2>&1 | head -1 && python -c \"import pyspark, smplatform; print('spark image ok', pyspark.__version__)\""]

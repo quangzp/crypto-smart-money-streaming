@@ -18,3 +18,9 @@ platform/tests
 docker-compose.dev.yml
 .gitignore
 .pre-commit-config.yaml
+# dữ liệu / tool local — không gửi vào build context
+simulator.db*
+data
+simulator
+.claude
+.pgdev

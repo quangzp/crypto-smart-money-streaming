@@ -110,6 +110,7 @@ File: `docker-compose.dev.yml` · runbook: `docs/design/local-run.md`. Chỉ sta
 | minio | `bitnamilegacy/minio:2025.7.23-debian-12-r3` | platform | MinIO 2025.7.23 — `minio/minio` upstream đã gỡ khỏi Docker Hub/quay nên dùng catalog `bitnamilegacy` (như K8s CP1); data `/bitnami/minio/data` |
 | minio-init | `bitnamilegacy/minio-client:2025.7.21-debian-12-r2` | platform | bucket `raw`, `bronze`, `silver`, `gold` |
 | postgres | `postgres:17.4-alpine` | platform | db `smart_money` |
+| spark-job | `smplatform:0.1.0-spark` (build `platform/Dockerfile.spark` — base `python:3.12-slim-bookworm` + `default-jre-headless` = OpenJDK 17) | jobs | job Spark silver / registry + gold, `s3a` qua `hadoop-aws:3.3.4`; cùng image cho K8s (T4.0b) |
 
 Kafka/MinIO/Postgres cùng version app với chart §2 → hành vi khớp khi lên K8s.
 

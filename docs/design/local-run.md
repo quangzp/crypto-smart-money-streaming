@@ -1,8 +1,10 @@
 # Local Run — chạy luồng dữ liệu end-to-end KHÔNG cần K8s
 
 > Môi trường chính từ 2026-10-14 tới phase K8s (plan.md AD4 cập nhật): chốt luồng dữ
-> liệu đúng trước, đóng gói lên K8s sau. Stateful services trong docker compose;
-> mọi ứng dụng (simulator, batch ingest, silver, gold) chạy **trên host**.
+> liệu đúng trước, đóng gói lên K8s sau. Stateful services trong docker compose; simulator, batch
+> ingest và publish chạy **trên host**; **job Spark** (silver, label registry + gold) chạy trong container
+> `spark-job` (image `platform/Dockerfile.spark`: Python 3.12 + Java 17 — cùng image dùng cho K8s), đọc/ghi
+> thẳng MinIO qua `s3a://`.
 >
 > **Thứ tự tích hợp:** luồng dữ liệu (local) → K8s (T4.0a/b) → **observability cuối cùng**
 > (Prometheus/Grafana/kafka-exporter/Loki — T4.8). Giai đoạn local kiểm tra bằng CLI,
@@ -14,7 +16,7 @@
 > chưa làm (T3.0s/T3.0d/T3.1) — runbook sẽ thêm §3.x khi đó (`architecture.md` §10.5).
 >
 > Khôi phục khi tới phase tương ứng:
-> - K8s (T4.0a): `git checkout 9dffb0f -- infra/k8s infra/helm scripts/cluster-up.ps1 scripts/cluster-up.sh scripts/cluster-down.ps1 scripts/cluster-down.sh docs/design/infra-ram.md platform/Dockerfile.spark`
+> - K8s (T4.0a): `git checkout 9dffb0f -- infra/k8s infra/helm scripts/cluster-up.ps1 scripts/cluster-up.sh scripts/cluster-down.ps1 scripts/cluster-down.sh docs/design/infra-ram.md` (`platform/Dockerfile.spark` đã khôi phục 2026-10-15)
 > - Dashboard + cấu hình Prometheus/Grafana (T4.8): `git checkout 35ab93e -- infra/grafana infra/prometheus`
 
 ## 1. Sơ đồ chạy
@@ -26,17 +28,20 @@ simulator.server.run  :8000 data / :8001 control
 ingest.batch_ingest_cli ── response gốc ──────────────► minio    localhost:9000  raw/  (s3://raw/transfers_v3/…)
         ├── bronze (delta-rs) ────────────────────────► minio                    bronze/
         └── con trỏ + lease (dải block) ──────────────► postgres localhost:5433 (host) → 5432 (container)
-batch.silver.job (Spark) ◄── bronze (đọc tăng dần) ──── minio
-        └── silver + quarantine + checkpoint ─────────► minio                    silver/
-batch.gold.job (Spark)   ── silver → gold ────────────► minio                    gold/
+                                                        spark-job (profile jobs, Java 17, run --rm):
+                                                          batch.silver.job ◄── bronze (đọc tăng dần, s3a)
+                                                            └── silver + quarantine + checkpoint ► minio silver/
+                                                          batch.gold.job  ── label registry + gold ► minio gold/
 batch.gold.publish       ── gold → kho phục vụ final ─► postgres (alerts, netflow, netflow_by_token)
 ```
 
 ## 2. Chuẩn bị (1 lần)
 
-- Python 3.12, Java 11 hoặc 17 (`JAVA_HOME`), Docker Desktop.
+- Python 3.12, Docker Desktop. **Không cần Java trên host** cho runbook này (Spark chạy trong `spark-job`).
 - `pip install -e "./simulator[dev]"` và `pip install -e "./platform[dev]"`.
-- Windows: `scripts/setup-spark-windows.ps1` (winutils + delta jars → `~/.smplatform`).
+- Build image job Spark (lại khi đổi dependency): `docker compose -f docker-compose.dev.yml --profile jobs build spark-job`.
+- Chạy test Spark của platform trên host vẫn cần Java 11/17 (`JAVA_HOME`); Windows: `scripts/setup-spark-windows.ps1`
+  (winutils + delta jars → `~/.smplatform`).
 - `simulator.db` đã có dữ liệu backfill + synthetic (T2.1/T2.2). Synthetic dùng `block_time` cùng thang với
   dữ liệu thật; nguồn đáp án duy nhất: `config/expected_outputs.json` + `config/synthetic_stream.jsonl`
   (sinh lại: `python -m simulator.seeding.cli --db simulator.db --seed 42 --start-block 26181892`).
@@ -70,33 +75,24 @@ python -m smplatform.ingest.batch_ingest_cli --stream transfers_v3 --start-block
 ```
 
 ```powershell
-# 3.4 Silver — đọc bronze tăng dần → làm sạch + dedup (checkpoint trên MinIO)
-# SPARK_EXTRA_PACKAGES (hadoop-aws) resolve qua Maven — cần mạng; JVM không tải được Maven (lỗi TLS)
-# thì đặt hadoop-aws + aws-java-sdk-bundle vào thư mục SPARK_DELTA_JARS, hoặc dùng đường local ở §3.7.
-$env:SPARK_EXTRA_PACKAGES = "org.apache.hadoop:hadoop-aws:3.3.4"
-$env:SPARK_MASTER = "local[2]"
-$env:SPARK_UI_ENABLED = "true"      # Spark UI http://localhost:4040 — tab Structured Streaming
-python -m smplatform.batch.silver.job --source-uri s3://bronze/transfers `
+# 3.4 Silver — đọc bronze tăng dần → làm sạch + dedup (checkpoint trên MinIO), trong container Java 17.
+# Lần đầu Spark tải jar Delta + hadoop-aws từ Maven (~300MB) vào volume ivy-cache; các lần sau dùng lại.
+# Spark UI: http://localhost:4040 trong lúc job chạy.
+docker compose -f docker-compose.dev.yml --profile jobs run --rm --service-ports spark-job `
+  -m smplatform.batch.silver.job --source-uri s3://bronze/transfers `
   --silver-uri s3://silver/transfers --checkpoint-uri s3://silver/checkpoints/silver `
   --quarantine-uri s3://silver/quarantine --available-now
 ```
 
 ```powershell
-# 3.5 Gold batch — silver → gold (MERGE idempotent; chạy lại bao nhiêu lần cũng được)
-python -m smplatform.batch.gold.job --silver-uri s3://silver/transfers --gold-uri s3://gold `
+# 3.5 Gold batch — làm mới label registry (seed + config/manual_labels.yaml + deposit address suy ra,
+#     SCD2 tại s3://gold/label_registry) rồi silver → gold (MERGE idempotent; chạy lại bao nhiêu lần cũng được)
+docker compose -f docker-compose.dev.yml --profile jobs run --rm spark-job `
+  -m smplatform.batch.gold.job --silver-uri s3://silver/transfers --gold-uri s3://gold `
   --registry config/seed_addresses.yaml --config config/gold.yaml
 
-# 3.6 Publish — gold final → Postgres (cấm hạ cấp final → provisional)
+# 3.6 Publish — gold final → Postgres (cấm hạ cấp final → provisional); delta-rs, không cần JVM, chạy trên host
 python -m smplatform.batch.gold.publish --gold-uri s3://gold
-```
-
-```powershell
-# 3.7 (tùy chọn) Chạy Spark trên thư mục local thay cho s3a — khi JVM không tải được hadoop-aws:
-#   sao bronze từ MinIO ra local (delta-rs) rồi trỏ silver/gold/publish vào đường dẫn local.
-python -c "from smplatform.ingest.bronze import *; o=storage_options_from_env(); write_bronze(read_bronze('s3://bronze/transfers', storage_options=o), 'data/e2e/bronze')"
-python -m smplatform.batch.silver.job --source-uri data/e2e/bronze --silver-uri data/e2e/silver --checkpoint-uri data/e2e/ckpt --quarantine-uri data/e2e/quarantine --available-now
-python -m smplatform.batch.gold.job --silver-uri data/e2e/silver --gold-uri data/e2e/gold --registry config/seed_addresses.yaml --config config/gold.yaml
-Remove-Item Env:MINIO_ENDPOINT; python -m smplatform.batch.gold.publish --gold-uri data/e2e/gold
 ```
 
 Điều khiển clock (load test / demo): `POST http://localhost:8001/control/speed {"speed": 100}`, `/control/loop`, `/control/seek`, `GET /control/status`.
@@ -112,7 +108,8 @@ Remove-Item Env:MINIO_ENDPOINT; python -m smplatform.batch.gold.publish --gold-u
 | Raw zone | MinIO console http://localhost:9001 → `raw/transfers_v3/{from}-{to}/page-NNNNN.json.gz` | 1 file/trang; fetch lại ghi đè cùng đường dẫn |
 | Bronze | MinIO console → `bronze/transfers` | có `_delta_log` + partition `date=`; có thể có row trùng khi dải làm lại |
 | Silver | log `[silver-sink] batch_id=… rows=… quarantined=…` · snippet §4.1 | số row = số `dedup_key` duy nhất của bronze; quarantine trống nếu bronze đã qua gate |
-| Gold | log `[gold-batch] alerts=… netflow=… netflow_by_token=… {suppressed…}` | synthetic: ① `alerts` CRITICAL (Jump → Binance, $5M) · ② `suppressed_same_entity=1` · ④ `netflow` ±1.5M/−1.2M |
+| Label registry | log `[label-registry] {'registry_current': …, 'registry_deposit': …, 'registry_written': 0/1}` | `registry_written = 0` khi chạy lại không đổi gì; synthetic ③: ví trung gian thành `Binance deposit` |
+| Gold | log `[gold-batch] alerts=… netflow=… netflow_by_token=… {suppressed…}` | synthetic: ① `alerts` CRITICAL (Jump → Binance, $5M) · ② `suppressed_same_entity=1` · ③ CRITICAL (Jump → Binance deposit) · ④ HIGH + `netflow` ±1.5M/−1.2M |
 | Kho phục vụ | `select signal_state, count(*) from alerts group by 1` (cũng `netflow`) | toàn `final`; publish lại không đổi dòng nào (`updated_at` giữ nguyên) |
 
 ### 4.1. Đọc Delta trên MinIO bằng delta-rs (không cần Spark)
@@ -141,6 +138,7 @@ một luồng bất biến sau lần chạy đầu), hoặc `delete from ingest_
 
 | Chủ đề | Local (hiện tại) | K8s (Phase 4) |
 |---|---|---|
+| Job Spark | `docker compose run spark-job` (image `smplatform:0.1.0-spark`, `local[2]`) | cùng image qua `SparkApplication` / CronJob (T4.0b) |
 | Postgres | `localhost:5433` (cổng host đổi qua `POSTGRES_PORT`) | `postgres:5432` (Service DNS) |
 | MinIO endpoint | `http://localhost:9000` | `http://minio:9000` |
 | MinIO image | `bitnamilegacy/minio` (upstream `minio/minio` đã gỡ) — `versions.md` §7 | cùng catalog `bitnamilegacy` (chart Bitnami) |

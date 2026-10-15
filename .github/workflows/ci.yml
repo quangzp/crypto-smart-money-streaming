@@ -83,3 +83,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build platform image
         run: docker build -f platform/Dockerfile -t smart-money/platform:ci .
+      - name: Build Spark job image
+        run: |
+          docker build -f platform/Dockerfile.spark -t smart-money/platform-spark:ci .
+          docker run --rm smart-money/platform-spark:ci
