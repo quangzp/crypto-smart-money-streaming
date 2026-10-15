@@ -224,7 +224,7 @@ Nguồn sự thật: `config/expected_outputs.json` (T1.5). Test đọc trực t
 > (`time_anchor`, +12s/block) — năm 2026, đơn điệu với dữ liệu thật (trước đây `block_number × 12` → 1979);
 > (b) **một nguồn đáp án duy nhất** `config/expected_outputs.json` + `config/synthetic_stream.jsonl` (v2: ghi
 > thêm `start_block` + `time_anchor` để sinh lại byte-identical; đã xóa `tests/fixtures/synthetic_v1`);
-> (c) kỳ vọng ③ đổi như dưới — **chưa làm** (cần lịch sử ví trung gian, T3.0/T3.3a).
+> (c) kỳ vọng ③ đổi như dưới — **chưa làm** (cần lịch sử ví trung gian — T3.0f, rồi nhãn deposit — T3.3a).
 
 - ① dump_direct $5M USDT Jump→Binance ⇒ `g_alerts` có row, `CRITICAL`, `final`.
 - ② internal_transfer Jump→Jump $5M ⇒ KHÔNG alert; metric suppressed `same_entity` +1.
@@ -260,4 +260,4 @@ Nguồn sự thật: `config/expected_outputs.json` (T1.5). Test đọc trực t
 6. Lineage `source_silver_version` trên các bảng kết quả (không dùng wall-clock).
 7. `g_label_registry` là **SCD2 theo event-time** (`block_time`); batch tra nhãn as-of, stream dùng `is_current`.
 8. `g_netflow` **chưa partition** — xem lại khi có số đo T3.3d.
-9. Kỳ vọng kịch bản ③ đổi thành ALERT ở leg1 khi ví trung gian được gán nhãn deposit (cần sửa synthetic ở T3.0).
+9. Kỳ vọng kịch bản ③ đổi thành ALERT ở leg1 khi ví trung gian được gán nhãn deposit (cần sửa synthetic ở T3.0f).

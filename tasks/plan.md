@@ -1,216 +1,338 @@
 # Implementation Plan — Smart Money Data Platform
 
-> Đội hình 4 người (A, B, C, D) · 10 tuần · Python · K8s bắt buộc (áp dụng cho Bài 2) · Spark bắt buộc.
-> Task list chạy hàng ngày: `tasks/todo.md`. Thiết kế: `docs/design/architecture.md` + `docs/design/boundary-contract.md`.
->
-> **🔶 Cập nhật 2026-10-14 — Refactor đường nóng / đường lake (✅ ĐÃ DUYỆT 2026-10-14 — contract v3 + AD9/AD10; đã cập nhật `docs/design/architecture.md` §2–§4, §10 + `docs/design/boundary-contract.md` v3.0).** Lý do: review luồng dữ liệu sau CP1 cho thấy (1) alert đang ra từ batch sau silver/gold → không đạt yêu cầu alert < 60s; (2) poller kéo theo từng ví → thời gian 1 lượt tăng tuyến tính theo số ví × rate limit; (3) label registry = 50 ví seed → trên data thật **0 giao dịch FUND_MM → CEX trực tiếp** (stablecoin ≥$1M: 3,656 FUND_MM → ví không nhãn; 335 giao dịch ~$948M chuyển tiếp vào CEX trong 24h). Nghiệp vụ 3 bài toán (`BUSINESS.md`) **giữ nguyên** — chỉ đổi luồng dữ liệu. Các mục đánh dấu 🔶 bên dưới là phần thay đổi; AD9/AD10 mới; task mới T3.0, T3.0b, T3.3a–d, T3.7, T4.5.
->
-> **🔷 Cập nhật 2026-10-14 (2) — K8s dời về phase cuối.** Chốt luồng dữ liệu đúng trên môi trường local (docker compose + ứng dụng chạy trên host — `docs/design/local-run.md`) **trước**, đóng gói lên K8s ở **Phase 4 (tuần 7–8)**. Đã gỡ khỏi repo: `infra/k8s/`, `infra/helm/`, `scripts/cluster-*`, `scripts/ram-report.ps1`, `docs/design/infra-ram.md`, `platform/Dockerfile.spark` (image Spark có JRE cho stream/gold Job) — khôi phục từ commit **`9dffb0f`** (pipeline CP1 đã chạy được trên kind). Giữ lại: `platform/Dockerfile` + CI build image (đóng gói, dùng lại ở Phase 4). ~~Observability local: Prometheus + Grafana + kafka-exporter trong compose~~ → **🔷 (3) observability dời về cuối cùng, sau K8s (T4.8)**: thứ tự tích hợp = **luồng dữ liệu (local) → K8s → observability**. Gỡ `infra/prometheus`, `infra/grafana` + 3 service compose (khôi phục từ commit `35ab93e`); code đo đạc trong ứng dụng (poller `/metrics`, mốc thời gian T3.7) **giữ nguyên** — T4.8 chỉ gắn hạ tầng scrape/hiển thị. Trước T4.8 quan sát bằng log, Spark UI, `curl /metrics`, script tính p50/p95. Các mục đánh dấu 🔷 là phần thay đổi do dời K8s/observability; T3.5/T3.6 chuyển sang Phase 4; task mới T4.0a/b, T4.8.
+> Đội hình 4 người (A = Data Simulator · B = Streaming · C = Batch & Storage · D = Platform & Serving) · 10 tuần ·
+> Python · Spark bắt buộc · K8s bắt buộc (cho Bài 2, ở Phase 4).
+> Thiết kế: `docs/design/architecture.md` (§3 sơ đồ, §10 AD9/AD10) + `docs/design/boundary-contract.md` (v3.1).
+> **File này chỉ ghi phương án đang áp dụng** (task, owner, phụ thuộc, AC). Trạng thái từng ngày: `tasks/todo.md`.
+> Lịch sử quyết định, phương án đã bị thay, nhật ký verify chi tiết: `tasks/changelog.md`.
 
 ## Overview
 
-Xây nền tảng dữ liệu streaming end-to-end trên domain Smart Money Tracking đáp ứng 11 yêu cầu rubric của môn học. Project tách 2 bài con: **Bài 1 Data Simulator** (scrape lịch sử + replay giả lập nguồn live, owner A) và **Bài 2 Platform** (owner B/C/D; 🔷 chạy local trên docker compose tới Phase 4, sau đó lên K8s). Hai bài chỉ tiếp xúc nhau qua **Data API** (HTTP) theo hợp đồng biên giới `boundary-contract.md`.
+Nền tảng dữ liệu streaming end-to-end trên domain Smart Money Tracking, đáp ứng 11 yêu cầu rubric. Hai bài con chỉ
+tiếp xúc qua **Data API** (HTTP) theo `boundary-contract.md`:
 
-🔶 Bài 2 tách **hai đường chạy song song từ Kafka** (AD9):
+- **Bài 1 — Data Simulator** (owner A): backfill Etherscan thật → SQLite; mock Data API v3 (REST `/v3/*` + WS
+  `/v3/stream`) với đồng hồ ảo (speed / seek / loop có replay epoch). Chạy trên host, không Docker/K8s.
+- **Bài 2 — Platform** (owner B/C/D): hai đường **độc lập từ khâu thu thập** (AD9, `architecture.md` §3, §10.5):
+  - **Đường chính xác (`final`):** `GET /v3/transfers` tới `head − N` (đã chốt, N mặc định 2) → **batch ingest** →
+    raw zone (MinIO) + **bronze** — thẳng vào lakehouse, **không qua Kafka** → silver (suy ra từ bronze) → Spark batch
+    (gold, đối soát, label registry, baseline) → gold Delta + `final` vào Postgres. Batch **nuôi stream** bằng bảng
+    tham chiếu (nhãn + deposit address SCD2, baseline z-score) — không nằm trên đường cảnh báo (AD10).
+  - **Đường nhanh (`provisional`, p95 ≤ 20–30s):** `WS /v3/stream` (đẩy, chưa chốt) → **listener real-time** (gate,
+    không lưu raw) → Kafka `transfers.v1` → Spark Structured Streaming (Alert + NetFlow) → Postgres + topic
+    `alerts.v1` → dispatcher → Streamlit / Telegram. Stream **không** ghi gold.
+  - Hai đường gặp nhau ở **kho phục vụ Postgres** (`final` ghi đè `provisional`, cấm hạ cấp) và **bảng tham chiếu**.
+- **Bài toán 3 (alpha):** giữ trong nghiệp vụ, làm **sau khi bài 1 + 2 xong** (T4.6, T4.7).
 
-- **Đường nóng (provisional, mục tiêu p95 ≤ 20–30s):** `WS /v3/stream` (đẩy, chưa chốt) → **listener real-time** (gate, không lưu raw) → Kafka `transfers.v1` → Spark Structured Streaming (Alert + NetFlow) → Postgres + topic `alerts.v1` → dispatcher → Streamlit/Telegram.
-- **Đường lake/batch (final):** `GET /v3/transfers` tới `head − N` (đã chốt, N mặc định 2) → **batch ingest** → raw zone (MinIO) + **bronze** — **thẳng vào lakehouse, không qua Kafka** → job làm sạch **suy ra silver từ bronze** → Spark batch (đối soát, label registry, baseline) → **gold** Delta + MERGE `final` vào Postgres. Stream **không** ghi gold. Batch **nuôi stream** bằng bảng tham chiếu (nhãn deposit address + baseline z-score) broadcast vào stream (AD10) — không nằm trên đường nóng.
-- 🔷 **Hai luồng thu thập độc lập** (chốt 2026-10-14, contract v3.1, `architecture.md` §10.5): poller REST cũ chỉ là bản mô phỏng; production real-time = websocket của node, dữ liệu đầy đủ = kéo lịch sử đã chốt.
-- **Bài toán 3 (alpha)** giữ nguyên trong nghiệp vụ, **làm sau khi bài 1 và 2 xong** (Phase 4: T4.6 thu chuỗi giá, T4.7 alpha + sweep + phản hồi ngưỡng). Sơ đồ đầy đủ: `docs/design/architecture.md` §3.
+**Môi trường:** Phase 1–2 đã chạy trên K8s (CP1). Phase 3 chạy **local** (docker compose + ứng dụng trên host —
+`docs/design/local-run.md`). Phase 4 đưa cùng luồng lên K8s rồi mới tích hợp observability (thứ tự: luồng dữ liệu →
+K8s → observability).
 
-## Architecture Decisions
+## Architecture Decisions (hiện hành)
 
-- **AD1 — Tách 2 bài con, biên giới Data API v1:** Bài 1 = mock data-source server (HTTP tự định nghĩa) + backfill; Bài 2 poll API như một nguồn ngoài thật (retry/circuit breaker đúng nghĩa production). Bài 2 cấm biết phía sau API là mock hay Etherscan thật. Cho phép A–D chạy song song; B/C/D phát triển ngay trên synthetic seed.
-  - 🔶 *✅ Duyệt 2026-10-14 (cả 4 owner):* **Data API v3** — `GET /v3/transfers` theo **khoảng block** (mọi địa chỉ, 1 lần gọi/khoảng; tương đương `eth_getLogs`/`newHeads`), cursor khóa tổng `(block_number, log_index, tx_hash)` + `complete_through_block`, loop có replay epoch, `block_time` đơn điệu. `/v1/*` giữ dạng deprecated tới khi T3.0b verified rồi gỡ ở ~~v3.1~~ v3.2. Spec: `boundary-contract.md` v3.0. Task: T3.0.
-  - 🔷 *Chốt 2026-10-14 — contract **v3.1**:* thêm kênh đẩy **`WS /v3/stream`** (mô phỏng `eth_subscribe newHeads/logs`), at-least-once qua resume `from_block`, nội dung từng block identical với `/v3/transfers` (parity). Task: T3.0s.
-- **AD2 — Spark Structured Streaming (không engine tự viết):** đúng yêu cầu môn học; exactly-once = checkpoint + foreachBatch idempotent sink.
-  - 🔶 *Duyệt 2026-10-14:* job alert/netflow **đọc thẳng Kafka**, không đọc silver; sink đường nóng = Postgres (upsert theo `alert_id`) + topic `alerts.v1`. ~~ghi Delta gold song song~~ → **stream không ghi gold** (gold = `final` do batch). Silver **suy ra từ bronze** (job làm sạch đọc bronze bằng Delta source — T3.0b), không đọc Kafka.
-- **AD3 — Delta Lake trên MinIO:** time travel = versioning (rubric #1/#11), medallion architecture, partition + compression (rubric #4).
-- **AD4 — K8s kind/k3d single-node + Helm:** bắt buộc theo môn học; áp dụng cho **Bài 2** (bao gồm poller ingestion); stateful qua Bitnami charts, app qua Deployment; HPA thật cho rubric #8. **Bài 1 chạy hoàn toàn ngoài cluster, không Docker** — backfill CLI + mock Data API server (uvicorn) trên host; poller trỏ `API_BASE_URL` về host qua `host.k3d.internal`/CoreDNS (chốt T2.1).
-  - 🔷 *Cập nhật 2026-10-14:* K8s **vẫn bắt buộc** nhưng dời về **Phase 4 (tuần 7–8, task T4.0)**. Tuần 4–6 chạy Bài 2 trên docker compose (Kafka/MinIO/Postgres), ứng dụng chạy trên host; observability sau K8s (T4.8) — để chứng minh luồng dữ liệu đúng tách biệt với hạ tầng. Manifest CP1 khôi phục từ commit `9dffb0f` rồi cập nhật theo kiến trúc AD9 + §10.5 (listener real-time, batch ingest, `alerts.v1`, dispatcher). Rubric #8 (HPA), #10 (RBAC/Secrets), #11 (drill K8s) lấy bằng chứng ở Phase 4.
-- **AD5 — Token whitelist v1:** ETH/USDT/USDC/WBTC — để `value_usd` có lịch sử giá sâu (Binance Spot API klines daily, public).
-- **AD6 — Infra freeze sau tuần 2:** pin version mọi thứ tuần 1; sau đó chỉ viết artifact.
-- **AD7 — Scaling model (chốt 30/09, sau review):** HPA/KEDA chỉ cho tầng stateless (poller; tín hiệu CPU + Kafka lag). Job streaming stateful **cấm HPA theo replica** (một query = một checkpoint) — scale bằng Spark native: `SparkApplication` (spark-operator, cluster mode) + dynamic allocation (`shuffleTracking.enabled`, min 1/max 3 executors) + graceful decommission (state store được migrate trước khi thu hồi executor). Trần parallelism = 12 partition `transfers.v1` + produce `key=address` (chốt trước lần chạy production đầu). `maxOffsetsPerTrigger` = backpressure; lag = tín hiệu scale chung.
-  - 🔶 *Duyệt 2026-10-14 (áp dụng ở Phase 4 — K8s):* poller theo block giữ **1 con trỏ block** → không còn nhân bản tự nhiên. Đối tượng HPA/KEDA chuyển sang **consumer ghi bronze** (stateless, Kafka consumer group, trần 12 replica = 12 partition, tín hiệu = consumer lag); poller giữ 1 replica (hoặc chia dải block nếu cần). Key Kafka không còn bắt buộc `address` (mỗi transfer chỉ fetch 1 lần) → cân nhắc `from_address`; **12 partition giữ nguyên** (đã có checkpoint).
-  - 🔷 *Cập nhật 2026-10-14 (2) — hai luồng thu thập:* ~~consumer ghi bronze~~ không còn (bronze do batch ingest ghi). Đối tượng HPA/KEDA = **batch ingest worker** — nhận dải block từ hàng đợi việc (bảng lease trong Postgres), tín hiệu scale = **backlog = (head − N) − con trỏ đã chốt**. Listener real-time 1 replica (một kết nối đẩy, giữ thứ tự). Kafka `transfers.v1` chỉ do listener produce, key `from_address`.
-- **AD8 — Gold modeling (chốt 13/10, trước T2.4):** chi tiết bảng/cột tại `docs/design/gold.md`. Ba quyết định: (1) netflow **tách 2 bảng** — `g_netflow` (entity × window, tổng USD) + `g_netflow_by_token` (entity × token × window), không dùng row rollup `token_symbol='ALL'`; (2) severity hybrid: `CRITICAL = (value_usd ≥ 5,000,000) ∨ (z_score ≥ 3)`, `HIGH` = còn lại qua rule ≥$1M, ngưỡng trong `config/gold.yaml`; (3) alert bị loại **không lưu bảng** — chỉ metric có label lý do (`alerts_suppressed_total{reason=...}`) + log; silver là audit trail, tái lập được.
-  - 🔶 *Duyệt 2026-10-14 — vòng đời tín hiệu:* `provisional` (stream) → `final` (batch) → hoặc `retracted` (batch kết luận không còn là alert: label đổi, giá sửa, dữ liệu trễ). MERGE **cấm hạ cấp** `final → provisional` (stream ghi sau batch không được đè). Reliability % = tỉ lệ provisional giữ nguyên khi thành final (mẫu số gồm cả retracted).
-- 🔶 **AD9 — Tách đường nóng / đường lake (duyệt 2026-10-14):** alert + netflow provisional đi Kafka → stream → Postgres/`alerts.v1` → dispatcher; lakehouse (bronze/silver/gold) và batch chạy **song song**, không bao giờ nằm trên đường cảnh báo. Ingest theo block (AD1 v3); ~~poller chỉ ghi Kafka, bronze/raw zone do consumer riêng ghi~~ → 🔷 **hai luồng thu thập độc lập** (§10.5): listener `WS /v3/stream` → Kafka (không raw) · batch ingest `/v3/transfers` đã chốt → raw zone + bronze (không Kafka). Ngân sách độ trễ: thu thập ≤1s (đẩy; poll ≤5s trước đây) · Kafka <1s · stream ≤5s · sink ≤2s · UI ≤5s → p95 ≈ 15–20s; đo theo từng chặng bằng mốc thời gian trong Kafka header + Prometheus histogram (không lưu cột wall-clock vào gold — giữ determinism AD8). Không thêm hệ thống hạ tầng mới → **không phá AD6**.
-- 🔶 **AD10 — Label registry tách khỏi seed list; batch nuôi stream (duyệt 2026-10-14):** seed list (ví cần poll) ≠ label registry (từ điển nhãn). Registry = toàn bộ ví CEX/FUND trong eth-labels + **deposit address suy ra bởi batch** (ví nhận từ bên ngoài rồi chuyển tiếp vào hot wallet CEX ≥ N lần — đúng định nghĩa CEX "Hot/Deposit Wallets" ở `BUSINESS.md` §2.1), lưu Delta **SCD2** (`label_version`, `valid_from/valid_to`, `confidence`). Batch còn tính **baseline z-score** (median/MAD per entity × giờ-trong-ngày, WS4). Stream nạp lại 2 bảng này định kỳ (10–15 phút hoặc khi version Delta đổi) và broadcast join; batch chết → stream dùng bản gần nhất.
+- **AD1 — Hai bài con, biên giới Data API.** Bài 2 đối xử API như nguồn ngoài thật (retry, circuit breaker), cấm biết
+  phía sau là mock hay nguồn thật. Contract **v3.1**: `GET /v3/transfers` theo khoảng block (cursor khóa tổng
+  `(block_number, log_index, tx_hash)` + `complete_through_block`), loop có replay epoch, `block_time` đơn điệu cùng thang
+  thời gian thật; `WS /v3/stream` đẩy block mới, nội dung từng block identical với `/v3/transfers` (parity). `/v1/*`
+  deprecated, gỡ ở v3.2 (cần 4 owner duyệt).
+- **AD2 — Spark Structured Streaming** (không engine tự viết); exactly-once hiệu dụng = checkpoint + sink idempotent
+  (`foreachBatch` MERGE). Job alert/netflow **đọc thẳng Kafka**; silver **suy ra từ bronze** (Delta source đọc tăng
+  dần); stream không ghi gold.
+- **AD3 — Delta Lake trên MinIO:** time travel = versioning, medallion (raw → bronze → silver → gold), partition +
+  compression.
+- **AD4 — K8s kind/k3d single-node + Helm** cho Bài 2, ở **Phase 4**: stateful qua Helm Bitnami (catalog
+  `bitnamilegacy`), app qua Deployment / `SparkApplication` / CronJob; HPA thật cho rubric #8. Bài 1 chạy ngoài
+  cluster; app trong cluster gọi API qua `host.docker.internal`. Manifest CP1 khôi phục từ commit `9dffb0f`.
+- **AD5 — Token whitelist:** ETH / USDT / USDC / WBTC (giá daily Binance klines để tính `value_usd`).
+- **AD6 — Infra freeze:** pin version mọi thứ (`docs/design/versions.md`); chỉ đổi pin khi bắt buộc và ghi lý do.
+- **AD7 — Scaling model:** HPA/KEDA chỉ cho tầng stateless = **batch ingest worker** (nhận dải block từ bảng lease
+  Postgres; tín hiệu scale = backlog `(head − N) − con trỏ đã chốt`). Listener real-time 1 replica (một kết nối đẩy,
+  giữ thứ tự). Job streaming stateful cấm HPA theo replica — scale bằng Spark native: `SparkApplication`
+  (spark-operator) + dynamic allocation (`shuffleTracking`, min 1 / max 3 executors) + graceful decommission. Trần
+  parallelism = **12 partition** `transfers.v1`, key `from_address`, chỉ listener produce. `maxOffsetsPerTrigger` =
+  backpressure.
+- **AD8 — Gold modeling** (`docs/design/gold.md`): (1) netflow tách 2 bảng `g_netflow` + `g_netflow_by_token`, cửa sổ
+  trượt `[start, start+W)`; (2) severity `CRITICAL = value_usd ≥ $5M ∨ z_score ≥ 3`, còn lại `HIGH`, ngưỡng trong
+  `config/gold.yaml`; (3) alert bị loại chỉ thành metric + log. Vòng đời tín hiệu `provisional` (stream) → `final`
+  (batch) hoặc `retracted`; MERGE **cấm hạ cấp** `final → provisional`. Reliability % = tỉ lệ provisional giữ nguyên
+  khi thành final (mẫu số gồm cả retracted).
+- **AD9 — Tách đường nóng / đường lake, hai luồng thu thập độc lập:** listener `WS /v3/stream` → Kafka (không raw) ·
+  batch ingest `/v3/transfers` đã chốt → raw zone + bronze (không Kafka). Lakehouse và batch không bao giờ nằm trên
+  đường cảnh báo. Ngân sách độ trễ: thu thập ≤1s · Kafka <1s · stream ≤5s · sink ≤2s · UI ≤5s → p95 ≈ 15–20s; đo theo
+  chặng bằng mốc trong Kafka header (không lưu cột wall-clock vào gold — giữ determinism). Bản ghi bị gate loại: bỏ +
+  log + metric ở cả hai luồng (không DLQ).
+- **AD10 — Label registry tách khỏi seed list; batch nuôi stream:** seed list = ví Bài 1 backfill; registry = toàn bộ
+  ví CEX/FUND trong eth-labels + **deposit address suy ra bởi batch** (nhận từ ngoài rồi chuyển tiếp vào hot wallet CEX
+  ≥ N lần), Delta **SCD2** (`label_version`, `valid_from/valid_to`, `confidence`); batch còn tính **baseline z-score**
+  (median/MAD per entity × giờ-trong-ngày). Stream nạp lại hai bảng định kỳ (10–15 phút hoặc khi version Delta đổi),
+  broadcast join — **cấm stream-static join**; batch chết → stream dùng bản gần nhất.
+
+**Bố cục code** (theo năng lực / đường dữ liệu, không theo domain): `simulator/` · `platform/src/smplatform/{contracts,
+ingest, rules (dùng chung 2 đường), batch/{silver,gold}, realtime (T3.1), serve, spark.py, postgres.py}`.
 
 ## Task List
 
-> Size: S ≤2 file · M 3–5 file · L >5 file (phải tách). Mỗi task có owner, acceptance criteria (AC), verification.
+> Size: S ≤2 file · M 3–5 file · L >5 file (phải tách). Mỗi task: owner, phụ thuộc, AC. Kết quả verify ngắn ghi ở
+> đây; chi tiết ở `tasks/changelog.md` §4.
 
-### Phase 1 — Nền tảng chung (Tuần 1)
+### Phase 1 — Nền tảng chung (Tuần 1) — ✅ xong
 
-- [x] **T1.1 (All, S): Repo bootstrap.** Python 3.12 monorepo 2 module — `simulator/` (Bài 1, owner A) và `platform/` (Bài 2, owner B/C/D), build 2 image riêng; dùng chung `contracts/` + `config/` + `tests/fixtures/`; `infra/` (k8s + helm); pytest, ruff, pre-commit, docker-compose.dev.yml theo profiles.
-  - AC: `pytest` chạy sạch từ repo mới clone; CI (GitHub Actions) xanh trên PR.
-- [x] **T1.2 (All, S): Boundary contract + Transfer schema v1.** Chốt `boundary-contract.md` thành code: v1 = pydantic `Transfer`; **v2.0 = Data API tự định nghĩa do Bài 1 phục vụ** — Transfer chuyển thành schema nội bộ Bài 2 (`platform/src/smplatform/contracts/`), golden fixtures theo theo hai phía (transfer_v1 nội bộ + data_api_v1 qua biên giới).
-  - AC: parse đúng fixture v1; message sai schema bị từ chối kèm lý do; mock server trả đúng shape data_api_v1. *Đây là task chặn mọi task khác.* ✅ verified: fixtures 4 valid + 12 invalid, `test_transfer_v1_valid/invalid.py` + `test_data_api_contract.py` xanh (py3.12, 2026-10-10).
-- [x] **T1.3 (A, M): Seed list từ eth-labels.** Pull dataset `dawsbot/eth-labels` (chainId=1), chọn ~100–300 ví (quỹ/MM + CEX hot/deposit), mapping sơ bộ `FUND_MM|CEX|OTHER`, xuất `config/seed_addresses.yaml` (address, entity_name, entity_type, source_label).
-  - AC: ≥100 ví có nhãn; mỗi CEX lớn (Binance/Coinbase/OKX/Bybit) ≥5 ví; sample tay 20 nhãn map đúng. ✅ verified: 170 ví (FUND_MM 78 · CEX 88 · OTHER 4; Binance 13/Coinbase 18/OKX 10/Bybit 8), `test_seed_addresses.py` assert trọn AC.
-  - 🔶 *Rework (AD10):* seed list chỉ còn vai trò "ví cần poll"; label registry dựng riêng ở **T3.3a**. Seed YAML không đổi.
-- [x] **T1.4 (D, M): Cluster + stateful services.** kind/k3d cluster, Helm install Kafka (Bitnami), MinIO, Postgres; namespace + resource quota; kiểm chứng RAM.
-  - AC: pod tất cả services Ready; tạo topic `transfers.v1` + `transfers.v1.dlq` thành công; ghi RAM thực tế vào doc. ✅ verified: `docs/design/infra-ram.md` ĐẠT 2026-09-28 (~1.6 GiB idle, smoke produce/consume OK).
-  - 🔷 *2026-10-14:* manifest/Helm/script cluster + `infra-ram.md` **gỡ khỏi repo** (K8s dời Phase 4) — khôi phục từ commit `9dffb0f` ở T4.0a. Tương đương local: `docker-compose.dev.yml` (Kafka 2 listener, `minio-init` tạo bucket, topic `alerts.v1`).
-- [x] **T1.5 (B, M): Synthetic Generator v0.** 4 kịch bản: ① dump trực tiếp $5M ② chuyển nội bộ cùng quỹ ③ dump qua ví trung gian ④ inflow+outflow hỗn hợp; deterministic (seed), seed vào SQLite của simulator (Bài 1, theo AD1/AD4) + xuất expected outputs JSON qua `simulator.seeding.cli` (code: `simulator/src/simulator/seeding/`).
-  - AC: cùng seed → cùng output; ② phải được đánh dấu "phải bị loại" trong expected. ✅ verified: `test_seeding.py` + `test_determinism.py` (12 test) xanh 2026-10-09.
-  - 🔶 *Rework (T3.0):* `block_time = block_number × 12` cho ra **năm 1979** (block 26,181,892 → 314,182,704) trong khi data thật ~1.79e9 → mọi watermark stream sẽ bỏ event synthetic. Sửa `block_time` theo thời gian thực của vị trí block; thêm lịch sử chuyển tiếp cho ví trung gian để ③ thành alert được khi deposit address có nhãn (AD10); cân nhắc tách synthetic khỏi data thật (alpha không bị lẫn alert giả trên ví thật Jump/Binance).
-- [x] **T1.6 (C, M): Bronze trên Delta/MinIO.** Schema bronze + write/read util (partition `date`), nạp sample synthetic — delta-rs (`deltalake`), Delta protocol chuẩn để Spark T2.3/T2.4 đọc cùng bảng; CLI `smplatform.ingest.bronze_cli` (code: `platform/src/smplatform/ingest/bronze.py`).
-  - AC: đọc lại byte-identical; time travel đọc được phiên cũ. ✅ verified: `test_bronze.py` (5 test: roundtrip identical · time travel v0 · partition prune · append-only · CLI) xanh trên Python 3.12, 2026-10-10.
+- **T1.1 (All, S): Repo bootstrap.** Monorepo 2 module `simulator/` + `platform/`, `config/`, pytest, ruff,
+  pre-commit, CI, `docker-compose.dev.yml` theo profile. AC: `pytest` sạch từ clone mới; CI xanh trên PR.
+- **T1.2 (All, S): Boundary contract + Transfer schema.** `Transfer` v1 (pydantic, nội bộ Bài 2) + golden fixtures hai
+  phía. AC: parse đúng fixture; sai schema bị từ chối kèm lý do; mock trả đúng shape Data API.
+- **T1.3 (A, M): Seed list từ eth-labels** → `config/seed_addresses.yaml`. AC: ≥100 ví có nhãn, mỗi CEX lớn ≥5 ví,
+  sample tay 20 nhãn đúng. *(Seed list chỉ là "ví cần backfill"; registry dựng ở T3.3a.)*
+- **T1.4 (D, M): Cluster + stateful services** (kind + Helm Kafka/MinIO/Postgres, quota, đo RAM). AC: pod Ready, tạo
+  topic, ghi RAM. *(Manifest gỡ khỏi repo, khôi phục ở T4.0a; local dùng compose.)*
+- **T1.5 (B, M): Synthetic Generator** — 4 kịch bản (① dump trực tiếp $5M · ② nội bộ cùng quỹ · ③ dump qua ví trung
+  gian · ④ inflow+outflow hỗn hợp), deterministic, seed vào SQLite simulator + xuất đáp án. AC: cùng seed → cùng output;
+  ② đánh dấu "phải bị loại".
+- **T1.6 (C, M): Bronze trên Delta/MinIO** (delta-rs, partition `date`, time travel). AC: đọc lại byte-identical; time
+  travel đọc được phiên cũ.
+- **T1.7 (D, S): Pin version toàn bộ** → `docs/design/versions.md`; infra freeze từ tuần 2.
 
-### Phase 2 — Dữ liệu chảy end-to-end (Tuần 2–3) → CP1
+### Phase 2 — Dữ liệu chảy end-to-end (Tuần 2–3) → CP1 — ✅ xong
 
-- [x] **T2.1 (A+B, L): Backfill + Ingestion.** (Bài 1) Backfill CLI scrape Etherscan thật → SQLite canonical (pace ≤5 req/s, retry/tenacity, resume — khung đã có). (Bài 2) Poller Deployment đọc Data API v1 → quality gate → raw zone + bronze → Kafka `transfers.v1` (produce `key=address`, topic **12 partition** theo AD7); join giá daily Binance → `value_usd`.
-  - AC (sửa 2026-10-13, Risk #2 resolution): **≥50 seed ví có data transfer trong window**; không violate rate limit (log pacing); resume không trùng; poller trong cluster với tới mock trên host được. *(AC cũ "≥90% × 170 ví ≥8 tuần" bãi bỏ — 70% seed v1 inactive trong window, % trên list chết vô nghĩa.)*
-  - ✅ verified (2026-10-10 + 2026-10-13): code + test xanh (92/92 → simulator suite 55/55 sau khi đổi seed v2); backfill Etherscan V2: 88,574 + top-up **30,891 = 119,473 transfers**, window block 25,706,193 → 26,182,249 (~66 ngày); resume không trùng; pace 3 req/s (key limit 3/s); poller in-cluster → mock host OK qua `host.docker.internal`; Kafka 12 partitions; bronze + DLQ hoạt động — chi tiết + root cause gap cũ + walker/census mới: `docs/design/ingestion.md` §7.
-  - 🔶 *Rework (AD9):* ~~poller đổi sang kéo theo khoảng block; raw zone + bronze chuyển sang consumer riêng~~ → 🔷 **poller tách thành 2 thành phần** (§10.5): **listener real-time** (T3.0d — `WS /v3/stream` → gate → Kafka, không raw) và **batch ingest** (T3.0b — `/v3/transfers` tới `head − N` → gate → raw zone MinIO + bronze). 🔷 Bản ghi bị gate loại: **bỏ + log + metric** ở cả hai luồng (không DLQ). Tái dùng `gate.py`, `prices.py`, `bronze.py`, `metrics.py`, `sink.py` (bỏ phần DLQ); thay `poller.py`, `state.py` (watermark theo ví), `api.py` (client v1). Backfill (Bài 1) không đổi.
-- [x] **T2.2 (A, M): Mock server + virtual clock.** Data API v1 (khung đã có: data plane `/v1/head` · `/v1/transfers`, control plane speed/seek/loop) + synthetic scenario seeding 4 kịch bản vào DB.
-  - AC: 100x đạt ≥1.000 events/s qua HTTP; determinism (serve cùng window ở 1x và 100x → kết quả identical); thứ tự (block_number, log_index) tăng dần.
-  - **Deadline cứng: cuối tuần 2.**
-  - ✅ verified 2026-10-10: 55/55 test xanh (pytest py3.12). AC1: **49,942 events/s ≥ 1.000** (100x, full-range window 460k blocks, 170 addresses, 1,267 requests/12.6s qua HTTP thật — `simulator/scripts/loadtest_data_api.py`). AC2: `test_same_window_identical_at_1x_and_100x` + implicit-head variant (contract §4.3). AC3: test sort `(block_number, log_index)` đơn trang + đa trang (dedup đủ 18 key). Fix kiến trúc: 2 plane trước chạy 2 process = 2 clock độc lập (seek/speed qua :8001 không tác động :8000) → **`python -m simulator.server.run`**: 1 process 2 port dùng chung SimulatorState. Seed 4 kịch bản vào `simulator.db` (8 transfers, scenario ground truth: dump_direct · internal_transfer · dump_via_intermediary · mixed_flow).
-  - 🔶 *Rework (T3.0):* thêm endpoint v3 theo khoảng block; loop có **dịch thời gian** mỗi vòng (cộng `block_time` theo epoch + salt `tx_hash`) — hiện loop phát lại event cũ nên silver dedup hết (CP1: ~1.6M produced → 161,914 rows) và stream coi là trễ → load test không sinh tải nghiệp vụ. Đổi ngữ nghĩa loop = đổi contract (§3.3 determinism) → nằm trong v3.
-- [x] **T2.3 (B, M): Stream skeleton.** Spark Structured Streaming consumer (checkpoint trên MinIO), parse Transfer v1, ghi silver; test với SyntheticSource.
-  - AC: kill -9 giữa chừng → restart từ checkpoint, không mất event.
-  - ✅ verified 2026-10-13: code `platform/src/smplatform/stream/` (schema/source/silver/job — nay `batch/silver/`, `silver.py` → `sink.py`, Spark session → `smplatform/spark.py`) + pin pyspark 3.5.x/delta-spark 3.2.1 chốt tại `docs/design/versions.md` §4; 49/49 test platform xanh gồm: parse 16 golden fixtures (invalid → quarantine kèm reason), sink MERGE idempotent replay ×3, **kill -9 (taskkill /F /T) giữa chừng → restart từ checkpoint → 4/4 event đúng 1 lần, record hỏng vào quarantine** (`tests/test_stream_recovery.py`, subprocess thật + SyntheticSource file-stream, marker `spark_slow`); checkpoint local FS, sẵn sàng `s3a://` MinIO (tự gắn fs.s3a.* từ env, `s3://`→`s3a://`); silver đọc 2 chiều Spark ↔ delta-rs; chi tiết: `docs/design/streaming.md`.
-  - 🔶 *AD9:* trở thành job **làm sạch** của đường lake, không còn nằm trên đường alert. *Rework (T3.0b):* đổi nguồn từ Kafka sang **bronze (Delta source, đọc tăng dần)** → medallion thật bronze → silver; giữ nguyên MERGE `dedup_key`, quarantine, checkpoint. Bronze đã có cột (không phải JSON payload) → bước parse đơn giản hơn.
-- [x] **T2.4 (C, M): Silver → Gold.** Transform + bảng gold cho alert & netflow; GE validation suite cơ bản vào CI.
-  - AC: gold có dữ liệu sau khi replay synthetic; GE bắt được fixture lỗi.
-  - ✅ verified 2026-10-13: code `platform/src/smplatform/gold/` (schema/transform/batch/validation — nay `rules/` schema+transform, `batch/gold/` job+validation) theo **AD8** — chi tiết `docs/design/gold.md`, ngưỡng `config/gold.yaml`; replay synthetic 4 kịch bản khớp ground truth `expected_outputs.json` (① alert CRITICAL · ② same-entity bị loại thành metric · ④ netflow +1.5M/−1.2M đúng JSON; ③ multi-hop là WS5); GE 1.24 ephemeral context suite bắt severity lạ / dưới ngưỡng / nội bộ / netflow sai phép trừ; 60/60 test platform xanh (`test_gold_transform.py` 5 · `test_gold_validation.py` 6).
-  - 🔶 *AD9:* batch T2.4 là **đường `final`/đối soát**, không phải đường phát alert; logic rule (`rules/transform.py`) tái dùng cho stream T3.1. *Rework nhỏ (T3.3c):* MERGE cấm hạ cấp `final → provisional`, thêm `retracted` (AD8 cập nhật).
-- [x] **T2.5 (D, M): Observability skeleton + CI.** kube-prometheus-stack + Loki + Grafana; metrics cơ bản (ingest rate, consumer lag — bật **kafka-exporter/JMX**, hiện `metrics.jmx.enabled: false`); CI chạy pytest + GE.
-  - AC: Grafana thấy metrics; CI red khi test fail.
-  - ✅ verified 2026-10-13: poller expose `/metrics` (metrics.py — `sm_poller_*` + DLQ{reason}) + PodMonitor → scrape `up=1` · kube-prometheus-stack 92.3.0 + Loki 7.3.0 + kafka-exporter 4.0.0 (image danielqsj v1.9.0) ở ns `monitoring` riêng, values trim (chi tiết + pin: `docs/design/versions.md` §6, values: `infra/helm/values-*.yaml`, install idempotent trong `cluster-up.ps1` 8a–8c) · dashboard `sm-cp1` provisioned (grafana: port-forward svc/kps-grafana 3300:80) · CI pytest+GE có sẵn (lint pin ruff — T2.3a); AC "CI red khi test fail" đã đúng cơ chế từ T1.1
-  - 🔶 *Bổ sung (T3.7):* metrics độ trễ theo từng chặng của đường nóng (API → poller → Kafka → stream → Postgres → UI).
-  - 🔷 *2026-10-14:* kube-prometheus-stack/Loki/PodMonitor gỡ cùng K8s. ~~Local thay bằng compose profile `observability`~~ → **observability tích hợp cuối cùng, sau K8s (T4.8)**: values Helm + dashboard `sm-cp1` khôi phục từ `9dffb0f`/`35ab93e`. Code metrics poller (`metrics.py`, test) giữ nguyên, chỉ bật khi đặt `POLLER_METRICS_PORT`. CI pytest + GE không đổi.
+- **T2.1 (A+B, L): Backfill + Ingestion.** Backfill Etherscan V2 → SQLite (pace ≤5 req/s, retry, resume); ingestion
+  Bài 2 → gate → raw + bronze (+ Kafka ở thời điểm đó), join giá daily. AC: ≥50 seed ví có data trong window; không vượt
+  rate limit; resume không trùng. Kết quả: 119,473 transfers, block 25,706,193 → 26,182,249 (~66 ngày). *(Poller v1 đã
+  thay bằng T3.0b + T3.0d.)*
+- **T2.2 (A, M): Mock server + virtual clock.** AC: 100x ≥1.000 events/s qua HTTP; determinism 1x vs 100x; thứ tự tăng
+  dần. Kết quả: 49,942 events/s; 1 process 2 port dùng chung clock.
+- **T2.3 (B, M): Stream skeleton** (Structured Streaming, checkpoint, parse Transfer v1 → silver). AC: kill -9 giữa
+  chừng → restart từ checkpoint, không mất event. *(Nay là job silver của đường chính xác — T3.0e.)*
+- **T2.3a (A, S): Fix ruff simulator + pin ruff 0.14.8.**
+- **T2.4 (C, M): Silver → Gold** (rule alert, severity, netflow trượt, GE suite trong CI). AC: gold có dữ liệu sau replay
+  synthetic; GE bắt fixture lỗi. *(Logic rule ở `rules/` dùng chung cho đường nhanh T3.1.)*
+- **T2.5 (D, M): Observability skeleton + CI.** AC: Grafana thấy metrics; CI red khi test fail. *(Hạ tầng gỡ cùng K8s,
+  tích hợp lại ở T4.8; code metrics trong app giữ.)*
 
-> **Checkpoint 1 (cuối tuần 3):** mock server (seed synthetic + data backfill) chảy end-to-end: Data API v1 → poller Bài 2 (trên K8s) → Kafka → stream → silver/gold → MinIO/Postgres. Grafana thấy dòng chảy. Review cả team.
+> **CP1 (cuối tuần 3) — ✅ 2026-10-14:** pipeline end-to-end trên K8s (mock → poller → Kafka → stream → silver 161,914
+> rows → gold `g_alerts` bắt 2 alert thật) + Grafana thấy dòng chảy.
+
+### Phase 3 — Luồng dữ liệu đúng + nghiệp vụ, LOCAL (Tuần 4–6) → CP2
+
+> **Môi trường:** docker compose (Postgres, MinIO, Kafka) + ứng dụng trên host. Không task nào phụ thuộc K8s hay
+> Prometheus/Grafana — quan sát bằng log, SQL, Spark UI, `curl /metrics`, script.
 >
-> **✅ 2026-10-14 — ĐẠT:** pipeline end-to-end trên K8s: mock (host, replay loop) → poller (Deployment, produced ~1.6M msgs) → stream Job trong cluster (spark image, checkpoint MinIO) → silver 161,914 rows → gold job Completed → `g_alerts` bắt 2 alert thật ($5M CRITICAL — khớp Risk #2) · Grafana `sm-cp1` thấy dòng chảy (số thật: produced counter, DLQ breakdown, offsets 12 partitions) · deferred nhỏ (không chặn CP): drain nốt backlog replay + gold re-run đối chứng synthetic live (ground truth đã verified T2.4). Chi tiết: `tasks/todo.md` CP1.
+> **Thứ tự thực hiện (chốt 2026-10-15): hoàn thành từng luồng** — **Track A** (đường chính xác) → **Track B** (đường
+> nhanh) → **Track C** (nối hai đường + kiểm chứng toàn hệ). Trong mỗi track, task xếp theo thứ tự phụ thuộc. Tiêu chí
+> CP2 không đổi (cần cả hai đường).
 
-### Phase 3 — Luồng dữ liệu đúng + nghiệp vụ, chạy LOCAL (Tuần 4–6) → CP2
+#### Track A — Đường chính xác (`final`)
 
-> 🔷 **Môi trường Phase 3 = local** (`docs/design/local-run.md`): docker compose (Kafka/MinIO/Postgres) + ứng dụng chạy trên host. Không task nào trong phase này phụ thuộc K8s **hay Prometheus/Grafana** — quan sát bằng log, Spark UI (:4040), `curl /metrics`, script.
->
-> 🔶🔷 **Đường găng CP2 (hai luồng thu thập):** đường nhanh **T3.0s → T3.0d → T3.1**; đường chính xác **T3.0 → T3.0b → T3.3c**. Thứ tự tuần:
-> - **Tuần 4:** T3.0 + T3.0s (A) ‖ T3.3a (C — tạm chạy trên silver hiện có) ‖ T3.7 (D)
-> - **Tuần 5:** T3.0d → T3.1 (B) ‖ T3.0b batch ingest (D) ‖ T3.3b (C)
-> - **Tuần 6:** T3.2 (B) ‖ T3.3c + T3.3d (C) ‖ T4.5 dispatcher + T3.5a load test local (D) ‖ T3.4 (A)
->
-> **Lùi nếu `WS /v3/stream` (T3.0s) trễ:** listener tạm kéo `/v3/transfers` chu kỳ ngắn (≤ 2s, không raw) với **cùng** code gate → Kafka; đổi sang websocket khi T3.0s xong — T3.1 không bị chặn.
->
-> **Phương án lùi nếu kẹt:** giữ endpoint v1 + poller theo ví, làm T3.1 theo đường nóng trước (đọc Kafka trực tiếp, ghi thẳng Postgres — cắt phần lớn độ trễ); ingest theo block dời sang T3.4.
-
-- [ ] 🔶 **T3.0 (A, M): Mock REST v3 + synthetic fix.** *(mới, chặn T3.0b)* Contract v3.0 đã viết (`boundary-contract.md`). Mock hiện thực `GET /v3/head`, `/v3/transfers` (cursor khóa tổng `(block_number, log_index, tx_hash)` + `complete_through_block`), loop có replay epoch; synthetic: `block_time` thật theo vị trí block + lịch sử chuyển tiếp ≥ N lần cho ví trung gian (③ — gold.md §4); **gộp 2 bản đáp án** synthetic thành 1 nguồn; golden fixtures `data_api_v3`; `loadtest_data_api.py` chuyển sang v3.
-  - AC: fixtures v3 + test cả hai phía xanh; block > `limit` bản ghi không kẹt/không trùng; 2 vòng loop sinh event **mới** (dedup_key khác, event-time tăng); synthetic `block_time` cùng thang với data thật; chỉ còn 1 file `expected_outputs.json`.
-  - ✅ *phần REST + synthetic, 2026-10-15:* `/v3/head` + `/v3/transfers` (cursor khóa tổng, `complete_through_block`, replay epoch qua block ảo đơn điệu), golden fixtures `data_api_v3`, `loadtest_data_api.py` → v3, `block_time` synthetic neo block thật, một nguồn đáp án (`config/`); thử trên `simulator.db` thật (block 1.461 bản ghi, 655 cặp trùng `(block, log_index)`). **Còn lại:** lịch sử chuyển tiếp ≥ N lần cho ví trung gian (③).
-- [ ] 🔷 **T3.0s (A, M): Kênh đẩy `WS /v3/stream` (contract v3.1).** *(mới, chặn T3.0d)* Mock đẩy transfer của block mới khi đồng hồ ảo tiến (message `transfers` / `head`, chia part > 5000 bản ghi), resume `from_block`, mã đóng kết nối, hàng đợi gửi tối đa 1.000 message; failure injection `4503` (mô phỏng mất websocket — RCA T4.3).
-  - AC: test **parity** — gộp message đẩy == `/v3/transfers` cùng khoảng (kể cả qua ranh giới replay epoch); resume không mất block; ở 100x client theo kịp hoặc bị đóng `4429` đúng spec.
-- [x] 🔷 **T3.0b (🔷 D, M): Batch ingest — đường chính xác.** *(viết lại 2026-10-14 (2))* Worker kéo `/v3/transfers` tới `head − N` (`BATCH_CONFIRMATIONS`, mặc định **2**) → quality gate + giá daily → **raw zone** (response gốc → MinIO `s3://raw/`) + **bronze** (Delta, gồm cả contract creation); bản gate loại → **bỏ + log + metric `rejected_total{reason}`** (bản gốc vẫn trong raw zone). Con trỏ đã chốt lưu bền (Postgres); khoảng block chia thành dải để chạy song song (bảng lease — chuẩn bị cho HPA T3.5; Phase 3 chạy 1 worker là đủ). **Không** dùng Kafka.
-  - AC: không mất/trùng so với poller cũ trên cùng window (đếm `dedup_key`); kill worker giữa chừng → chạy lại đủ row (bronze có thể trùng, silver dedup); raw zone giữ đủ response; không bao giờ đọc vượt `head − N`; thời gian 1 lượt không phụ thuộc số ví; **contract creation (`to_address = null`) vào bronze** — gate trả `accepted=False, reason=contract_creation` ⇒ batch ingest xử lý riêng (ghi bronze như `poller.py:146-150` hiện tại), **không** rơi vào nhánh "bỏ + log"; test với fixture `contract_creation_to_null.json`.
-  - ✅ *verified 2026-10-15* (stack Docker thật: Postgres + MinIO; 2 cửa sổ `simulator.db`): batch ingest `/v3` → raw `s3://raw` + bronze `s3://bronze`; cửa sổ A (25,722,000–25,723,498, 16.638 bản ghi, block 1.461 bản ghi): bronze = DB trừ 2 bản `amount=0` bị gate loại, không trùng, kể cả `limit` 500 (34 trang); superset poller (poller 13.133, bỏ sót 3.503); kill -9 giữa lượt → dải làm lại (`attempts=2`), đủ khóa; không đọc vượt `head − N`. Gỡ poller v1. **Chưa kiểm:** Spark `s3a` (JVM máy dev không tải được `hadoop-aws` từ Maven — chạy silver/gold trên local FS).
-- [ ] 🔷 **T3.0d (B, M): Listener real-time + silver từ bronze.** *(mới)* (a) Listener `WS /v3/stream` → quality gate + giá daily → Kafka `transfers.v1` (key `from_address`); bản gate loại (kể cả contract creation) → **bỏ + log + metric**, không DLQ — gỡ topic `transfers.v1.dlq` khỏi `kafka-init` cùng PR; **không lưu raw**; resume `from_block = complete_through_block + 1` khi mất kết nối; metrics độ trễ nhận (cho T3.7). (b) Job làm sạch (stream T2.3) đổi nguồn **Kafka → bronze Delta** (đọc tăng dần) → silver + quarantine.
-  - AC: (a) rớt kết nối giữa burst → resume không mất block, trùng được dedup; listener chết không ảnh hưởng bronze; contract creation bị bỏ (không vào Kafka) nhưng đếm **tách lý do** `rejected_total{reason="contract_creation"}` — không gộp vào lỗi schema; (b) **silver = bronze đã dedup** (đếm `dedup_key` duy nhất khớp); xóa checkpoint làm sạch + chạy lại → silver dựng lại identical từ bronze (không cần Kafka).
-  - ✅ *phần (b) silver từ bronze, 2026-10-15:* nguồn `delta` đọc tăng dần, bỏ nguồn Kafka khỏi job; silver = bronze đã dedup; xóa checkpoint + silver rồi chạy lại ⇒ identical (hash nội dung); chạy tăng dần chỉ thêm row mới. **Còn lại:** (a) listener `WS /v3/stream` → Kafka (cần T3.0s).
-- [ ] 🔶 **T3.1 (B, M): Alert Job (Problem 1) — đường nóng.** Spark Structured Streaming **đọc thẳng Kafka** (không đọc silver); enrich bằng label registry (T3.3a — tạm dùng seed YAML nếu T3.3a chưa xong), nạp lại định kỳ + broadcast; rule `FUND_MM→CEX ≥$1M`, loại nội bộ cùng entity (tái dùng `rules/transform.py`; code đặt ở `smplatform/realtime/`); dedup có watermark; sink: Postgres upsert `alert_id` (`provisional`) + topic `alerts.v1`. ~~+ Delta gold song song~~ (stream không ghi gold).
-  - Cách nạp bảng tham chiếu: driver đọc bảng nhãn + baseline lúc khởi động, **giữ bản broadcast trong bộ nhớ**, làm mới khi quá 10–15 phút hoặc version Delta đổi. **Cấm stream-static join** với bảng Delta (Delta đọc lại bảng tĩnh ở mỗi micro-batch). Ngưỡng `config/gold.yaml` nạp lại cùng chu kỳ (phục vụ vòng phản hồi T4.7).
-  - AC: synthetic ① bắt, ② loại, ③ bắt khi ví trung gian có nhãn deposit (T3.3a), ④ đúng; ngưỡng đọc từ config; **độ trễ p95 ≤ 30s @ replay 100x** (đo T3.7); kill job giữa chừng → không alert trùng trong Postgres; đổi version bảng nhãn → stream dùng bản mới trong ≤ 15 phút mà không restart; log/metric chứng minh **không** đọc bảng tham chiếu mỗi micro-batch.
-- [ ] **T3.2 (B, L): NetFlow Job (Problem 2).** Sliding event-time window 10p/1p per entity; managed state; determinism test (tốc độ replay khác nhau → output identical); recovery drill thành bài test tự động.
-  - 🔶 Đọc thẳng Kafka; output mode **update** → Postgres (`provisional`, cập nhật mỗi bước 1p); bản `final` do batch (T3.3c). Watermark chốt theo độ lệch event-time đo được (ingest theo block → lệch nhỏ).
-  - AC: synthetic ④ netflow đúng từng cửa sổ; drill kill-pod pass trong CI; 🔶 freshness p95 ≤ 60s sau khi cửa sổ đóng.
-- [ ] 🔶 **T3.3a (C, M): Label registry v2.** *(mới, AD10)* Registry = toàn bộ ví CEX/FUND trong eth-labels + **deposit address** suy ra từ lịch sử (nhận từ ngoài rồi chuyển tiếp vào hot wallet CEX ≥ N lần trong T giờ); Delta SCD2 (`label_version`, `valid_from/valid_to`, `confidence`); stream đọc bản mới nhất.
-  - AC: số giao dịch FUND_MM→CEX ≥$1M trên data thật > 0 (hiện = 0); sample tay 20 deposit address đúng sàn; label đổi → version mới, bản cũ tra lại được theo event-time.
-- [ ] 🔶 **T3.3b (C, M): Baseline z-score (WS4).** *(mới)* Batch tính median/MAD per entity × giờ-trong-ngày (30–90 ngày) → bảng Delta → stream broadcast; `z_score` điền vào alert, severity theo AD8(2).
+- **T3.0 (A, M): Mock REST v3 + synthetic `block_time` thật + một nguồn đáp án.** `GET /v3/head`, `/v3/transfers`
+  (cursor khóa tổng + `complete_through_block`), loop có replay epoch; `block_time` synthetic cùng thang với data thật;
+  gộp đáp án thành một nguồn; golden fixtures `data_api_v3`; `loadtest_data_api.py` → v3.
+  - AC: fixtures v3 + test cả hai phía xanh; block > `limit` bản ghi không kẹt/không trùng; 2 vòng loop sinh event mới
+    (dedup_key khác, event-time tăng); synthetic `block_time` cùng thang data thật; chỉ còn 1 file `expected_outputs.json`.
+  - Kết quả ✅ 2026-10-15: đạt toàn bộ AC; thử trên `simulator.db` thật (block 1,461 bản ghi, 655 cặp trùng `(block, log_index)`).
+- **T3.0b (D, M): Batch ingest.** *(phụ thuộc T3.0)* Worker kéo `/v3/transfers` tới `head − N` (`BATCH_CONFIRMATIONS`,
+  mặc định 2) → quality gate + giá daily → raw zone (`s3://raw/`) + bronze (gồm cả contract creation); bản gate loại →
+  bỏ + log + `rejected_total{reason}`. Con trỏ đã chốt + bảng lease theo dải block trong Postgres (sẵn nhiều worker cho
+  HPA). Không dùng Kafka.
+  - AC: không mất/trùng so với ingest cũ trên cùng window (đếm `dedup_key`); kill worker giữa chừng → chạy lại đủ row
+    (bronze có thể trùng, silver dedup); raw zone giữ đủ response; không bao giờ đọc vượt `head − N`; thời gian 1 lượt
+    không phụ thuộc số ví; contract creation (`to_address = null`) vào bronze và đếm lý do riêng, không rơi vào nhánh
+    "bỏ + log".
+  - Kết quả ✅ 2026-10-15: đạt toàn bộ AC trên Docker Postgres + MinIO thật; superset poller cũ (+3,503 bản ghi). Còn
+    một điểm chưa kiểm: Spark qua `s3a` trên máy dev (xem Risks).
+- **T3.0e (B, S): Silver suy ra từ bronze.** *(phụ thuộc T3.0b; tách từ T3.0d)* Job làm sạch đổi nguồn Kafka → bronze
+  Delta (đọc tăng dần) → silver + quarantine; giữ MERGE `dedup_key`, checkpoint.
+  - AC: silver = bronze đã dedup (đếm `dedup_key` duy nhất khớp); xóa checkpoint + chạy lại → silver dựng lại identical
+    từ bronze (không cần Kafka).
+  - Kết quả ✅ 2026-10-15: đạt; gold + publish `final` vào Postgres chạy được trên cùng luồng (nền cho T3.3c).
+- **T3.0f (A, S): Synthetic ③ — lịch sử ví trung gian.** *(tách từ T3.0; phục vụ T3.3a và AC ③ của T3.1)* Thêm lịch sử
+  ví trung gian X chuyển tiếp vào hot wallet CEX ≥ N lần trong T giờ, để heuristic deposit gán X = CEX (`gold.md` §4).
+  - AC: chạy lại seeding vẫn byte-identical theo tham số trong `config/expected_outputs.json`; đáp án ③ ghi rõ kỳ vọng
+    đích (leg1 FUND_MM → X = ALERT khi X có nhãn deposit); simulator test xanh.
+- **T3.3a (C, M): Label registry v2.** *(phụ thuộc T3.0e; dùng T3.0f để kiểm ③)* Registry = toàn bộ ví CEX/FUND trong
+  eth-labels + deposit address suy ra từ lịch sử (nhận từ ngoài rồi chuyển tiếp vào hot wallet CEX ≥ N lần trong T
+  giờ); Delta SCD2 (`label_version`, `valid_from/valid_to`, `confidence`); gold enrich bằng registry; stream đọc bản
+  mới nhất (T3.1).
+  - AC: số giao dịch FUND_MM → CEX ≥ $1M trên data thật > 0 (hiện = 0); sample tay 20 deposit address đúng sàn; label đổi
+    → version mới, bản cũ tra lại được theo event-time.
+- **T3.3b (C, M): Baseline z-score (WS4).** *(phụ thuộc T3.3a)* Batch tính median/MAD per entity × giờ-trong-ngày (30–90
+  ngày) → bảng Delta → stream broadcast; `z_score` điền vào alert, severity theo AD8(2).
   - AC: `z_score` non-null với entity có đủ lịch sử; benchmark broadcast vs shuffle join (dùng chung bảng số T3.3d).
-- [ ] 🔶 **T3.3c (C, M): Đối soát provisional → final + reliability.** *(tách từ T3.3)* Batch recompute từ silver, MERGE `final`/`retracted` vào Postgres + gold (cấm hạ cấp — AD8 cập nhật); reliability % = provisional giữ nguyên khi thành final.
-  - AC: reliability % xuất được mỗi lượt đối soát; stream ghi sau batch không đè `final`.
-- [ ] **T3.3d (C, M): Spark Batch validation + benchmark.** *(🔶 T3.3 cũ, đã tách T3.3a–c; 🔷 phần alpha + sweep tách sang T4.7 — làm sau khi bài 1 và 2 xong)* Validation job (GE toàn diện trên gold); **doc benchmark trước/sau tối ưu** trên các job batch đã có (đối soát T3.3c, label registry T3.3a, baseline T3.3b): partitions, broadcast join, cache, AQE, executor memory, ANALYZE→CBO.
-  - AC: bảng số trước/sau ≥2 chỉ số cải thiện có chú thích; GE suite chạy trên toàn bộ bảng gold.
-- [ ] **T3.4 (A, S): Late-arriving + ~~DLQ tooling~~ 🔷 chạy lại gate trên raw zone.** Chính sách late data (watermark/dedup cửa sổ). ~~tool inspect + replay DLQ~~ → 🔷 không còn DLQ (bản gate loại bị bỏ, 2026-10-14): tool **đọc raw zone theo khoảng block → chạy lại quality gate → ghi bronze** (dùng khi sửa logic gate hoặc giá) + báo cáo số bản ghi bị loại theo lý do.
-  - 🔶 Ingest theo block → event đến đúng thứ tự, chính sách chủ yếu cho "late-data wave" của load profile; late quá watermark → chỉ batch (T3.3c) bắt lại.
-  - AC: ~~message lỗi vào DLQ kèm lý do; tool replay DLQ chạy được~~ → 🔷 metric `rejected_total{reason}` khớp số bản ghi lỗi của fixture; tool chạy lại gate trên raw zone cho một khoảng block → bronze idempotent (chạy 2 lần không sinh trùng ở silver).
-- [ ] 🔷 **T3.5a (D, S): Load test local + baseline throughput.** *(mới — phần không phụ thuộc K8s của T3.5)* Replay `loop` + `speed 10x/100x` (loop có replay epoch — T3.0) trên stack local; đo throughput ceiling (msg/s trước khi lag không hồi phục), độ trễ alert p95 dưới burst, lag hồi phục; `maxOffsetsPerTrigger` tuning. Số này là **mốc so sánh** cho T3.5 trên K8s.
-  - AC: bảng số throughput/latency/lag tại 10x và 100x trên local; ~~Grafana chụp được~~ 🔷 Spark UI (input rate vs processing rate) + chuỗi số từ script chứng minh burst → tồn đọng hồi phục.
-- [ ] 🔶 **T3.7 (D, S): Đo độ trễ đường nóng + `docs/design/slo.md`.** *(mới)* Mốc thời gian theo chặng (🔷 block được đẩy / listener nhận → Kafka header; stream xử lý; Postgres ghi; dispatcher gửi); định nghĩa SLO = thời gian thực từ lúc event xuất hiện ở API đến lúc tới người dùng. 🔷 Giai đoạn local (chưa có observability): stream ghi mẫu độ trễ vào **bảng Postgres `latency_samples`** (serving — không phải gold, không phá determinism AD8) + **script tính p50/p95 theo chặng**. Đồng thời expose cùng số đo dạng Prometheus histogram (code sẵn, bật bằng env) để T4.8 chỉ cần scrape.
-  - AC: script in p50/p95 từng chặng; số đo baseline trước T3.1 (đường batch) và sau T3.1 (đường nóng). ~~dashboard thấy p50/p95~~ → panel Grafana ở T4.8.
+- **T3.4 (A, S): Late-arriving + chạy lại gate trên raw zone.** *(phụ thuộc T3.0b)* Chính sách late data (watermark /
+  dedup cửa sổ — ingest theo block nên event đến đúng thứ tự, chính sách chủ yếu cho "late-data wave"; late quá
+  watermark → chỉ batch T3.3c bắt lại). Tool đọc raw zone theo khoảng block → chạy lại quality gate → ghi bronze (dùng
+  khi sửa gate hoặc giá) + báo cáo số bản ghi bị loại theo lý do.
+  - AC: metric `rejected_total{reason}` khớp số bản ghi lỗi của fixture; tool chạy lại gate cho một khoảng block →
+    bronze idempotent (chạy 2 lần không sinh trùng ở silver).
 
-> **Checkpoint 2 (cuối tuần 6):** alert đúng trên synthetic ground truth; benchmark tuning có số. 🔶 + alert đi đường nóng, độ trễ p95 đo được ≤ 30s; label registry v2 cho ra alert thật FUND_MM→CEX trên data thật. 🔷 + **toàn bộ luồng dữ liệu chạy end-to-end trên local** (checklist `local-run.md` §4 pass: `WS /v3/stream` → listener → Kafka → stream/alert → Postgres/`alerts.v1` → dispatcher; `/v3/transfers` đã chốt → batch ingest → raw/bronze → silver → batch → gold/final); reliability % đo được giữa 2 luồng thu thập; load test local có số (T3.5a). ~~HPA scale thật dưới load; security baseline đạt~~ → dời CP3.
+#### Track B — Đường nhanh (`provisional`)
 
-### Phase 4 — 🔷 K8s + hardening + drill (Tuần 7–8) → CP3
-
-> 🔷 **Đưa luồng dữ liệu đã chốt ở Phase 3 lên K8s**, rồi lấy bằng chứng rubric #8 (scaling), #10 (security), #11 (fault tolerance) trên cluster. Điểm xuất phát: manifest CP1 tại commit `9dffb0f` (kind + Helm Bitnami + kube-prometheus-stack đã chạy được 2026-10-14). Nguyên tắc: **không đổi logic ứng dụng ở phase này** — chỉ đổi cấu hình (env/Secret/Service DNS, bảng khác biệt: `local-run.md` §6).
->
-> Thứ tự (🔷 observability cuối cùng, sau K8s): **Tuần 7:** T4.0a (D) → T4.0b (B+D) ‖ T3.6 (A+D) ‖ T4.6 (C) · **Tuần 8:** T4.8 observability (D, đầu tuần) → T3.5 (D) ‖ T4.1 (D+B) ‖ T4.4 (A, sau T4.8) ‖ T4.3 RCA (All, sau T4.8 — cần timeline Grafana/Loki) ‖ T4.2 (B+C) ‖ T4.7 (C).
->
-> 🔷 **Bài toán 3 (alpha) bắt đầu ở phase này** — điều kiện vào: CP2 đạt (bài 1 + 2 chạy đúng trên đường nóng + đường chính xác, label registry v2 cho ra alert thật). T4.6/T4.7 chạy trên stack local hoặc K8s đều được (không phụ thuộc T4.0).
-
-- [ ] 🔷 **T4.0a (D, M): Cluster + stateful trên K8s.** *(mới)* Khôi phục từ `9dffb0f`: `infra/k8s/` (kind-config, namespace, quota, limitrange), `infra/helm/` (Kafka/MinIO/Postgres Bitnami — **chưa cài** kps/Loki/kafka-exporter, để T4.8), `scripts/cluster-up|down` (bỏ bước 8a–8c monitoring tới T4.8), `docs/design/infra-ram.md`; thêm topic `alerts.v1`. Đo lại RAM.
-  - AC: mọi pod stateful Ready; topic đủ 2 (`transfers.v1` 12p, `alerts.v1` — 🔷 không còn `.dlq`); RAM ghi vào `infra-ram.md`.
-- [ ] 🔷 **T4.0b (B+D, M): Ứng dụng lên K8s theo kiến trúc AD9.** *(mới)* Deployment **listener real-time** (1 replica, `WS /v3/stream`), Deployment **batch ingest worker** (con trỏ + lease trong Postgres, raw zone MinIO — không cần PVC), `SparkApplication` (spark-operator) cho alert/netflow stream + silver stream, CronJob batch (gold/đối soát/label registry/baseline), Deployment dispatcher; Secrets cho MinIO/Postgres/Telegram; PodMonitor/ServiceMonitor.
-  - AC: checklist `local-run.md` §4 pass trên K8s với **cùng kết quả** như local (đếm silver/gold/alerts khớp trên cùng window replay); độ trễ alert p95 không tệ hơn local quá 20%.
-- [ ] **T3.5 (D, M): Autoscaling + load test (theo AD7).** *(🔷 chuyển từ Phase 3)* Deploy stream job qua spark-operator (`SparkApplication`, cluster mode); ~~HPA/KEDA trên poller~~ ~~consumer ghi bronze~~ 🔷 **HPA/KEDA trên batch ingest worker** (tín hiệu backlog block `(head − N) − con trỏ`; listener 1 replica — AD7 cập nhật (2)); dynamic allocation min 1/max 3 executors + graceful decommission cho stream job; load test = replay `--loop --speed 100x` (🔶 loop có dịch thời gian — T3.0); tuning resource requests/limits. 🔷 So sánh với mốc local T3.5a.
-  - AC: Grafana chụp được (🔷 sau T4.8; trước đó dùng `kubectl get hpa -w` + Spark UI) (a) ~~poller~~ ~~consumer bronze~~ 🔷 batch ingest replicas tăng (backlog block giảm) và (b) executor Spark tăng khi load; consumer lag hồi phục sau load; không OOM; kill-executor giữa chừng không mất state (decommission migrate state store thành công); 🔶 độ trễ alert vẫn ≤ SLO trong burst.
-- [ ] **T3.6 (🔷 A+D, M): Security & Governance.** *(🔷 chuyển từ Phase 3)* RBAC, K8s Secrets (không secret nào trong git), MinIO bucket policy + SSE, TLS in-transit, audit log (bảng + Kafka audit topic). 🔶 Thêm ACL topic `alerts.v1`; role Postgres (stream ghi, Streamlit chỉ đọc). 🔷 Phần không phụ thuộc K8s (MinIO policy, role Postgres, audit log, scan secret) làm được sớm trên local nếu A rảnh sau T3.4.
-  - AC: scan repo không có secret; audit log ghi được event "ai chạy job nào khi nào".
-- [ ] **T4.1 (D, M): Fault tolerance drills + DR.** Pod-kill drill (tầng app + tầng K8s), PVC backup/restore, node drain; DR runbook.
-  - AC: kill giữa chừng → không mất không trùng (kiểm bằng đếm dedup key); restore drill có video/log. 🔶 Thêm drill đường nóng: kill alert stream giữa burst → Postgres không có alert trùng/mất, độ trễ hồi phục < 2 phút.
-- [ ] **T4.2 (B+C, M): Serving + Dashboard.** Hot/cold policy (Postgres 30 ngày / Parquet cold); Streamlit: alert feed, NetFlow chart, replay control.
-  - 🔶 Job hot/cold chỉ còn làm retention/archive — **không nằm trên đường alert** (stream ghi thẳng Postgres, AD9). Streamlit đọc Postgres + nhận push từ dispatcher (T4.5); hiển thị trạng thái `provisional/final/retracted`. 🔷 Mục "độ tin cậy tín hiệu" (hit-rate theo quỹ/ngưỡng) thêm sau khi T4.7 xong.
-  - AC: dashboard đọc dữ liệu thật replay; hot/cold chuyển dữ liệu >30 ngày.
-- [ ] **T4.3 (All, S): RCA post-mortem.** Tiêm 1 failure có chủ đích (VD: broker down / price API 500), viết post-mortem timeline → root cause → action.
-  - AC: bài post-mortem hoàn chỉnh trong `docs/`.
-- [ ] **T4.4 (🔷 A, S): Alert rules vận hành.** Grafana alert rules (lag, job failure, ingest stall) → Telegram/email. *(🔷 phụ thuộc T4.8)*
-  - AC: test fire 1 rule, nhận notification.
-- [ ] 🔶 **T4.5 (B/D, S): Alert dispatcher.** *(mới, AD9 — 🔷 làm sớm ở tuần 5 trên local, owner D)* Consumer `alerts.v1` → đẩy Telegram + Streamlit (dùng chung bot với T4.4 nhưng khác kênh: nghiệp vụ vs vận hành); gửi cập nhật khi alert chuyển `final`/`retracted`; idempotent theo `alert_id`.
+- **T3.0s (A, M): Kênh đẩy `WS /v3/stream`** (contract v3.1 §2.7). Mock đẩy transfer của block mới khi đồng hồ ảo tiến
+  (message `transfers` / `head`, chia part > 5000 bản ghi), resume `from_block`, mã đóng kết nối, hàng đợi gửi tối đa
+  1.000 message; failure injection `4503` (mô phỏng mất websocket — RCA T4.3).
+  - AC: test **parity** — gộp message đẩy == `/v3/transfers` cùng khoảng (kể cả qua ranh giới replay epoch); resume
+    không mất block; ở 100x client theo kịp hoặc bị đóng `4429` đúng spec.
+- **T3.0d (B, M): Listener real-time.** *(phụ thuộc T3.0s)* `WS /v3/stream` → quality gate + giá daily → Kafka
+  `transfers.v1` (key `from_address`); bản gate loại (kể cả contract creation) → bỏ + log + metric; không lưu raw; resume
+  `from_block = complete_through_block + 1` khi mất kết nối; metric độ trễ nhận (cho T3.7). Tái dùng `gate.py`,
+  `prices.py`, `sink.py`.
+  - AC: rớt kết nối giữa burst → resume không mất block, trùng được dedup; listener chết không ảnh hưởng bronze; contract
+    creation không vào Kafka nhưng đếm tách lý do `rejected_total{reason="contract_creation"}`.
+  - Phương án lùi nếu T3.0s trễ: listener tạm kéo `/v3/transfers` chu kỳ ngắn (≤ 2s, không raw) với cùng code gate →
+    Kafka; đổi sang websocket khi T3.0s xong.
+- **T3.7 (D, S): Đo độ trễ theo chặng + `docs/design/slo.md`.** *(phụ thuộc T3.0d)* Mốc thời gian theo chặng (block được
+  đẩy / listener nhận → Kafka header; stream xử lý; Postgres ghi; dispatcher gửi); SLO = thời gian thực từ lúc event
+  xuất hiện ở API tới người dùng. Local: stream ghi mẫu vào bảng Postgres `latency_samples` (serving, không phải gold) +
+  script p50/p95 theo chặng; expose cùng số đo dạng Prometheus histogram (bật bằng env) để T4.8 chỉ cần scrape.
+  - AC: script in p50/p95 từng chặng; có số đo baseline trước T3.1 và sau T3.1.
+- **T3.1 (B, M): Alert Job (Problem 1).** *(phụ thuộc T3.0d; dùng registry T3.3a, tạm seed YAML nếu chưa có)* Spark
+  Structured Streaming đọc thẳng Kafka; enrich bằng label registry nạp lại định kỳ + broadcast; rule `FUND_MM → CEX ≥
+  $1M`, loại nội bộ cùng entity (tái dùng `rules/transform.py`; code ở `smplatform/realtime/`); dedup có watermark; sink
+  Postgres upsert `alert_id` (`provisional`, qua `serve/store.py`) + topic `alerts.v1`. Không ghi gold.
+  - Nạp bảng tham chiếu: driver đọc nhãn + baseline lúc khởi động, giữ bản broadcast trong bộ nhớ, làm mới khi quá
+    10–15 phút hoặc version Delta đổi; cấm stream-static join. Ngưỡng `config/gold.yaml` nạp lại cùng chu kỳ.
+  - AC: synthetic ① bắt, ② loại, ③ bắt khi ví trung gian có nhãn deposit (T3.3a + T3.0f), ④ đúng; ngưỡng đọc từ config;
+    độ trễ p95 ≤ 30s @ replay 100x (đo T3.7); kill job giữa chừng → không alert trùng trong Postgres; đổi version bảng
+    nhãn → stream dùng bản mới trong ≤ 15 phút không restart; log/metric chứng minh không đọc bảng tham chiếu mỗi
+    micro-batch.
+- **T3.2 (B, L): NetFlow Job (Problem 2).** *(phụ thuộc T3.0d)* Sliding event-time window 10p/1p per entity (cùng định
+  nghĩa cửa sổ với gold `[start, start+W)`); managed state; đọc thẳng Kafka; output mode update → Postgres
+  (`provisional`, cập nhật mỗi bước 1p); bản `final` do batch. Watermark chốt theo độ lệch event-time đo được.
+  - AC: synthetic ④ đúng từng cửa sổ; determinism (tốc độ replay khác nhau → output identical); drill kill thành test
+    tự động; freshness p95 ≤ 60s sau khi cửa sổ đóng.
+- **T4.5 (D, S): Alert dispatcher.** *(phụ thuộc T3.1)* Consumer `alerts.v1` → Telegram + Streamlit (khác kênh với alert
+  vận hành T4.4); gửi cập nhật khi alert chuyển `final`/`retracted`; idempotent theo `alert_id`.
   - AC: alert synthetic ① tới Telegram trong SLO; restart dispatcher không gửi trùng.
-- [ ] 🔷 **T4.8 (D, M): Observability — tích hợp cuối cùng, sau K8s.** *(mới)* Cài kube-prometheus-stack + Loki + kafka-exporter theo pin `versions.md` §6 (values khôi phục từ `9dffb0f`); PodMonitor/ServiceMonitor cho listener, batch ingest (backlog block), stream (Spark metrics), dispatcher; dashboard `sm-cp1` (khôi phục từ `35ab93e`) + panel mới: độ trễ theo chặng (T3.7), alert count, executor count, HPA replicas, consumer lag. Không sửa code ứng dụng (metrics đã expose sẵn).
-  - AC: Prometheus `up=1` cho mọi target; dashboard hiện đủ chặng đường nóng + đường chính xác; Loki truy vết được log 1 alert từ poller tới dispatcher; số p95 trên Grafana khớp script T3.7.
-- [ ] 🔷 **T4.6 (C, S): Thu chuỗi giá chi tiết (bài toán 3).** *(mới — làm sau bài 1 + 2)* Job Python định kỳ lấy giá theo phút/giờ cho ETH/WBTC (+ chỉ số thị trường nếu chốt Open Question #4) → bảng Delta `gold/prices` (dimension giá). Độc lập với giá daily của poller (giá daily chỉ dùng tính `value_usd`).
-  - AC: bảng giá phủ toàn window dữ liệu (~66 ngày) ở độ phân giải đã chốt; chạy lại không trùng (MERGE theo token × timestamp); thiếu giá được đánh dấu, không tự điền bằng giá tương lai (tránh look-ahead).
-- [ ] 🔷 **T4.7 (C, M): Alpha analysis + sweep ngưỡng + vòng phản hồi (bài toán 3).** *(tách từ T3.3d — làm sau bài 1 + 2)* Batch join alert `final` × bảng giá (T4.6): hit-rate sau cảnh báo ở các horizon (vd 1h/4h/24h) so với baseline thời điểm ngẫu nhiên; sweep ngưỡng (tĩnh $1M/$5M vs z-score — T3.3b). Đầu ra: (a) bảng `gold/alpha` + hit-rate tổng hợp vào Postgres → dashboard "độ tin cậy tín hiệu" (T4.2); (b) báo cáo CSV + markdown → team duyệt → cập nhật `config/gold.yaml` → stream nạp lại (T3.1).
-  - AC: hit-rate xuất CSV + markdown kèm baseline + khoảng tin cậy; bảng sweep đo được Success Metric #5 (ngưỡng động vs tĩnh); đổi ngưỡng trong config → stream áp dụng không cần restart.
 
-> **Checkpoint 3 (cuối tuần 8):** drill kill-pod + restore + HPA chạy live trước cả nhóm. 🔷 + pipeline trên K8s cho kết quả khớp local (T4.0b); security baseline đạt (T3.6); observability đủ chặng + Loki truy vết (T4.8); bài toán 3 có báo cáo hit-rate + sweep ngưỡng (T4.7).
+#### Track C — Nối hai đường + kiểm chứng toàn hệ
+
+- **T3.3c (C, M): Đối soát provisional → final/retracted + reliability.** *(phụ thuộc T3.1, T3.2 + Track A)* Batch
+  recompute từ silver, MERGE `final`/`retracted` vào Postgres + gold (cấm hạ cấp — đã có trong `serve/store.py`);
+  reliability % = provisional giữ nguyên khi thành final.
+  - AC: reliability % xuất được mỗi lượt đối soát; stream ghi sau batch không đè `final`.
+- **T3.5a (D, S): Load test local + baseline throughput.** *(phụ thuộc Track B)* Replay `loop` + speed 10x/100x trên stack
+  local; đo throughput ceiling (msg/s trước khi lag không hồi phục), độ trễ alert p95 dưới burst, lag hồi phục;
+  `maxOffsetsPerTrigger` tuning. Là mốc so sánh cho T3.5 trên K8s.
+  - AC: bảng số throughput/latency/lag tại 10x và 100x; Spark UI (input rate vs processing rate) + chuỗi số từ script
+    chứng minh burst → tồn đọng hồi phục.
+- **T3.3d (C, M): Spark Batch validation + benchmark.** *(phụ thuộc T3.3a–c)* GE toàn diện trên mọi bảng gold; doc
+  benchmark trước/sau tối ưu trên các job batch (đối soát, label registry, baseline): partitions, broadcast join, cache,
+  AQE, executor memory, ANALYZE → CBO.
+  - AC: bảng số trước/sau ≥2 chỉ số cải thiện có chú thích; GE suite chạy trên toàn bộ bảng gold.
+
+> **CP2 (cuối tuần 6):** alert đúng trên synthetic ground truth (① bắt · ② loại · ③④ đúng); benchmark tuning có số; alert
+> đi đường nhanh với p95 đo được ≤ 30s; label registry v2 cho ra alert thật FUND_MM → CEX trên data thật; **toàn bộ luồng
+> chạy end-to-end trên local** (checklist `local-run.md` §4: `WS /v3/stream` → listener → Kafka → stream → Postgres /
+> `alerts.v1` → dispatcher; `/v3/transfers` → batch ingest → raw/bronze → silver → gold/final); reliability % đo được
+> giữa 2 luồng thu thập; load test local có số (T3.5a).
+
+### Phase 4 — K8s + hardening + drill (Tuần 7–8) → CP3
+
+> Đưa luồng đã chốt ở Phase 3 lên K8s, lấy bằng chứng rubric #8 (scaling), #10 (security), #11 (fault tolerance) trên
+> cluster. Điểm xuất phát: manifest CP1 ở commit `9dffb0f`. **Không đổi logic ứng dụng** — chỉ đổi cấu hình
+> (env/Secret/Service DNS, bảng khác biệt `local-run.md` §6). Observability tích hợp **cuối cùng**, sau K8s.
+>
+> Thứ tự: **Tuần 7:** T4.0a (D) → T4.0b (B+D) ‖ T3.6 (A+D) ‖ T4.6 (C) · **Tuần 8:** T4.8 (D, đầu tuần) → T3.5 (D) ‖ T4.1
+> (D+B) ‖ T4.4 (A) ‖ T4.3 (All) ‖ T4.2 (B+C) ‖ T4.7 (C).
+
+#### Track K8s + hardening
+
+- **T4.0a (D, M): Cluster + stateful trên K8s.** Khôi phục từ `9dffb0f`: `infra/k8s/`, `infra/helm/` (Kafka/MinIO/Postgres
+  — chưa cài monitoring), `scripts/cluster-up|down`, `docs/design/infra-ram.md`, `platform/Dockerfile.spark`; thêm topic
+  `alerts.v1`; đo lại RAM.
+  - AC: mọi pod stateful Ready; topic `transfers.v1` (12p) + `alerts.v1`; RAM ghi vào `infra-ram.md`.
+- **T4.0b (B+D, M): Ứng dụng lên K8s theo AD9.** *(phụ thuộc T4.0a, CP2)* Deployment listener real-time (1 replica),
+  Deployment batch ingest worker (con trỏ + lease trong Postgres, raw zone MinIO — không PVC), `SparkApplication` cho
+  alert/netflow stream + silver stream, CronJob batch (gold / đối soát / label registry / baseline / publish), Deployment
+  dispatcher; Secrets cho MinIO/Postgres/Telegram; PodMonitor/ServiceMonitor.
+  - AC: checklist `local-run.md` §4 pass trên K8s với **cùng kết quả** như local (đếm silver/gold/alerts khớp trên cùng
+    window replay); độ trễ alert p95 không tệ hơn local quá 20%.
+- **T3.6 (A+D, M): Security & Governance.** RBAC, K8s Secrets (không secret trong git), MinIO bucket policy + SSE, TLS
+  in-transit, audit log (bảng + Kafka audit topic), ACL topic `alerts.v1`, role Postgres (stream ghi, Streamlit chỉ đọc).
+  Phần không phụ thuộc K8s (MinIO policy, role Postgres, audit log, scan secret) làm sớm trên local được.
+  - AC: scan repo không có secret; audit log ghi được event "ai chạy job nào khi nào".
+- **T4.8 (D, M): Observability — tích hợp cuối cùng.** *(phụ thuộc T4.0b)* kube-prometheus-stack + Loki + kafka-exporter
+  theo pin `versions.md` §6 (values từ `9dffb0f`); PodMonitor/ServiceMonitor cho listener, batch ingest (`sm_ingest_*`,
+  backlog block), stream (Spark metrics), dispatcher; dashboard `sm-cp1` (từ `35ab93e`) + panel độ trễ theo chặng (T3.7),
+  alert count, executor count, HPA replicas, consumer lag. Không sửa code ứng dụng.
+  - AC: Prometheus `up=1` mọi target; dashboard đủ chặng đường nhanh + đường chính xác; Loki truy vết log 1 alert từ
+    listener tới dispatcher; p95 trên Grafana khớp script T3.7.
+- **T3.5 (D, M): Autoscaling + load test (AD7).** *(phụ thuộc T4.8)* Stream qua spark-operator (cluster mode); HPA/KEDA
+  trên batch ingest worker (tín hiệu backlog block; listener 1 replica); dynamic allocation min 1 / max 3 executors +
+  graceful decommission; load test replay `loop` 100x; tuning requests/limits; so với mốc local T3.5a.
+  - AC: Grafana chụp được (a) batch ingest replicas tăng (backlog giảm) và (b) executor Spark tăng khi load; lag hồi phục;
+    không OOM; kill-executor giữa chừng không mất state; độ trễ alert vẫn ≤ SLO trong burst.
+- **T4.1 (D+B, M): Fault tolerance drills + DR.** Pod-kill drill (app + K8s), PVC backup/restore, node drain; DR runbook;
+  drill đường nhanh: kill alert stream giữa burst.
+  - AC: kill giữa chừng → không mất không trùng (đếm dedup key); restore drill có video/log; drill đường nhanh: Postgres
+    không alert trùng/mất, độ trễ hồi phục < 2 phút.
+- **T4.2 (B+C, M): Serving + Dashboard.** Hot/cold policy (Postgres 30 ngày / Parquet cold — chỉ retention, không nằm
+  trên đường alert); Streamlit: alert feed (`provisional/final/retracted`), NetFlow chart, replay control; mục "độ tin cậy
+  tín hiệu" sau T4.7.
+  - AC: dashboard đọc dữ liệu thật replay; hot/cold chuyển dữ liệu > 30 ngày.
+- **T4.3 (All, S): RCA post-mortem.** *(sau T4.8 — cần timeline Grafana/Loki)* Tiêm 1 failure có chủ đích (broker down /
+  price API 500 / mất websocket `4503`), viết post-mortem timeline → root cause → action.
+  - AC: post-mortem hoàn chỉnh trong `docs/`.
+- **T4.4 (A, S): Alert rules vận hành.** *(sau T4.8)* Grafana alert rules (lag, job failure, ingest stall) →
+  Telegram/email.
+  - AC: test fire 1 rule, nhận notification.
+
+#### Track Bài toán 3 — alpha (điều kiện vào: CP2 đạt; chạy local hoặc K8s đều được)
+
+- **T4.6 (C, S): Thu chuỗi giá chi tiết.** Job định kỳ lấy giá theo phút/giờ cho ETH/WBTC (+ chỉ số thị trường nếu chốt
+  Open Question #4) → Delta `gold/prices`. Độc lập với giá daily dùng tính `value_usd`.
+  - AC: phủ toàn window (~66 ngày) ở độ phân giải đã chốt; chạy lại không trùng (MERGE token × timestamp); thiếu giá được
+    đánh dấu, không điền bằng giá tương lai (tránh look-ahead).
+- **T4.7 (C, M): Alpha analysis + sweep ngưỡng + vòng phản hồi.** *(phụ thuộc T4.6, T3.3b)* Join alert `final` × giá:
+  hit-rate sau cảnh báo ở các horizon (1h/4h/24h) so với baseline thời điểm ngẫu nhiên; sweep ngưỡng (tĩnh $1M/$5M vs
+  z-score). Đầu ra: `gold/alpha` + hit-rate tổng hợp vào Postgres → dashboard (T4.2); báo cáo CSV + markdown → team duyệt
+  → `config/gold.yaml` → stream nạp lại (T3.1).
+  - AC: hit-rate CSV + markdown kèm baseline + khoảng tin cậy; bảng sweep đo được Success Metric #5; đổi ngưỡng trong
+    config → stream áp dụng không restart.
+
+> **CP3 (cuối tuần 8):** drill kill-pod + restore + HPA chạy live trước cả nhóm; pipeline trên K8s cho kết quả khớp local
+> (T4.0b); security baseline đạt (T3.6); observability đủ chặng + Loki truy vết (T4.8); bài toán 3 có báo cáo hit-rate +
+> sweep ngưỡng (T4.7).
 
 ### Phase 5 — Docs + tự chấm (Tuần 9)
 
-- [ ] **T5.1 (All, M): Docs hoàn chỉnh + rubric self-assessment.** Kiến trúc cuối, ingestion design, streaming design (exactly-once trình bày đúng là *effectively-once*), storage design, scaling study, security/compliance doc (dữ liệu public, không PII, HA mức config), bảng tự chấm 11/11 kèm link artifact.
-  - AC: mỗi rubric area có ≥1 link đến code/config/drill/dashboard.
+- **T5.1 (All, M): Docs hoàn chỉnh + rubric self-assessment.** Kiến trúc cuối, ingestion, streaming (exactly-once trình
+  bày đúng là *effectively-once*), storage, scaling study, security/compliance (dữ liệu public, không PII, HA mức config),
+  bảng tự chấm 11/11 kèm link artifact.
+  - AC: mỗi rubric area có ≥1 link tới code/config/drill/dashboard.
 
 ### Phase 6 — Demo (Tuần 10)
 
-- [ ] **T6.1 (All, S): Demo video + slide + buffer.** Kịch bản demo: replay 100x → alert nổ → HPA scale → Grafana → dashboard; thu video.
-  - AC: video ≤10 phút, chạy trơn từ script demo.
-  - 🔶 "Alert nổ" ở 100x chỉ đúng khi loop có dịch thời gian (T3.0); chiếu thêm panel latency breakdown (T3.7) — "event → Telegram trong X giây".
-  - 🔷 Câu chuyện demo: luồng dữ liệu chứng minh đúng trên local (Phase 3) → cùng luồng chạy trên K8s cho kết quả khớp + scale + chịu lỗi (Phase 4).
+- **T6.1 (All, S): Demo video + slide + buffer.** Kịch bản: replay 100x (loop có replay epoch) → alert nổ → Telegram trong
+  X giây (panel độ trễ theo chặng T3.7) → HPA scale → Grafana → dashboard. Câu chuyện: luồng chứng minh đúng trên local
+  (Phase 3) → cùng luồng trên K8s cho kết quả khớp + scale + chịu lỗi (Phase 4).
+  - AC: video ≤ 10 phút, chạy trơn từ script demo.
 
 ## Risks and Mitigations
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| RAM máy dev không đủ cluster | High | Kiểm chứng T1.4; giảm Loki, Spark local mode; nâng cấp máy/nhượng 1 máy phụ |
-| Seed list ít sự kiện ≥$1M | High | ~~Đếm ngay trên data T2.1~~ ~~**RESOLVED 2026-10-13**: đo trên data v2 (119,473 transfers, ~66 ngày) = **4,555 sự kiện stablecoin ≥$1M** (USDC 2,913 + USDT 1,642) — dư cho alert demo; ETH/WBTC ≥$1M-proxy = 0 (dòng CEX window là stablecoin — đúng thực tế)~~ 🔶 **MỞ LẠI 2026-10-14:** 4,555 là đếm mọi chiều; riêng FUND_MM → CEX trực tiếp ≥$1M = **0** (stablecoin: 3,656 FUND_MM → ví không nhãn; ETH ≥300: 1,794 FUND_MM → ví không nhãn). Quỹ nạp sàn qua deposit address → mitigation = **T3.3a** (label registry v2) |
-| 🔶 Contract v3 rơi vào tuần 4, đẩy lùi T3.1 | High | Phương án lùi: giữ v1, làm đường nóng T3.1 trước, ingest theo block dời sang T3.4 (xem đường găng CP2) |
-| 🔶 Heuristic deposit address gán nhầm → alert sai | Med | Ngưỡng ≥N lần chuyển tiếp trong T giờ + cột `confidence`; sample tay; reliability % (T3.3c) phát hiện |
-| 🔶 Micro-batch Spark + ghi Delta song song làm tăng độ trễ đường nóng | Med | Đo theo chặng (T3.7) trước khi tối ưu; Delta gold ghi ở query riêng nếu chặn |
-| 🔷 K8s dồn về tuần 7–8 → lỗi tích hợp phát hiện muộn, D quá tải | High | Pipeline CP1 **đã chạy trên kind** (rủi ro hạ tầng đã được khử một lần); manifest giữ nguyên ở `9dffb0f`; Phase 4 chỉ đổi cấu hình, không đổi logic (bảng khác biệt `local-run.md` §6); Dockerfile + CI build image giữ liên tục; T3.6 chia A+D, T4.0b chia B+D; phần security không phụ thuộc K8s làm sớm trên local |
-| 🔷 "Chạy được trên local" nhưng lệch trên K8s (DNS, Secret, tài nguyên) | Med | AC T4.0b = **cùng kết quả** với local trên cùng window replay (đếm silver/gold/alerts); config 12-factor qua env từ đầu |
-| 🔷 Hai luồng thu thập: thêm kênh websocket (T3.0s) + 2 thành phần mới (T3.0b, T3.0d) trong tuần 4–5 | High | Tách task theo owner (A mock, D batch ingest, B listener); listener có phương án lùi kéo REST chu kỳ ngắn cùng code gate → T3.1 không bị chặn; tái dùng `gate.py`/`prices.py`/`bronze.py`/`metrics.py`; test parity 2 kênh bắt sai lệch sớm |
-| 🔷 Observability dồn về tuần 8 → (a) tuần 4–7 debug/load test "mù" hơn; (b) bằng chứng rubric #7 (dashboard, alert rules, RCA timeline) và ảnh chụp scale #8 dồn vào 1 tuần; (c) D quá tải tuần 8 | High | (a) code đã expose metrics + log có cấu trúc + Spark UI + script p50/p95 (T3.7) từ Phase 3 — T4.8 không sửa code; (b) values Helm + dashboard đã có sẵn từ CP1 (`9dffb0f`/`35ab93e`), T4.8 là khôi phục + thêm panel; (c) chia T4.4 cho A, T4.1 cho D+B; nếu kẹt: Loki để sau, giữ Prometheus + Grafana |
-| 🔷 Bài toán 3 dồn về tuần 7–8 → thiếu thời gian, hoặc ít alert thật để thống kê | Med | Điều kiện vào = CP2 đạt (label registry v2 đã cho alert thật); T4.6 làm từ tuần 7, không phụ thuộc K8s; nếu kẹt: báo cáo hit-rate tối thiểu 1 horizon (1h) + sweep 2 ngưỡng, dashboard "độ tin cậy" để sau |
-| 🔶 Owner C ôm 4 task (T3.3a–d) trong tuần 4–6 | Med | Cân nhắc chuyển T3.3c (đối soát) cho B sau khi T3.1 xong, hoặc T3.3d benchmark sang tuần 7 |
-| Infra yak-shaving nuốt tuần | High | AD6 freeze; pin version; chỉ cắt artifact, không thêm infra |
-| Drift giữa dev và K8s | Med | Cùng image; config qua env; manifests trong repo từ tuần 1 |
-| Etherscan rate limit/API đổi | Med | Pace 5 req/s + tenacity; bronze immutable nên chỉ scrape 1 lần |
-| Exactly-once bị hỏi xoáy "thật không" | Med | Trình bày đúng thuật ngữ effectively-once + demo drill |
-| Mock server (host) chết giữa load test/demo | Med | poller retry + circuit breaker tự hồi phục; tắt sleep + chạy cùng máy với cluster |
+| Registry hiện tại (50 ví seed) cho **0 giao dịch FUND_MM → CEX trực tiếp** ≥$1M trên data thật — quỹ nạp sàn qua deposit address | High | T3.3a (registry v2 + heuristic deposit) — mục tiêu AC "> 0" |
+| Thứ tự "hoàn thành từng luồng" dồn Track B vào cuối Phase 3 → CP2 (cần cả hai đường) bị trễ | High | Track B tái dùng `rules/`, `gate.py`, `prices.py`, `sink.py`, `serve/store.py` đã có; T3.0s (A) không đụng code batch nên có thể bắt đầu sớm nếu A rảnh; listener có phương án lùi kéo REST ≤ 2s; mốc tuần cần team chốt lại |
+| Heuristic deposit address gán nhầm → alert sai | Med | Ngưỡng ≥ N lần chuyển tiếp trong T giờ + cột `confidence`; sample tay; reliability % (T3.3c) phát hiện |
+| Spark `s3a` chưa kiểm trên máy dev (JVM OpenJDK 11.0.0.2 lỗi TLS khi tải `hadoop-aws` từ Maven) | Med | Raw/bronze S3 (pyarrow, delta-rs) đã kiểm thật; silver/gold kiểm trên local FS; nâng JDK hoặc đặt sẵn jar `hadoop-aws` + `aws-java-sdk-bundle` vào `SPARK_DELTA_JARS` (cần đồng ý tải ~280MB); `s3a` đã chạy được trên K8s ở CP1 |
+| Owner C ôm T3.3a–d | Med | Cân nhắc chuyển T3.3c cho B sau T3.1, hoặc T3.3d benchmark sang tuần 7 |
+| K8s dồn về tuần 7–8 → lỗi tích hợp phát hiện muộn, D quá tải | High | CP1 đã chạy trên kind; manifest giữ ở `9dffb0f`; Phase 4 chỉ đổi cấu hình; Dockerfile + CI build image giữ liên tục; T3.6 chia A+D, T4.0b chia B+D |
+| "Chạy được trên local" nhưng lệch trên K8s (DNS, Secret, tài nguyên) | Med | AC T4.0b = cùng kết quả với local trên cùng window; config 12-factor qua env từ đầu |
+| Observability dồn về tuần 8 → debug mù hơn, bằng chứng rubric #7/#8 dồn 1 tuần, D quá tải | High | Code đã expose metrics + log có cấu trúc + Spark UI + script p50/p95 (T3.7); values + dashboard có sẵn từ CP1; chia T4.4 cho A, T4.1 cho D+B; kẹt thì Loki để sau |
+| Bài toán 3 dồn về tuần 7–8 → thiếu thời gian hoặc ít alert thật | Med | Điều kiện vào = CP2 (registry v2 đã cho alert thật); T4.6 làm từ tuần 7; kẹt thì hit-rate 1 horizon (1h) + sweep 2 ngưỡng |
+| Image upstream biến mất (đã xảy ra: `minio/minio`) | Med | Pin cả catalog `bitnamilegacy`; ghi lý do mọi lần đổi pin vào `versions.md` + changelog |
+| Infra yak-shaving nuốt tuần | High | AD6 freeze; chỉ cắt artifact, không thêm infra |
+| Etherscan rate limit / API đổi | Med | Pace + tenacity; bronze immutable nên chỉ scrape 1 lần |
+| Exactly-once bị hỏi xoáy | Med | Trình bày đúng effectively-once + demo drill (kill -9 đã có test) |
+| Mock server chết giữa load test/demo | Med | Ingest retry + circuit breaker tự hồi phục; chạy cùng máy với cluster |
 
 ## Open Questions
 
-1. "Multiple diverse sources" có tính synthetic là một nguồn? Nếu không → +1 API thương mại (+2 ngày, tuần 2).
-2. Chấm bằng repo+video hay demo trực tiếp?
-3. Tiêu chí "tín hiệu đủ giá trị" alpha analysis — ~~quyết định tại CP2~~ 🔷 quyết định tại CP3 khi có hit-rate (bài toán 3 dời sau bài 1 + 2 — T4.7).
-4. 🔶 **(nghiệp vụ)** Stablecoin nạp sàn có tính là "xả hàng" không? Rule hiện coi 10M USDT như 10M ETH (ví dụ §3.3 cũng là USDT), nhưng ngành thường đọc stablecoin vào sàn là **sức mua**. Lựa chọn: (a) giữ nguyên; (b) chỉ ETH/WBTC là tín hiệu xả; (c) giữ cả hai, gắn nhãn hướng theo token. Đổi = sửa `BUSINESS.md` → cần cả team quyết.
-5. ~~🔶 Data API v3: giữ endpoint v1 song song hay thay hẳn?~~ **Chốt 2026-10-14:** giữ `/v1/*` deprecated tới khi T3.0b verified, gỡ ở contract v3.1 (`boundary-contract.md` §2.6).
-6. ~~🔶 Duyệt toàn bộ refactor AD9/AD10 tại CP review~~ **✅ Duyệt 2026-10-14** — đã cập nhật `architecture.md` (§2–§4, §5, §9, §10 mới) + `boundary-contract.md` v3.0.
+1. "Multiple diverse sources" có tính synthetic là một nguồn? Nếu không → +1 API thương mại (+2 ngày).
+2. Chấm bằng repo + video hay demo trực tiếp?
+3. Tiêu chí "tín hiệu đủ giá trị" của alpha analysis — quyết định tại CP3 khi có hit-rate (T4.7).
+4. **(nghiệp vụ)** Stablecoin nạp sàn có tính là "xả hàng" không? Rule hiện coi 10M USDT như 10M ETH, nhưng ngành thường
+   đọc stablecoin vào sàn là **sức mua**. Lựa chọn: (a) giữ nguyên; (b) chỉ ETH/WBTC là tín hiệu xả; (c) giữ cả hai, gắn
+   nhãn hướng theo token. Đổi = sửa `BUSINESS.md` → cần cả team quyết.
+5. Gỡ `/v1/*` khỏi simulator (contract v3.2) — điều kiện "T3.0b verified" đã đạt 2026-10-15; cần 4 owner duyệt.
+6. Đổi image MinIO local sang `bitnamilegacy` (chạm AD6, 2026-10-15) — cần team xác nhận.
+7. Mốc tuần cho thứ tự "hoàn thành từng luồng" (Track A → B → C) — cần team chốt lại để giữ CP2 cuối tuần 6.

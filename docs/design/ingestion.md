@@ -5,7 +5,7 @@
 >
 > **2026-10-15:** poller REST v1 đã **gỡ**, thay bằng **batch ingest** `/v3/transfers` tới `head − N` →
 > raw zone + bronze, không Kafka (T3.0b — §3). **Listener real-time** (`WS /v3/stream` → gate → Kafka,
-> không raw — T3.0d(a)) chưa làm (`architecture.md` §10.5). K8s dời về Phase 4 — các mục nhắc pod/PVC/`kubectl`
+> không raw — T3.0d) chưa làm (`architecture.md` §10.5). K8s dời về Phase 4 — các mục nhắc pod/PVC/`kubectl`
 > (D1, D3, §5, §6) áp dụng lại ở T4.0b, manifest tại commit `9dffb0f`.
 
 ## 1. Tổng quan đường dữ liệu
