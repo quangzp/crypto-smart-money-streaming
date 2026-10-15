@@ -107,7 +107,8 @@ File: `docker-compose.dev.yml` · runbook: `docs/design/local-run.md`. Chỉ sta
 |---|---|---|---|
 | kafka | `apache/kafka:4.0.0` | platform | KRaft 1 node; listener EXTERNAL `localhost:9092` (host) + INTERNAL `kafka:19092` (container) |
 | kafka-init | `apache/kafka:4.0.0` | platform | topic `transfers.v1` (12p), `alerts.v1` (3p) — không còn `.dlq` (2026-10-15) |
-| minio / minio-init | `minio/minio:RELEASE.2025-07-23T15-54-02Z` | platform | bucket `bronze`, `silver`, `gold` (`mc` kèm trong image) |
+| minio | `bitnamilegacy/minio:2025.7.23-debian-12-r3` | platform | MinIO 2025.7.23 — `minio/minio` upstream đã gỡ khỏi Docker Hub/quay nên dùng catalog `bitnamilegacy` (như K8s CP1); data `/bitnami/minio/data` |
+| minio-init | `bitnamilegacy/minio-client:2025.7.21-debian-12-r2` | platform | bucket `raw`, `bronze`, `silver`, `gold` |
 | postgres | `postgres:17.4-alpine` | platform | db `smart_money` |
 
 Kafka/MinIO/Postgres cùng version app với chart §2 → hành vi khớp khi lên K8s.

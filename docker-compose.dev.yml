@@ -55,11 +55,13 @@ services:
         $$T --bootstrap-server $$B --create --if-not-exists --topic alerts.v1 --partitions 3 --replication-factor 1
         $$T --bootstrap-server $$B --list
 
+  # MinIO ngừng phát hành image trên Docker Hub/quay (minio/minio:RELEASE.2025-07-23… không
+  # còn kéo được) → dùng catalog `bitnamilegacy` đã đóng băng — cùng MinIO 2025.7.23 mà
+  # CP1 chạy trên kind. Entrypoint Bitnami tự chạy `minio server` (API :9000, console :9001).
   minio:
-    image: minio/minio:RELEASE.2025-07-23T15-54-02Z
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r3
     container_name: minio
     profiles: [platform]
-    command: server /data --console-address ":9001"
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -67,7 +69,7 @@ services:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
     volumes:
-      - minio-data:/data
+      - minio-data:/bitnami/minio/data
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live"]
       interval: 10s
@@ -75,9 +77,8 @@ services:
       retries: 10
 
   # Bucket raw + medallion (bronze/silver/gold) — delta-rs và s3a không tự tạo bucket.
-  # Image MinIO server có kèm `mc`.
   minio-init:
-    image: minio/minio:RELEASE.2025-07-23T15-54-02Z
+    image: bitnamilegacy/minio-client:2025.7.21-debian-12-r2
     profiles: [platform]
     depends_on:
       minio:
