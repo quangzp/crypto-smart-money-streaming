@@ -7,9 +7,6 @@ cấu hình bằng cùng biến ``MINIO_*`` với bronze).
 Layout batch ingest (T3.0b, deterministic — fetch lại cùng trang ghi đè cùng file,
 nên chạy lại một dải không sinh file thừa):
     ``{root}/transfers_v3/{from_block}-{to_block}/page-{n:05d}.json.gz``
-
-Layout cũ của poller (``save``, sẽ gỡ cùng poller):
-    ``{root}/{date}/{address}/{from_block}-{seq}.json.gz``
 """
 
 from __future__ import annotations
@@ -17,9 +14,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
-import time
 from collections.abc import Mapping
-from datetime import UTC, datetime
 from pathlib import Path
 
 from pyarrow import fs as pafs
@@ -83,19 +78,3 @@ class RawZone:
             selector = pafs.FileSelector(prefix, allow_not_found=True)
             return sorted(info.path for info in self._fs.get_file_info(selector))
         return sorted(str(path) for path in Path(prefix).glob("page-*.json.gz"))
-
-    # --- poller cũ (v1) — gỡ cùng poller ---
-
-    def save(self, response: dict, address: str) -> Path:
-        now = int(time.time())
-        date = datetime.fromtimestamp(now, tz=UTC).date().isoformat()
-        directory = Path(self._base) / date / address
-        directory.mkdir(parents=True, exist_ok=True)
-        seq = len(list(directory.glob("*.json.gz")))
-        # from_block lay tu response Data API (nguon ngoai khong tin tuong theo
-        # boundary contract) — ep int de path chi co the chua so, chan traversal
-        from_block = int(response.get("from_block", 0))
-        path = directory / f"{from_block}-{seq}.json.gz"
-        with gzip.open(path, "wt", encoding="utf-8", compresslevel=6) as fh:
-            json.dump(response, fh, separators=(",", ":"))
-        return path

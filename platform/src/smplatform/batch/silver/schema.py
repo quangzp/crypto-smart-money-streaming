@@ -3,7 +3,7 @@
 Transfer v1 (JSON trên Kafka ``transfers.v1``) → DataFrame silver. Parse bằng
 ``from_json`` PERMISSIVE kèm ``_corrupt_record``; validation cấu trúc bằng SQL
 expression (phiên bản nhẹ của contract pydantic — hợp đồng sâu nằm ở quality
-gate của poller, stream chỉ tự vệ trước record hỏng).
+gate của ingest, stream chỉ tự vệ trước record hỏng).
 
 Row sai → bảng quarantine (``payload`` + ``reason``) — tương đương DLQ ở tầng
 stream. Row đúng → silver (Delta, partition ``date``) kèm ``dedup_key`` dùng

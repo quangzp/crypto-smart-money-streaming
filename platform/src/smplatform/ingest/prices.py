@@ -2,7 +2,7 @@
 
 Giá daily UTC theo (token, ngày của ``block_time``) = **close** nến 1d của Binance
 Spot ``GET /api/v3/klines`` (public, không cần API key; nến 1d mở 00:00 UTC). Quote
-USDT coi ≈ USD. Cache JSON để poller restart không refetch (rate limit theo IP:
+USDT coi ≈ USD. Cache JSON để ingest restart không refetch (rate limit theo IP:
 429 lặp lại → 418 ban IP). Stablecoin USDT/USDC fallback $1.0; ETH/WBTC forward-fill
 từ ngày gần nhất có giá.
 """

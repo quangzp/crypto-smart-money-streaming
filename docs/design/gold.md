@@ -220,10 +220,11 @@ scale skeleton là đủ, giữ pipeline không cần JVM khi validate):
 Nguồn sự thật: `config/expected_outputs.json` (T1.5). Test đọc trực tiếp file JSON này
 (không import module simulator — CI platform không cài simulator).
 
-> **Đổi ở T3.0:** (a) `block_time` synthetic theo thang thời gian thật của vị trí block (hiện
-> `block_number × 12` → năm 1977–1979, stream có watermark sẽ bỏ); (b) **một nguồn đáp án duy nhất**
-> — hiện có 2 bản lệch nhau (`config/expected_outputs.json` vs
-> `tests/fixtures/synthetic_v1/expected_outputs.json`); (c) kỳ vọng ③ đổi như dưới.
+> **Đổi ở T3.0 (đã làm 2026-10-15):** (a) `block_time` synthetic neo vào block thật cuối cùng trước kịch bản
+> (`time_anchor`, +12s/block) — năm 2026, đơn điệu với dữ liệu thật (trước đây `block_number × 12` → 1979);
+> (b) **một nguồn đáp án duy nhất** `config/expected_outputs.json` + `config/synthetic_stream.jsonl` (v2: ghi
+> thêm `start_block` + `time_anchor` để sinh lại byte-identical; đã xóa `tests/fixtures/synthetic_v1`);
+> (c) kỳ vọng ③ đổi như dưới — **chưa làm** (cần lịch sử ví trung gian, T3.0/T3.3a).
 
 - ① dump_direct $5M USDT Jump→Binance ⇒ `g_alerts` có row, `CRITICAL`, `final`.
 - ② internal_transfer Jump→Jump $5M ⇒ KHÔNG alert; metric suppressed `same_entity` +1.

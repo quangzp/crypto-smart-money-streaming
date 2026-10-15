@@ -29,15 +29,17 @@ Kafka transfers.v1 (key=address, 12 partitions)          SyntheticSource (test/d
                       + checkpointLocation (exactly-once = checkpoint + idempotent sink)
 ```
 
-- **Nguồn:** `kafka` (production) hoặc `synthetic` — file-stream đọc thư mục
-  JSON, 1 record/file, `maxFilesPerTrigger=1` (dùng cho test kill -9 và dev
-  không cần broker). Cả hai trả cột `payload` để pipeline phía sau như nhau.
+- **Nguồn:** `delta` — **bronze** đọc tăng dần (AD9: silver suy ra từ bronze, không đọc Kafka) hoặc
+  `synthetic` — file-stream đọc thư mục JSON, 1 record/file, `maxFilesPerTrigger=1` (dùng cho test kill -9).
+  Cả hai trả cột `payload` (JSON Transfer v1) để pipeline phía sau như nhau. Bronze → payload bằng
+  `to_json(struct(14 field), ignoreNullFields=false)` (`amount` cast string). Dựng lại silver = xóa
+  checkpoint + silver rồi chạy lại trên bronze (test `test_silver_from_bronze.py`: kết quả identical).
 - **DQ ở stream là structural** (đầy đủ field, pattern, whitelist, giá trị).
   Hợp đồng sâu (extra=forbid, kiểu Decimal string) đã chặn ở quality gate của
-  poller (T2.1) — stream tự vệ trước record hỏng, không crash query.
+  ingest (T3.0b) — silver tự vệ trước record hỏng, không crash query.
 - **`unexpected_field`:** `from_json` bỏ qua field thừa (khác pydantic
   `extra=forbid`) → kiểm bằng số key top-level = 14. Trùng hợp lệ của contract
-  vì Kafka payload luôn do gate của poller produce (đủ 14 key).
+  vì payload dựng từ bronze luôn đủ 14 key (`ignoreNullFields=false`).
 - **Priority reason:** rule đầu danh sách thắng (`_reject_reason` dựng case
   ngược danh sách).
 
@@ -52,7 +54,7 @@ Kafka transfers.v1 (key=address, 12 partitions)          SyntheticSource (test/d
      nên key ổn định qua replay.
 3. **Trong batch:** `dropDuplicates(dedup_key)` bắt buộc trước MERGE (Delta
    MERGE từ chối nhiều source row cùng khóa; payload trùng thì giống hệt nhau).
-4. Hệ quả: Kafka at-least-once của poller + dedup consumer = exactly-once
+4. Hệ quả: bronze at-least-once của batch ingest (dải làm lại ⇒ có thể trùng) + dedup silver = exactly-once
    hiệu dụng trên silver. Chứng minh: `test_silver_recovery.py` (kill -9) +
    `test_silver_sink.py::test_write_batch_replay_is_idempotent` (replay ×3).
 

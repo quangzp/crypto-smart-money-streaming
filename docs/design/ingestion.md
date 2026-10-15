@@ -1,26 +1,28 @@
-# Ingestion Design — Backfill + Poller (T2.1)
+# Ingestion Design — Backfill + Batch ingest (T2.1, T3.0b)
 
 > Code: `simulator/src/simulator/backfill/` (Bài 1) · `platform/src/smplatform/ingest/` (Bài 2).
 > Hợp đồng biên giới: `boundary-contract.md` v2.0. Cập nhật: 2026-10-10.
 >
-> **2026-10-14:** (1) contract **v3.0/v3.1** — poller REST sẽ được thay bằng **hai luồng thu thập độc lập** (`architecture.md` §10.5): **listener real-time** `WS /v3/stream` → gate → Kafka, không raw (T3.0d) và **batch ingest** `/v3/transfers` tới `head − N` (N mặc định 2) → gate → raw zone MinIO + bronze, không Kafka (T3.0b); tài liệu này mô tả bản v2 đang chạy. (2) **K8s dời về Phase 4** — tuần 4–6 poller chạy trên host với stack compose (`docs/design/local-run.md`); các mục nhắc pod/PVC/`kubectl` (D1, D3, §5, §6) áp dụng lại ở T4.0b, manifest tại commit `9dffb0f`.
+> **2026-10-15:** poller REST v1 đã **gỡ**, thay bằng **batch ingest** `/v3/transfers` tới `head − N` →
+> raw zone + bronze, không Kafka (T3.0b — §3). **Listener real-time** (`WS /v3/stream` → gate → Kafka,
+> không raw — T3.0d(a)) chưa làm (`architecture.md` §10.5). K8s dời về Phase 4 — các mục nhắc pod/PVC/`kubectl`
+> (D1, D3, §5, §6) áp dụng lại ở T4.0b, manifest tại commit `9dffb0f`.
 
 ## 1. Tổng quan đường dữ liệu
 
 ```
 Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canonical + raw zlib
                                                               │
-                                              Mock Data API v1 (uvicorn :8000, host)
-                                                              │ HTTP (poller, trong K8s)
+                                          Mock Data API v3 (uvicorn :8000, host)
+                                                              │ HTTP GET /v3/head · /v3/transfers (khoảng block, cursor)
                                                               ▼
-        Poller: /v1/head → per-address /v1/transfers (cursor)
-          ├─ raw zone (gzip JSON, PVC /data/raw)      — audit + reprocess
+        Batch ingest: target = head − N → claim dải block (lease Postgres)
+          ├─ raw zone (gzip JSON, s3://raw/transfers_v3/…)  — audit + reprocess, ghi đè khi fetch lại
           ├─ quality gate: Transfer v1 + join giá daily Binance → value_usd
-          │     ├─ hợp lệ ────────────► bronze (Delta/MinIO, partition date, append-only)
-          │     │                      └► Kafka transfers.v1 (key=address, 12 partitions)
-          │     ├─ contract creation ─► bronze, bỏ khỏi Kafka + log + metric (ngoài pipeline nghiệp vụ)
-          │     └─ sai schema ────────► bỏ + log + metric lý do (không bronze/Kafka; gốc còn ở raw zone)
-          └─ watermark per address (SQLite poll_progress) — advance SAU khi ghi
+          │     ├─ hợp lệ ────────────► bronze (Delta/MinIO, partition date, append-only, có thể trùng)
+          │     ├─ contract creation ─► bronze (đếm lý do riêng)
+          │     └─ sai schema ────────► bỏ + log + metric lý do (gốc còn ở raw zone)
+          └─ complete dải SAU khi ghi bronze (at-least-once) — Kafka KHÔNG tham gia
 ```
 
 ## 2. Backfill (Bài 1)
@@ -41,23 +43,36 @@ Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canon
 - **Seed mirror**: CLI mirror `config/seed_addresses.yaml` vào bảng `seed_addresses`
   (mock Data API validate address theo bảng này).
 
-## 3. Poller (Bài 2) — `smplatform.ingest`
+## 3. Batch ingest (Bài 2) — `smplatform.ingest` (T3.0b, thay poller từ 2026-10-15)
 
-- **API client** (`api.py`): httpx + tenacity + **circuit breaker** (5 lỗi liên tiếp →
-  mở, half-open sau 30s). `run_forever` bắt mọi exception per pass → log + retry
-  (poller phải sống khi nguồn chết — risk "mock server chết giữa demo").
-- **Watermark** (`state.py`): `poll_progress(address) → next_block`, chỉ tiến (MAX).
-  Advance SAU khi produce/ghi bronze → **at-least-once**; consumer dedup theo
-  `dedup_key` (tx_hash:log_index) ở tầng sink (AD2 foreachBatch idempotent).
-- **Nguồn rewind** (mock `loop`/`seek` về đầu): watermark > head+1 → replay từ head
-  mới (consumer dedup, không mất không trùng logic).
-- **Quality gate** (`gate.py`): raw dict → Transfer v1 (`parse_transfer`, schema chặt).
-  `amount = amount_raw / 10^decimals` (Decimal); `value_usd = amount × price_usd`.
-  Contract creation (to_address null): hợp lệ schema → bronze (history đầy đủ),
-  không vào topic chính (boundary §2.2 "tự quarantine"). Bản gate loại **không còn DLQ**
-  (2026-10-15, theo quyết định architecture.md §3 ngày 2026-10-14): log 1 dòng + metric
-  `sm_poller_gate_rejected_total{reason}` (label chỉ lấy loại lý do — `invalid` /
-  `contract_creation`; chi tiết ở log).
+Đường **chính xác** (AD9): kéo dữ liệu đã chốt, ghi thẳng vào lakehouse, **không qua Kafka**.
+Poller v1 (kéo theo ví qua `/v1`) đã gỡ — so với batch ingest trên cùng cửa sổ 25,722,000–25,723,498
+poller chỉ lấy 13,133 bản ghi, batch lấy 16,636 (superset; poller bỏ sót 3,503 = 21% do cắt phần dư
+của block dày hơn `limit`).
+
+- **Vòng đời một lượt** (`batch_ingest.py`, `BatchIngestWorker.run_once`): `/v3/head` → `target = head − N`
+  (`BATCH_CONFIRMATIONS`, mặc định 2 — **không bao giờ đọc vượt**) → `claim` từng dải block (mặc định 1.000
+  block) → với mỗi trang `/v3/transfers` (cursor khóa tổng, `limit` ≤ 5.000): lưu response gốc vào raw
+  zone → qua quality gate → gom bronze → `write_bronze` **một lần cho cả dải** → `complete`.
+- **API client** (`api.py`): httpx + tenacity + **circuit breaker** (5 lỗi liên tiếp → mở, half-open sau 30s);
+  kiểm `schema_version` theo endpoint. Nguồn chết giữa lượt → lượt lỗi, log + thử lại ở lượt sau.
+- **Con trỏ + lease** (`ranges.py`): Postgres `ingest_streams(stream, start_block)` + `ingest_ranges(stream,
+  from_block, to_block, status leased|done, owner, lease_expires_at, rows, pages, attempts)`.
+  `claim` ưu tiên lấy lại lease hết hạn (`FOR UPDATE SKIP LOCKED`), nếu không có thì cấp dải mới nối tiếp
+  `max(to_block)+1` dưới advisory lock → **nhiều worker song song an toàn** (chuẩn bị HPA, T3.5). Con trỏ đã
+  chốt `committed_through()` = block lớn nhất sao cho mọi dải từ `start_block` đã `done` liên tục.
+  `start_block` bất biến sau lần chạy đầu của một `--stream`. `InMemoryRangeStore` cho test.
+- **At-least-once:** `complete` SAU khi ghi bronze. Worker chết giữa chừng → lease hết hạn → dải được làm lại;
+  bronze **có thể trùng**, silver dedup theo `dedup_key`. (Kiểm thật: kill -9 giữa lượt → dải bị cắt được
+  làm lại, `attempts = 2`, bronze đủ khóa.)
+- **Quality gate** (`gate.py`): raw dict → Transfer v1 (`parse_transfer`, schema chặt). `amount = amount_raw /
+  10^decimals` (Decimal); `value_usd = amount × price_usd`. Contract creation (`to_address` null): hợp lệ
+  schema → **vẫn ghi bronze** (history đầy đủ), đếm lý do riêng. Bản sai schema: bỏ + log 1 dòng + metric
+  `sm_ingest_rejected_total{reason}` (label chỉ lấy loại lý do — `invalid` / `contract_creation`; chi tiết ở
+  log); bản gốc còn trong raw zone (chạy lại gate: T3.4). Không DLQ.
+- **Raw zone** (`rawzone.py`): response gốc gzip, đường dẫn **deterministic**
+  `transfers_v3/{from}-{to}/page-{n:05d}.json.gz` → fetch lại ghi đè cùng file (không sinh file thừa); root là
+  thư mục local hoặc `s3://raw` (MinIO, qua `pyarrow.fs`, cùng biến `MINIO_*` với bronze).
 - **Giá** (`prices.py`): Binance Spot API `GET /api/v3/klines` (`interval=1d`,
   public, không cần API key) — giá ngày = **close** của nến daily (nến 1d mở 00:00
   UTC, khớp ngày UTC của `block_time`). Map whitelist: ETH→`ETHUSDT`, WBTC→`BTCUSDT`
@@ -70,12 +85,17 @@ Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canon
   Base đổi qua env `BINANCE_API_BASE`; `api.binance.com` trả 451 (chặn theo vùng) →
   tự chuyển sang mirror market data `data-api.binance.vision`. Retry backoff chỉ với
   lỗi transport/429/5xx — 418 không retry.
-- **Bronze** (`bronze.py` từ T1.6): append-only Delta trên MinIO `s3://bronze/transfers`,
-  partition `date` (UTC của block_time). Đọc lại bằng cả delta-rs lẫn Spark.
-- **Kafka** (`sink.py`): `kafka-python` idempotent producer, `acks=all`,
-  **key=address** (AD7). Không set `KAFKA_BOOTSTRAP` → LoggingSink (dry-run/CI).
-- **Dedup trong pass**: cursor = block bản ghi cuối (contract §2.2) → trang sau refetch
-  block biên; bộ nhớ `seen` per pass loại trùng.
+- **Bronze** (`bronze.py` từ T1.6): append-only Delta trên MinIO `s3://bronze/transfers`, partition `date`
+  (UTC của block_time). Đọc lại bằng cả delta-rs lẫn Spark; là **nguồn của silver** (streaming.md).
+- **Kafka** (`sink.py`): `kafka-python` idempotent producer, `acks=all` — chỉ còn dùng cho **listener
+  real-time** (T3.0d, đường nhanh). Batch ingest không đụng Kafka.
+- **Metrics** (`metrics.py`): `sm_ingest_*` — `rejected_total{reason}`, `bronze_rows`, `pages`, `ranges_done`,
+  `range_retries`, `api_errors{kind}`, `range_duration_seconds`, `head_block`, `committed_block`,
+  `backlog_blocks` (= `head − N` − con trỏ: tín hiệu scale HPA). Bật HTTP `/metrics` bằng `INGEST_METRICS_PORT`.
+- **Cấu hình:** `API_BASE_URL`, `BATCH_CONFIRMATIONS`, `BATCH_RANGE_BLOCKS`, `BATCH_START_BLOCK`,
+  `BATCH_STREAM`, `BATCH_LEASE_SECONDS`, `BRONZE_URI`, `RAW_ZONE_URI`, `POSTGRES_DSN`, `MINIO_*`, `PRICE_SOURCE`.
+
+> Các mục §4–§7 bên dưới là lịch sử T2.1 (poller v1 + backfill) — giữ nguyên làm bằng chứng quyết định.
 
 ## 4. Quyết định chốt tại T2.1
 
@@ -111,7 +131,7 @@ $env:ETHERSCAN_API_KEY=...  # hoặc .env
 python -m simulator.backfill.cli --addresses config/seed_addresses.yaml --db simulator.db --start-block <9-tuần-trước>
 uvicorn simulator.server.app:data_app --host 0.0.0.0 --port 8000
 
-# Bài 2 (local, tuần 4–6): xem docs/design/local-run.md §3.3
+# Bài 2 (local): xem docs/design/local-run.md §3.3
 # Bài 2 (cluster, Phase 4 — manifest khôi phục từ commit 9dffb0f):
 docker build -f platform/Dockerfile -t smplatform:0.1.0 .
 kind load docker-image smplatform:0.1.0 --name smart-money

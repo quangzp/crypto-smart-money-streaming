@@ -1,7 +1,7 @@
-"""Client Data API v1 — nguồn ngoài duy nhất của poller (boundary contract v2.0).
+"""Client Data API v3 — nguồn ngoài của batch ingest (boundary contract v3.x).
 
-Poller không biết (và không được biết) phía sau là mock server hay nguồn thật:
-cùng đường code retry/timeout/circuit-breaker như production.
+Bài 2 không biết (và không được biết) phía sau là mock server hay nguồn thật: cùng đường
+code retry/timeout/circuit-breaker như production.
 """
 
 from __future__ import annotations
@@ -57,8 +57,7 @@ class CircuitBreaker:
 
 
 class DataApiClient:
-    """HTTP client Data API v1. ``pace_per_sec=None`` → không throttle (poller
-    bị bào bản thân giới hạn; throttle chủ yếu để test/protect dev)."""
+    """HTTP client Data API v3 (``/v3/head``, ``/v3/transfers``): retry + circuit breaker."""
 
     def __init__(
         self,
@@ -78,7 +77,7 @@ class DataApiClient:
         wait=wait_exponential(multiplier=1, min=1, max=30),
         stop=stop_after_attempt(6),
     )
-    def _get(self, path: str, params: dict | None = None, schema_version: str = "v1") -> dict:
+    def _get(self, path: str, params: dict | None = None, schema_version: str = "v3") -> dict:
         import time as _time
 
         jitter = random.uniform(0, 0.1) if self.breaker.open else 0.0
@@ -100,23 +99,8 @@ class DataApiClient:
         self.breaker.on_success()
         return payload
 
-    def head(self) -> dict:
-        return self._get("/v1/head")
-
-    def head_block(self) -> int:
-        return int(self.head()["head_block"])
-
-    def transfers(self, address: str, from_block: int, to_block: int | None = None) -> dict:
-        params: dict = {"address": address, "from_block": from_block}
-        if to_block is not None:
-            params["to_block"] = to_block
-        params["limit"] = self.page_size
-        return self._get("/v1/transfers", params)
-
-    # --- Data API v3 (theo khoảng block — boundary-contract §2.1, §2.2) ---
-
     def head_block_v3(self) -> int:
-        return int(self._get("/v3/head", schema_version="v3")["head_block"])
+        return int(self._get("/v3/head")["head_block"])
 
     def transfers_range(
         self,
@@ -133,4 +117,4 @@ class DataApiClient:
         }
         if cursor:
             params["cursor"] = cursor
-        return self._get("/v3/transfers", params, schema_version="v3")
+        return self._get("/v3/transfers", params)

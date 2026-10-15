@@ -1,9 +1,9 @@
-"""Sink của poller: Kafka ``transfers.v1`` (key=address) + dry-run.
+"""Sink của listener real-time (T3.0d): Kafka ``transfers.v1`` (key=address) + dry-run.
 
 ``TransfersSink`` là Protocol để test thay bằng fake mà không cần broker.
 Kafka sink produce at-least-once: consumer dedup theo ``dedup_key`` ở tầng
 sink (AD2 foreachBatch idempotent). Bản ghi bị quality gate loại không đi qua
-sink — poller bỏ + log + metric (architecture.md §3, chốt 2026-10-14).
+sink — listener bỏ + log + metric (architecture.md §3, chốt 2026-10-14).
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ TOPIC_TRANSFERS = "transfers.v1"
 
 @dataclass
 class SinkStats:
-    """Đếm lũy tiến: ``produced`` do sink đếm; ``quarantined``/``rejected`` do poller
+    """Đếm lũy tiến: ``produced`` do sink đếm; ``quarantined``/``rejected`` do listener
     đếm khi gate loại (bản ghi không tới sink)."""
 
     produced: int = 0
@@ -63,7 +63,7 @@ class KafkaSink:
         self.stats = SinkStats()
         self._producer = KafkaProducer(
             bootstrap_servers=bootstrap,
-            client_id=client_id or f"poller-{uuid.uuid4().hex[:8]}",
+            client_id=client_id or f"listener-{uuid.uuid4().hex[:8]}",
             acks="all",
             value_serializer=lambda payload: payload.encode("utf-8"),
             key_serializer=lambda key: key.encode("utf-8") if key else None,

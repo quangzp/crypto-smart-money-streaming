@@ -45,7 +45,7 @@ với PG 18.6 post-freeze.
 | pyarrow | ≥18 | platform (T1.6) |
 | pytest | ≥8.3 | dev, cả 2 module |
 | ruff | ==0.14.8 (pin T2.3a, 2026-10-13) | dev, cả 2 module + CI + pre-commit |
-| prometheus-client | ≥0.21 (build 0.26.0) | platform (T2.5 metrics poller) |
+| prometheus-client | ≥0.21 (build 0.26.0) | platform (metrics batch ingest `sm_ingest_*`) |
 
 Chính sách: pyproject giữ range floor; version thực tế do CI resolve. Sau freeze, chốt
 exact pin bằng lock file (uv/pip-tools) tại T2.5 khi thêm GE + metrics vào CI — thay đổi

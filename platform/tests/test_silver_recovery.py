@@ -35,7 +35,7 @@ POLL_INTERVAL_S = 0.5
 
 def _compact(raw: str) -> str:
     """1 file = 1 record: file-stream tách theo dòng nên payload phải 1 dòng
-    (đúng dạng compact JSON mà poller produce lên Kafka)."""
+    (đúng dạng compact JSON của một message Transfer v1)."""
     return json.dumps(json.loads(raw), separators=(",", ":"))
 
 

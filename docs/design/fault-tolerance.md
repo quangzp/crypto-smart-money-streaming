@@ -6,8 +6,9 @@
 > #5 (retry/circuit breaker), #8 (scaling dưới tải).
 >
 > **Trạng thái:** mọi số RPO/RTO ở §6 là **mục tiêu đề xuất, chưa đo**. Các lỗ hổng ở §5 chưa sửa.
-> Lưu ý: code poller REST v1 sẽ được thay bằng listener (T3.0d) + batch ingest (T3.0b) — lỗ hổng
-> của poller vẫn ghi lại vì **không được lặp lại** khi viết hai thành phần mới.
+> Lưu ý: poller REST v1 đã được thay bằng **batch ingest** (T3.0b, 2026-10-15: `complete` dải SAU khi ghi
+> bronze, lease hết hạn ⇒ làm lại, đã kill -9 thử) và sẽ có **listener** (T3.0d) — lỗ hổng của poller vẫn ghi
+> lại vì **không được lặp lại** khi viết listener.
 
 ## 1. Nguyên tắc chịu lỗi của hệ thống
 

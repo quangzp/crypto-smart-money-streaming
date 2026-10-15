@@ -45,7 +45,7 @@ flowchart TB
 | Thành phần | Vai trò |
 |---|---|
 | `contracts/` | Schema pydantic `Transfer` v1 (nội bộ Platform) |
-| `ingest/` | Hiện: poller đọc Data API v1 → quality gate → raw zone + bronze → Kafka. Đích: **listener real-time** (`WS /v3/stream` → Kafka) + **batch ingest** (`/v3/transfers` đã chốt → raw zone + bronze) |
+| `ingest/` | **Batch ingest** (`/v3/transfers` tới `head − N` → quality gate → raw zone + bronze, con trỏ/lease Postgres — đã chạy). Đích còn lại: **listener real-time** (`WS /v3/stream` → Kafka — T3.0d) |
 | `rules/` | Rule nghiệp vụ dùng chung cho 2 đường: alert Whale-to-Exchange + severity, NetFlow cửa sổ trượt 10p/1p, config `gold.yaml`, label registry |
 | `realtime/` | Đường nóng (AD9, T3.1 — chưa có): Kafka → `rules` → Postgres `provisional` + `alerts.v1` |
 | `batch/` | Đường chính xác (AD9): `silver/` (làm sạch + dedup, exactly-once qua checkpoint + foreachBatch idempotent) → `gold/` (`final` + GE validation); sau này alpha, benchmark tuning (AQE/CBO) |
