@@ -141,7 +141,7 @@ def test_kill9_restart_recovers_exactly_once(tmp_path) -> None:
         checkpoint,
         "--quarantine-uri",
         quarantine,
-        "--max-offsets-per-trigger",
+        "--max-files-per-trigger",
         "1",
         "--trigger-interval",
         "4 seconds",

@@ -1,15 +1,16 @@
-"""Silver job entrypoint (T2.3) — đường batch: nguồn → làm sạch → silver Delta.
+"""Silver job entrypoint — đường chính xác: bronze → làm sạch + dedup → silver Delta.
 
-Nguồn hiện tại: Kafka ``transfers.v1``; T3.0b đổi sang bronze (Delta, đọc tăng dần).
+Nguồn là **bronze Delta** (đọc tăng dần, AD9); xóa checkpoint + silver rồi chạy lại là dựng
+lại silver identical từ bronze, không cần Kafka. Bản hỏng → quarantine.
 
 Chạy:
-    python -m smplatform.batch.silver.job --source-format kafka \
-        --source-uri broker:9092 --silver-uri s3a://bronze/../silver ...
+    python -m smplatform.batch.silver.job --source-uri s3://bronze/transfers \
+        --silver-uri s3://silver/transfers --available-now
 
-Cấu hình qua CLI hoặc env (12-factor, cùng phong cách poller):
-``KAFKA_BOOTSTRAP``, ``STREAM_SOURCE_FORMAT``, ``STREAM_SOURCE_URI``,
-``SILVER_URI``, ``STREAM_CHECKPOINT_URI``, ``STREAM_QUARANTINE_URI``,
-``MAX_OFFSETS_PER_TRIGGER``, ``STREAM_TRIGGER_INTERVAL``.
+Cấu hình qua CLI hoặc env (12-factor): ``BRONZE_URI`` (hoặc ``STREAM_SOURCE_URI``),
+``STREAM_SOURCE_FORMAT`` (``delta`` | ``synthetic``), ``SILVER_URI``,
+``STREAM_CHECKPOINT_URI``, ``STREAM_QUARANTINE_URI``, ``MAX_FILES_PER_TRIGGER``,
+``STREAM_TRIGGER_INTERVAL``, ``STREAM_AVAILABLE_NOW``.
 
 Spark session + jars Delta + MinIO: ``smplatform.spark``.
 """
@@ -24,8 +25,7 @@ from pyspark.sql import SparkSession
 from pyspark.sql.streaming import StreamingQuery
 
 from smplatform.batch.silver.sink import make_batch_writer
-from smplatform.batch.silver.source import KAFKA_FORMAT, SYNTHETIC_FORMAT, StreamSourceConfig
-from smplatform.ingest.sink import TOPIC_TRANSFERS
+from smplatform.batch.silver.source import DELTA_FORMAT, SYNTHETIC_FORMAT, StreamSourceConfig
 from smplatform.spark import build_spark_session, to_spark_uri
 
 DEFAULT_SILVER_URI = "data/silver/transfers"
@@ -69,18 +69,19 @@ def run_stream_job(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="smplatform.batch.silver.job", description="Spark Structured Streaming → silver"
+        prog="smplatform.batch.silver.job",
+        description="Bronze → silver (Spark Structured Streaming)",
     )
     parser.add_argument(
         "--source-format",
-        default=os.environ.get("STREAM_SOURCE_FORMAT", KAFKA_FORMAT),
-        choices=[KAFKA_FORMAT, SYNTHETIC_FORMAT],
+        default=os.environ.get("STREAM_SOURCE_FORMAT", DELTA_FORMAT),
+        choices=[DELTA_FORMAT, SYNTHETIC_FORMAT],
     )
     parser.add_argument(
         "--source-uri",
-        default=os.environ.get("STREAM_SOURCE_URI") or os.environ.get("KAFKA_BOOTSTRAP", ""),
+        default=os.environ.get("STREAM_SOURCE_URI") or os.environ.get("BRONZE_URI", ""),
+        help="bảng bronze (delta) hoặc thư mục JSON (synthetic)",
     )
-    parser.add_argument("--topic", default=os.environ.get("STREAM_TOPIC", TOPIC_TRANSFERS))
     parser.add_argument("--silver-uri", default=os.environ.get("SILVER_URI", DEFAULT_SILVER_URI))
     parser.add_argument(
         "--checkpoint-uri",
@@ -91,10 +92,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get("STREAM_QUARANTINE_URI", DEFAULT_QUARANTINE_URI),
     )
     parser.add_argument(
-        "--max-offsets-per-trigger",
+        "--max-files-per-trigger",
         type=int,
-        default=int(os.environ["MAX_OFFSETS_PER_TRIGGER"])
-        if os.environ.get("MAX_OFFSETS_PER_TRIGGER")
+        default=int(os.environ["MAX_FILES_PER_TRIGGER"])
+        if os.environ.get("MAX_FILES_PER_TRIGGER")
         else None,
     )
     parser.add_argument("--trigger-interval", default=os.environ.get("STREAM_TRIGGER_INTERVAL"))
@@ -111,8 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     source = StreamSourceConfig(
         format=args.source_format,
         uri=args.source_uri,
-        topic=args.topic,
-        max_offsets_per_trigger=args.max_offsets_per_trigger,
+        max_files_per_trigger=args.max_files_per_trigger,
     )
     spark = build_spark_session("sm-stream-silver")
     try:
