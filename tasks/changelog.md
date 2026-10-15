@@ -25,6 +25,10 @@
 | 2026-10-15 | Compose: `POSTGRES_PORT` đổi cổng host | máy dev có Postgres riêng chiếm 5432 |
 | 2026-10-15 | **Fix netflow**: mỗi sự kiện chỉ thuộc đúng W/step cửa sổ chứa nó (bản cũ gán thêm 1 cửa sổ thừa ở rìa sau) | phát hiện khi đối chiếu độc lập trên dữ liệu thật (36/80 dòng lệch); test cũ chỉ kiểm 2 cửa sổ căn đúng lưới |
 | 2026-10-15 | Gỡ poller v1 (`poller.py`, `poller_cli.py`, `state.py`) | điều kiện AC T3.0b: trên cùng cửa sổ poller lấy 13,133 bản ghi, batch ingest 16,636 (superset, poller bỏ sót 21%) |
+| 2026-10-15 | **Label registry tới phase K8s chỉ dùng dữ liệu seed** (seed list + `config/manual_labels.yaml`, tự bổ sung khi thiếu); eth-labels đầy đủ thay vào sau | quyết định của người điều phối — không tải eth-labels lúc này |
+| 2026-10-15 | Heuristic deposit address: **N = 3 lần chuyển tiếp trong T = 24h** (tạm chọn, `config/gold.yaml` → `registry`) | để luồng chạy được; hiệu chỉnh khi có eth-labels + sample tay |
+| 2026-10-15 | **Job Spark ở local chạy trong container `spark-job`** (khôi phục `platform/Dockerfile.spark`, pin bookworm = Java 17); simulator / batch ingest / publish vẫn trên host; CI build image này | Spark trên host dùng JVM của máy (OpenJDK 11.0.0.2 lỗi TLS, không tải được `hadoop-aws`) nên không đọc/ghi được MinIO qua `s3a`; container Java 17 là cùng image cho K8s. Bỏ đường tạm "sao bronze ra local" |
+| 2026-10-16 | **Đính chính CP1:** "2 alert thật" là synthetic ①④ còn vai trò cũ Alameda → Binance (seed v1) | phát hiện khi lần chạy toàn bộ dữ liệu cho 0 alert thật vào hot wallet; chi tiết §4 (CP1) |
 | 2026-10-15 | Tái cấu trúc `plan.md` / `todo.md` theo track + tách task gộp hai luồng (bảng §2) | plan cũ xếp theo tuần, lẫn 2 luồng, nhiều lớp 🔶/🔷/gạch ngang |
 
 ## 2. Đổi ID task trong đợt tái cấu trúc 2026-10-15
@@ -59,6 +63,8 @@
 
 - Risk "Seed list ít sự kiện ≥$1M": RESOLVED 2026-10-13 (4,555 sự kiện stablecoin ≥$1M mọi chiều) → **mở lại 2026-10-14** vì riêng FUND_MM → CEX trực tiếp = 0 → chuyển thành mitigation T3.3a (risk vẫn mở trong plan).
 - Risk "Contract v3 rơi vào tuần 4, đẩy lùi T3.1": đóng 2026-10-15 (T3.0 phần REST xong).
+- Risk "Spark `s3a` chưa kiểm trên máy dev" (JVM host OpenJDK 11.0.0.2 lỗi TLS): đóng 2026-10-15 — job Spark chạy trong container Java 17 (`spark-job`).
+- Risk "Registry 50 ví seed cho 0 giao dịch FUND_MM → CEX": đóng 2026-10-15 (T3.3a: 1,269 alert thật); thay bằng risk độ chính xác của heuristic deposit.
 - Risk "Micro-batch Spark + ghi Delta song song làm tăng độ trễ luồng Real-time": đóng theo thiết kế (stream không ghi gold).
 - Open Question #5 (giữ v1 song song?): chốt 2026-10-14 — giữ `/v1/*` deprecated tới khi T3.0b verified.
 - Open Question #6 (duyệt refactor AD9/AD10): duyệt 2026-10-14.
@@ -83,6 +89,7 @@
 - **T2.4** (✅ 2026-10-13) — AD8 chốt 3 quyết định (`gold.md`) · replay synthetic 4 kịch bản khớp ground truth: ① $5M Jump→Binance = alert CRITICAL · ② nội bộ bị loại (metric same_entity=1, không bảng) · ③ leg1 không false-alert (multi-hop WS5 để sau) · ④ netflow W1 +1.5M / W2 −1.2M · recompute idempotent · GE suite bắt 4 loại lỗi · 60/60 platform test xanh · GE 1.24 không phá pin.
 - **T2.5** (✅ 2026-10-13) — poller `/metrics` port 9100 (`sm_poller_*`) + PodMonitor → Prometheus `up=1` · kube-prometheus-stack **92.3.0** + loki **7.3.0** + prometheus-kafka-exporter **4.0.0** (image `danielqsj/kafka-exporter:v1.9.0`) · ns `monitoring` riêng, values trim · dashboard `sm-cp1` (ingest rate, DLQ theo lý do, head-vs-watermark, partition offsets, consumer lag, api errors) · pin `versions.md` §6. Gỡ cùng K8s 2026-10-14; `sm_poller_*` thay bằng `sm_ingest_*` 2026-10-15.
 - **CP1** (✅ 2026-10-14) — mock server (host, loop replay) → poller (K8s, ~1.6M msgs vào `transfers.v1` 12 partitions) → stream Job trong cluster (Spark local[2], checkpoint `s3://silver/checkpoints/stream-silver`, image `smplatform:0.1.0-spark` từ `platform/Dockerfile.spark` — JRE17) → silver **161,914 rows** → gold Job → **`g_alerts` bắt 2 alert thật** (Alameda→sàn $5M CRITICAL + $1.5M HIGH) + `g_netflow` 302,093 rows · Grafana `sm-cp1` live (`sm_poller_transfers_produced_total` ~636k+, DLQ breakdown: amount>0 ×840, native-ETH token_address ×173) · deferred nhỏ: stream job bị kill ở batch 273/~323, checkpoint nguyên vẹn. Sản phẩm phụ: fix Docker Desktop WSL2 thrash ×3, Binance 14 dense-block crawl → watermark advance surgical.
+  - **Đính chính 2026-10-16:** "2 alert THẬT (Alameda→sàn $5M CRITICAL + $1.5M HIGH)" thực ra là **synthetic ① (dump_direct $5M) và ④ (chân ra $1.5M của mixed_flow)**. Bằng chứng: số tiền trùng đúng kịch bản; với seed v1 (170 ví) bộ sinh synthetic chọn quỹ = Alameda Research, sàn = Binance; đổi sang seed v2 thì `tx_hash` synthetic không đổi và writer cũ `INSERT OR IGNORE` nên các dòng cũ "Alameda → Binance" còn nằm trong `simulator.db` tới khi T3.0 (upsert) ghi đè thành Jump Trading; lần chạy toàn bộ dữ liệu 2026-10-15 cho 0 alert thật đi thẳng vào hot wallet. Khớp phân tích 2026-10-14 (0 giao dịch FUND_MM → CEX trực tiếp). Alert thật đầu tiên: T3.3a.
 
 ### Phase 3 (Track A)
 
@@ -90,3 +97,16 @@
 - **T3.0b** (✅ 2026-10-15, commits `6a42ad7`, `8ee5fd7`, `1ed2281`) — Docker Postgres + MinIO thật: cửa sổ A (25,722,000–25,723,498, 16,638 bản ghi, block 1,461 bản ghi): bronze = DB trừ 2 bản `amount=0` bị gate loại, không trùng, kể cả `limit` 500 (34 trang); superset poller (poller 13,133, bỏ sót 3,503); kill -9 giữa lượt → dải làm lại (`attempts=2`), đủ khóa; không đọc vượt `head − N`; replay epoch 1 → 1,110 bản ghi khớp DB vật lý, `dedup_key` mới, `block_time` lớn hơn. **Chưa kiểm:** Spark `s3a` (JVM máy dev không tải được `hadoop-aws` từ Maven).
 - **T3.0e** (✅ 2026-10-15, commit `c71ea68`) — silver = bronze đã dedup (16,636); xóa checkpoint + silver rồi chạy lại ⇒ hash nội dung identical; chạy tăng dần chỉ thêm row mới.
 - **Gold → Postgres `final`** (✅ 2026-10-15, commit `287e26d`; nền của T3.3c) — `serve/store.py` + `batch/gold/publish.py`; cửa sổ B synthetic: ① CRITICAL final, ② loại, ③ không false-alert, ④ HIGH + netflow W1 2.0M/0.5M/+1.5M, W2 0.3M/1.5M/−1.2M; publish lại không đổi dòng nào; netflow cửa sổ A (2,059 + 3,215 by-token) khớp 100% với tính lại độc lập bằng pandas (sau fix `1eda5d6`).
+- **T3.0f** (✅ 2026-10-15) — ③: ví trung gian không nhãn (`synthetic_address`), 4 lần nhận $100k từ 4 khách rồi chuyển
+  tiếp vào hot wallet Binance (block +0…+10), quỹ chuyển $5M vào X ở block +30, X → Binance $5M sau đó; tx_hash 2 chân cũ
+  giữ nguyên (re-seed cập nhật tại chỗ); synthetic 8 → 16 transfer; simulator 71 test xanh.
+- **T3.3a** (✅ 2026-10-15) — `batch/registry/` (heuristic deposit Spark + SCD2 thuần Python, ghi nguyên khối chỉ khi đổi),
+  `rules/transform.enrich` as-of event-time, gold job làm mới registry trước khi tính. Toàn bộ `simulator.db` trên Docker
+  (ingest 953 dải / 806,534 bản ghi / 1,384 bị gate loại → bronze 805,150 → silver 805,150 = bronze dedup): registry 2,584
+  (50 seed + 2,534 deposit: Kraken 1,501 · Bitget 946 · KuCoin 69 · Binance 15 · Gemini 3); gold 1,272 alert (1,269 thật —
+  ETH 609 · USDT 591 · USDC 69; HIGH 966 · CRITICAL 303; Wintermute 819 · Jump 408 · FalconX 30 · Fasanara 15 — + 3
+  synthetic ①③④); netflow 593,391 + by-token 924,962; Postgres 1,272 alert `final`; chạy lại `registry_written = 0`.
+  Đối chiếu 10 ví deposit Binance thật (seed v1, nhãn Etherscan "Binance Dep") không dùng được: không có giao dịch nào.
+- **Spark trong container** (✅ 2026-10-15) — `platform/Dockerfile.spark` (python:3.12-slim-bookworm + OpenJDK 17.0.20.1,
+  pyspark 3.5.9, 1.07GB, build 1m11s); lần đầu Ivy tải 6 jar (Delta 3.2.1, hadoop-aws 3.3.4, aws-java-sdk-bundle 1.12.262 —
+  ~282MB) vào volume `ivy-cache`; silver 805,150 dòng `s3a` 5m44s (gồm tải jar), gold + registry ~2 phút.

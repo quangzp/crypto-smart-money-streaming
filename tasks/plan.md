@@ -109,11 +109,13 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
   tích hợp lại ở T4.8; code metrics trong app giữ.)*
 
 > **CP1 (cuối tuần 3) — ✅ 2026-10-14:** pipeline end-to-end trên K8s (mock → poller → Kafka → stream → silver 161,914
-> rows → gold `g_alerts` bắt 2 alert thật) + Grafana thấy dòng chảy.
+> rows → gold `g_alerts` có 2 alert) + Grafana thấy dòng chảy. *Đính chính 2026-10-16:* 2 alert đó là **synthetic ① và ④**
+> (còn mang vai trò cũ Alameda → Binance từ seed v1), không phải alert thật; alert thật đầu tiên đến từ T3.3a (2026-10-15).
 
 ### Phase 3 — Luồng dữ liệu đúng + nghiệp vụ, LOCAL (Tuần 4–6) → CP2
 
-> **Môi trường:** docker compose (Postgres, MinIO, Kafka) + ứng dụng trên host. Không task nào phụ thuộc K8s hay
+> **Môi trường:** docker compose (Postgres, MinIO, Kafka) + ứng dụng trên host; job Spark chạy trong container `spark-job`
+> (image `platform/Dockerfile.spark`, Java 17 — cùng image cho K8s). Không task nào phụ thuộc K8s hay
 > Prometheus/Grafana — quan sát bằng log, SQL, Spark UI, `curl /metrics`, script.
 >
 > **Thứ tự thực hiện (chốt 2026-10-15): hoàn thành từng luồng** — **Track A** (Batching) → **Track B** (Real-time) →
@@ -147,12 +149,19 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
   ví trung gian X chuyển tiếp vào hot wallet CEX ≥ N lần trong T giờ, để heuristic deposit gán X = CEX (`gold.md` §4).
   - AC: chạy lại seeding vẫn byte-identical theo tham số trong `config/expected_outputs.json`; đáp án ③ ghi rõ kỳ vọng
     đích (leg1 FUND_MM → X = ALERT khi X có nhãn deposit); simulator test xanh.
-- **T3.3a (C, M): Label registry v2.** *(phụ thuộc T3.0e; dùng T3.0f để kiểm ③)* Registry = toàn bộ ví CEX/FUND trong
-  eth-labels + deposit address suy ra từ lịch sử (nhận từ ngoài rồi chuyển tiếp vào hot wallet CEX ≥ N lần trong T
-  giờ); Delta SCD2 (`label_version`, `valid_from/valid_to`, `confidence`); gold enrich bằng registry; stream đọc bản
-  mới nhất (T3.1).
+  - Kết quả ✅ 2026-10-15: X là ví không nhãn, 4 lần nhận $100k rồi chuyển tiếp vào hot wallet Binance trong ~2 phút,
+    quỹ chuyển $5M ở block +30; tag `DEPOSIT_HISTORY` / `ALERT` / `NO_ALERT`; 16 transfer synthetic.
+- **T3.3a (C, M): Label registry v2.** *(phụ thuộc T3.0e; dùng T3.0f để kiểm ③)* Registry = nhãn gốc + deposit address
+  suy ra từ lịch sử (nhận từ ngoài rồi chuyển tiếp vào hot wallet CEX ≥ N lần trong T giờ; N, T trong `config/gold.yaml`,
+  tạm N = 3, T = 24h); Delta SCD2 (`label_version`, `valid_from/valid_to`, `confidence`); gold enrich as-of bằng
+  registry; stream đọc bản mới nhất (T3.1). **Nhãn gốc tới phase K8s:** seed list + nhãn tay (`config/manual_labels.yaml`,
+  thiếu thì tự bổ sung) — thay bằng toàn bộ ví CEX/FUND trong eth-labels sau.
   - AC: số giao dịch FUND_MM → CEX ≥ $1M trên data thật > 0 (hiện = 0); sample tay 20 deposit address đúng sàn; label đổi
     → version mới, bản cũ tra lại được theo event-time.
+  - Kết quả ✅ 2026-10-15 (toàn bộ `simulator.db`, 805,150 bản ghi, chạy trên Docker): registry 2,584 nhãn (50 seed +
+    2,534 deposit); **1,269 alert thật** FUND_MM → CEX ≥ $1M (trước = 0), đều qua deposit; ③ synthetic = CRITICAL; SCD2 +
+    as-of có test; chạy lại không ghi version mới. **Chưa kiểm được** "sample 20 deposit đúng sàn": chưa có nguồn nhãn
+    thật (10 ví deposit Binance trong seed v1 không có giao dịch nào trong dữ liệu) — xem Risks.
 - **T3.3b (C, M): Baseline z-score (WS4).** *(phụ thuộc T3.3a)* Batch tính median/MAD per entity × giờ-trong-ngày (30–90
   ngày) → bảng Delta → stream broadcast; `z_score` điền vào alert, severity theo AD8(2).
   - AC: `z_score` non-null với entity có đủ lịch sử; benchmark broadcast vs shuffle join (dùng chung bảng số T3.3d).
@@ -236,7 +245,7 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
 #### Track K8s + hardening
 
 - **T4.0a (D, M): Cluster + stateful trên K8s.** Khôi phục từ `9dffb0f`: `infra/k8s/`, `infra/helm/` (Kafka/MinIO/Postgres
-  — chưa cài monitoring), `scripts/cluster-up|down`, `docs/design/infra-ram.md`, `platform/Dockerfile.spark`; thêm topic
+  — chưa cài monitoring), `scripts/cluster-up|down`, `docs/design/infra-ram.md` (`platform/Dockerfile.spark` đã khôi phục ở Phase 3); thêm topic
   `alerts.v1`; đo lại RAM.
   - AC: mọi pod stateful Ready; topic `transfers.v1` (12p) + `alerts.v1`; RAM ghi vào `infra-ram.md`.
 - **T4.0b (B+D, M): Ứng dụng lên K8s theo AD9.** *(phụ thuộc T4.0a, CP2)* Deployment listener real-time (1 replica),
@@ -310,10 +319,9 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Registry hiện tại (50 ví seed) cho **0 giao dịch FUND_MM → CEX trực tiếp** ≥$1M trên data thật — quỹ nạp sàn qua deposit address | High | T3.3a (registry v2 + heuristic deposit) — mục tiêu AC "> 0" |
+| Heuristic deposit (N=3/T=24h, tạm chọn) chưa được kiểm độ chính xác: 2,534 ví deposit lệch nhiều về Kraken (1,501) / Bitget (946); 1,269 alert thật, 819 từ Wintermute — có thể lẫn dòng tiền vận hành của market maker | High | Có eth-labels thì đối chiếu + sample tay 20 ví; hiệu chỉnh N/T; reliability % (T3.3c); cột `confidence` |
 | Thứ tự "hoàn thành từng luồng" dồn Track B vào cuối Phase 3 → CP2 (cần cả hai luồng) bị trễ | High | Track B tái dùng `rules/`, `gate.py`, `prices.py`, `sink.py`, `serve/store.py` đã có; T3.0s (A) không đụng code batch nên có thể bắt đầu sớm nếu A rảnh; listener có phương án lùi kéo REST ≤ 2s; mốc tuần cần team chốt lại |
 | Heuristic deposit address gán nhầm → alert sai | Med | Ngưỡng ≥ N lần chuyển tiếp trong T giờ + cột `confidence`; sample tay; reliability % (T3.3c) phát hiện |
-| Spark `s3a` chưa kiểm trên máy dev (JVM OpenJDK 11.0.0.2 lỗi TLS khi tải `hadoop-aws` từ Maven) | Med | Raw/bronze S3 (pyarrow, delta-rs) đã kiểm thật; silver/gold kiểm trên local FS; nâng JDK hoặc đặt sẵn jar `hadoop-aws` + `aws-java-sdk-bundle` vào `SPARK_DELTA_JARS` (cần đồng ý tải ~280MB); `s3a` đã chạy được trên K8s ở CP1 |
 | Owner C ôm T3.3a–d | Med | Cân nhắc chuyển T3.3c cho B sau T3.1, hoặc T3.3d benchmark sang tuần 7 |
 | K8s dồn về tuần 7–8 → lỗi tích hợp phát hiện muộn, D quá tải | High | CP1 đã chạy trên kind; manifest giữ ở `9dffb0f`; Phase 4 chỉ đổi cấu hình; Dockerfile + CI build image giữ liên tục; T3.6 chia A+D, T4.0b chia B+D |
 | "Chạy được trên local" nhưng lệch trên K8s (DNS, Secret, tài nguyên) | Med | AC T4.0b = cùng kết quả với local trên cùng window; config 12-factor qua env từ đầu |

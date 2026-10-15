@@ -7,7 +7,7 @@
 ## Đang làm / tiếp theo
 
 - **Thứ tự Phase 3 (chốt 2026-10-15):** Track A (Batching) → Track B (Real-time) → Track C (nối hai luồng).
-- **Tiếp theo:** T3.0f → T3.3a (Track A).
+- **Tiếp theo:** T3.3b → T3.4 (Track A).
 
 ## Phase 1 — Nền tảng chung ✅
 
@@ -27,7 +27,7 @@
 - [x] T2.3a (A) Fix ruff simulator + pin ruff 0.14.8 — 2026-10-13
 - [x] T2.4 (C) Silver → Gold + GE trong CI — 2026-10-13
 - [x] T2.5 (D) Observability skeleton + CI — 2026-10-13 (hạ tầng gỡ, tích hợp lại ở T4.8)
-- [x] **CP1** — pipeline end-to-end trên K8s, `g_alerts` bắt 2 alert thật, Grafana thấy dòng chảy — 2026-10-14
+- [x] **CP1** — pipeline end-to-end trên K8s, `g_alerts` có 2 alert (đính chính 2026-10-16: là synthetic ①④, không phải alert thật), Grafana thấy dòng chảy — 2026-10-14
 
 ## Phase 3 — Luồng dữ liệu đúng + nghiệp vụ, LOCAL → CP2
 
@@ -36,8 +36,8 @@
 - [x] T3.0 (A) Mock REST v3 + replay epoch + `block_time` synthetic thật + một nguồn đáp án — 2026-10-15 · `f502e74`, `8015688`
 - [x] T3.0b (D) Batch ingest `/v3` → raw + bronze, con trỏ + lease Postgres — superset poller cũ (+3,503), kill -9 → dải làm lại — 2026-10-15 · `6a42ad7`, `8ee5fd7`, `1ed2281`
 - [x] T3.0e (B) Silver suy ra từ bronze — rebuild identical — 2026-10-15 · `c71ea68` (+ gold → Postgres `final` · `287e26d`, fix netflow · `1eda5d6`)
-- [ ] T3.0f (A) Synthetic ③ — lịch sử ví trung gian chuyển tiếp vào CEX
-- [ ] T3.3a (C) Label registry v2 (eth-labels + deposit address, SCD2) — mục tiêu FUND_MM → CEX ≥ $1M trên data thật > 0
+- [x] T3.0f (A) Synthetic ③ — ví trung gian không nhãn, 4 lần nhận + chuyển tiếp vào Binance trước khi quỹ chuyển $5M — 2026-10-15
+- [x] T3.3a (C) Label registry v2 (seed + nhãn tay + deposit address, SCD2, N=3/T=24h) — **1,269 alert thật** FUND_MM → CEX ≥ $1M (trước = 0); ③ synthetic = CRITICAL; chưa kiểm được "sample 20 deposit đúng sàn" (chưa có nguồn nhãn thật) — 2026-10-15
 - [ ] T3.3b (C) Baseline z-score
 - [ ] T3.4 (A) Late-arriving + chạy lại gate trên raw zone
 
@@ -58,9 +58,9 @@
 
 ### Checkpoint 2
 
-- [ ] Alert đúng trên synthetic ground truth (① bắt · ② loại · ③④ đúng) — *luồng Batching đã đạt ①②④ (2026-10-15); ③ chờ T3.0f + T3.3a; luồng Real-time chưa có*
+- [ ] Alert đúng trên synthetic ground truth (① bắt · ② loại · ③④ đúng) — *luồng Batching đã đạt ①②③④ (2026-10-15); luồng Real-time chưa có*
 - [ ] Benchmark tuning có số trước/sau (T3.3d)
-- [ ] Alert đi luồng Real-time, p95 ≤ 30s; alert thật FUND_MM → CEX nhờ registry v2
+- [ ] Alert đi luồng Real-time, p95 ≤ 30s; alert thật FUND_MM → CEX nhờ registry v2 — *phần registry đạt ở luồng Batching (1,269 alert thật)*
 - [ ] Toàn bộ luồng end-to-end trên local (`local-run.md` §4) — *luồng Batching đã chạy (2026-10-15)*; reliability % giữa 2 luồng; load test local có số
 
 ### Việc lẻ đang mở
@@ -69,7 +69,7 @@
 - [ ] Duyệt gỡ `/v1/*` (contract v3.2) — 4 owner (điều kiện T3.0b verified đã đạt)
 - [ ] Xác nhận đổi image MinIO local sang `bitnamilegacy` (AD6) — team
 - [ ] Chốt mốc tuần cho thứ tự Track A → B → C — team
-- [ ] Kiểm Spark `s3a` trên máy dev (cần JDK mới hoặc jar `hadoop-aws` đặt sẵn)
+- [x] Spark `s3a` chạy được — job Spark trong container `spark-job` (Java 17, `platform/Dockerfile.spark`) — 2026-10-15
 
 ## Phase 4 — K8s + hardening + drill → CP3
 
