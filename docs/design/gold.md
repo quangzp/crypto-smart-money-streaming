@@ -104,26 +104,39 @@ Ghi bởi batch, đọc bởi **driver** của Spark Streaming lúc khởi độ
 - **Cấm stream-static join** với các bảng này (Delta đọc lại bảng tĩnh mỗi micro-batch).
 - Batch chết → stream dùng bản gần nhất; độ trễ nhãn 10–15 phút được đối soát (§2.3) sửa lại.
 
-### 1B.1. `g_label_registry` — SCD2 theo event-time *(chưa code — T3.3a)*
+### 1B.1. `g_label_registry` — SCD2 theo event-time *(T3.3a — đã code 2026-10-15: `batch/registry/`)*
 
 Thay nguồn hiện tại (`config/seed_addresses.yaml`, 50 ví, `label_version = 1` cố định).
-Nguồn mới: toàn bộ ví đã gán nhãn trong eth-labels (tái dùng logic
+Nguồn đích: toàn bộ ví đã gán nhãn trong eth-labels (tái dùng logic
 `simulator/scripts/build_seed_addresses.py`) + **deposit address do batch suy ra** + nhãn tay.
+
+> **Giai đoạn tới phase K8s (chốt 2026-10-15):** nhãn gốc chỉ lấy từ **seed list**
+> (`config/seed_addresses.yaml`, `label_source = seed` — đứng chỗ `eth-labels`) + **nhãn tay**
+> (`config/manual_labels.yaml`, ưu tiên cao nhất; thiếu nhãn thì bổ sung ở đây — nguồn sẵn có: seed v1
+> 170 ví ở commit `e8b67f1`). Thay bằng eth-labels sau. Bảng lưu tại `<gold-uri>/label_registry`, do
+> `batch.gold.job` làm mới trước khi tính gold (hoặc chạy riêng `python -m smplatform.batch.registry.job`).
 
 | cột | ghi chú |
 |---|---|
 | address | lowercase 0x…40; **duy nhất trong các bản ghi `is_current`** |
 | entity_key, entity_name, entity_type | `entity_type ∈ {FUND_MM, CEX, OTHER}`; `entity_key = normalize(entity_name)` (cắt đuôi số `"Binance 14"`→`"Binance"`). Deposit address mang `entity_key` của sàn mà nó chuyển tiếp tới |
-| label_source | `eth-labels` / `deposit_heuristic` / `manual` |
-| confidence | 0–1; `eth-labels`/`manual` = 1.0; `deposit_heuristic` theo số lần chuyển tiếp vào hot wallet CEX |
+| label_source | `eth-labels` (hiện tạm là `seed`) / `deposit_heuristic` / `manual` |
+| confidence | 0–1; `eth-labels`/`seed`/`manual` = 1.0; `deposit_heuristic` = min(1, số lần chuyển tiếp / 2N) |
 | source_label, source_tag | nguyên gốc eth-labels (null với deposit_heuristic) |
 | label_version | long, tăng mỗi khi nhãn của address đổi |
 | valid_from_ts, valid_to_ts | **event-time** (`block_time`, unix s): nhãn có hiệu lực cho giao dịch có `block_time ∈ [valid_from_ts, valid_to_ts)`; `valid_to_ts` null = đang hiệu lực |
 | is_current | `valid_to_ts IS NULL` |
 
-- **Heuristic deposit address** (tham số trong `config/gold.yaml`): address không có nhãn, nhận
-  tiền từ bên ngoài rồi chuyển tiếp vào hot wallet của **một** sàn ≥ N lần trong T giờ ⇒ nhãn
-  `CEX`, `entity_key` = sàn đó, `valid_from_ts` = `block_time` của lần chuyển tiếp thứ N.
+- **Heuristic deposit address** (tham số trong `config/gold.yaml` → `registry`; **tạm chọn N = 3,
+  T = 24h** ngày 2026-10-15 để luồng chạy được, hiệu chỉnh khi có eth-labels + sample tay): address
+  không có nhãn gốc, đã nhận tiền từ bên ngoài, rồi chuyển tiếp vào hot wallet (nhãn gốc `CEX`) của
+  **một** sàn ≥ N lần trong T giờ ⇒ nhãn `CEX`, `entity_key` = sàn đó, `entity_name` = `"<sàn> deposit"`,
+  `valid_from_ts` = `block_time` của lần chuyển tiếp thứ N trong cửa sổ đầu tiên đạt ngưỡng. Đạt ngưỡng
+  ở hơn một sàn ⇒ bỏ (không rõ sàn). Không dùng deposit đã suy ra làm hot wallet (tránh lan chuỗi).
+- **Gộp SCD2 mỗi lượt:** nhãn đổi (`entity_key/name/type`, `label_source`) ⇒ đóng bản cũ + version mới
+  từ cùng mốc (deposit: thời điểm đạt ngưỡng; seed/tay: `block_time` lớn nhất của silver + 1); đổi
+  `confidence`/`source_*` ⇒ sửa tại chỗ; address biến mất khỏi nguồn ⇒ đóng bản hiện hành. Bảng ghi
+  nguyên khối và **chỉ ghi khi nội dung đổi**.
 - **Tra nhãn**: stream dùng bản `is_current`; batch đối soát dùng **as-of join** theo `block_time`
   — giao dịch được gán nhãn có hiệu lực **tại thời điểm xảy ra**.
 
@@ -224,15 +237,15 @@ Nguồn sự thật: `config/expected_outputs.json` (T1.5). Test đọc trực t
 > (`time_anchor`, +12s/block) — năm 2026, đơn điệu với dữ liệu thật (trước đây `block_number × 12` → 1979);
 > (b) **một nguồn đáp án duy nhất** `config/expected_outputs.json` + `config/synthetic_stream.jsonl` (v2: ghi
 > thêm `start_block` + `time_anchor` để sinh lại byte-identical; đã xóa `tests/fixtures/synthetic_v1`);
-> (c) kỳ vọng ③ đổi như dưới — **chưa làm** (cần lịch sử ví trung gian — T3.0f, rồi nhãn deposit — T3.3a).
+> (c) kỳ vọng ③ đổi như dưới — **đã làm 2026-10-15** (T3.0f lịch sử ví trung gian + T3.3a nhãn deposit).
 
 - ① dump_direct $5M USDT Jump→Binance ⇒ `g_alerts` có row, `CRITICAL`, `final`.
 - ② internal_transfer Jump→Jump $5M ⇒ KHÔNG alert; metric suppressed `same_entity` +1.
-- ③ dump_via_intermediary FUND_MM→X→CEX:
-  - *Hiện tại (T2.4):* X là ví `OTHER` không có lịch sử ⇒ base rule không bắt chân nào; assert không false-alert leg1.
-  - **Đích (T3.0 + T3.3a):** synthetic bổ sung lịch sử X chuyển tiếp vào Binance ≥ N lần ⇒ heuristic
-    gán X = `CEX`, `entity_key = Binance` (deposit) ⇒ **leg1 FUND_MM→X = ALERT**; leg2 X→Binance hot wallet
-    = cùng entity ⇒ bị loại `same_entity` (không trùng alert).
+- ③ dump_via_intermediary FUND_MM→X→CEX (T3.0f + T3.3a): X là ví **không nhãn**, có 4 lần nhận
+  $100k rồi chuyển tiếp ngay vào hot wallet Binance (trong ~2 phút) ⇒ registry v2 gán X = `CEX`,
+  `entity_key = Binance`, `entity_name = "Binance deposit"` từ lần chuyển tiếp thứ 3 ⇒ **leg1 FUND_MM→X
+  $5M = ALERT CRITICAL**; leg2 X→hot wallet Binance không alert (phía gửi không phải FUND_MM). Lịch sử
+  deposit (tag `DEPOSIT_HISTORY`) không alert. `suppressed_not_cex_destination` = 0.
 - ④ mixed_flow: `netflow_windows` trong JSON (W1 +1.5M, W2 −1.2M) phải khớp
   cửa sổ lưới `g_netflow` tại `window_start` tương ứng; cộng thêm alert HIGH
   từ $1.5M FUND_MM→CEX.
@@ -260,4 +273,4 @@ Nguồn sự thật: `config/expected_outputs.json` (T1.5). Test đọc trực t
 6. Lineage `source_silver_version` trên các bảng kết quả (không dùng wall-clock).
 7. `g_label_registry` là **SCD2 theo event-time** (`block_time`); batch tra nhãn as-of, stream dùng `is_current`.
 8. `g_netflow` **chưa partition** — xem lại khi có số đo T3.3d.
-9. Kỳ vọng kịch bản ③ đổi thành ALERT ở leg1 khi ví trung gian được gán nhãn deposit (cần sửa synthetic ở T3.0f).
+9. Kỳ vọng kịch bản ③ đổi thành ALERT ở leg1 khi ví trung gian được gán nhãn deposit — đã làm (T3.0f + T3.3a, 2026-10-15).

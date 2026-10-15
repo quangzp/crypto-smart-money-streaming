@@ -2,7 +2,7 @@
 
 Pure Spark DataFrame functions — determinism bằng design: chỉ group/sum theo
 event-time, **cấm cột wall-clock** (AC T3.2: replay nhanh chậm khác nhau phải
-ra row identical). Enrich bằng broadcast label registry (dim nhỏ).
+ra row identical). Enrich bằng broadcast label registry (dim nhỏ), as-of theo event-time.
 
 Rule alert (BUSINESS §3.2): FUND_MM → CEX, value_usd ≥ threshold, loại chuyển
 nội bộ cùng entity_key. Severity băng AD8(2): CRITICAL khi value ≥ mốc tuyệt
@@ -48,15 +48,65 @@ class SuppressedStats:
         }
 
 
-def enrich(silver_df: DataFrame, registry: list[Label]) -> DataFrame:
-    """Silver + broadcast join registry 2 phía → cột entity from/to (null nếu không có label)."""
-    reg = spark_registry_df(silver_df.sparkSession, registry)
+REGISTRY_COLUMNS = (
+    "address",
+    "entity_key",
+    "entity_name",
+    "entity_type",
+    "label_version",
+    "valid_from_ts",
+    "valid_to_ts",
+)
+
+
+def labels_df(spark, labels: list[Label]) -> DataFrame:
+    """Danh sách ``Label`` (seed / nhãn tay) → DataFrame registry hiệu lực mọi thời điểm."""
+    rows = [
+        (
+            label.address,
+            label.entity_key,
+            label.entity_name,
+            label.entity_type,
+            label.label_version,
+            0,
+            None,
+        )
+        for label in labels
+    ]
+    return spark.createDataFrame(
+        rows,
+        "address string, entity_key string, entity_name string, entity_type string,"
+        " label_version long, valid_from_ts long, valid_to_ts long",
+    )
+
+
+def _as_of(side: str, alias: str) -> Column:
+    """Nhãn của ``alias`` áp cho giao dịch nếu cùng địa chỉ và có hiệu lực tại ``block_time``."""
+    valid_to = F.col(f"{alias}.valid_to_ts")
+    return (
+        (F.col(f"s.{side}") == F.col(f"{alias}.address"))
+        & (F.col("s.block_time") >= F.col(f"{alias}.valid_from_ts"))
+        & (valid_to.isNull() | (F.col("s.block_time") < valid_to))
+    )
+
+
+def enrich(silver_df: DataFrame, registry: DataFrame | list[Label]) -> DataFrame:
+    """Silver + label registry hai phía → cột entity from/to (null nếu không có nhãn).
+
+    **As-of theo event-time** (``gold.md`` §1B.1): giao dịch nhận nhãn có hiệu lực tại
+    ``block_time`` — ``valid_from_ts ≤ block_time < valid_to_ts`` — nên đổi nhãn không viết lại
+    lịch sử. ``registry`` là bảng ``g_label_registry`` (SCD2) hoặc danh sách ``Label`` (hiệu lực
+    mọi thời điểm — luồng Real-time dùng bản ``is_current``). Registry nhỏ ⇒ broadcast.
+    """
+    if not isinstance(registry, DataFrame):
+        registry = labels_df(silver_df.sparkSession, registry)
+    reg = F.broadcast(registry.select(*REGISTRY_COLUMNS))
     f_reg = reg.alias("freg")
     t_reg = reg.alias("treg")
     return (
         silver_df.alias("s")
-        .join(f_reg, F.col("s.from_address") == F.col("freg.address"), "left")
-        .join(t_reg, F.col("s.to_address") == F.col("treg.address"), "left")
+        .join(f_reg, _as_of("from_address", "freg"), "left")
+        .join(t_reg, _as_of("to_address", "treg"), "left")
         .select(
             "s.*",
             F.col("freg.entity_key").alias("from_entity_key"),
@@ -67,24 +117,6 @@ def enrich(silver_df: DataFrame, registry: list[Label]) -> DataFrame:
             F.col("treg.entity_name").alias("to_entity_name"),
             F.col("treg.entity_type").alias("to_entity_type"),
         )
-    )
-
-
-def spark_registry_df(spark, registry: list[Label]) -> DataFrame:
-    rows = [
-        (
-            label.address,
-            label.entity_key,
-            label.entity_name,
-            label.entity_type,
-            label.label_version,
-        )
-        for label in registry
-    ]
-    return spark.createDataFrame(
-        rows,
-        "address string, entity_key string,"
-        " entity_name string, entity_type string, label_version long",
     )
 
 

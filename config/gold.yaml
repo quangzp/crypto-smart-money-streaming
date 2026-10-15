@@ -6,3 +6,9 @@ alerts:
 netflow:
   window_minutes: 10            # Delta t — BUSINESS.md 4.2
   step_minutes: 1               # buoc truot
+registry:
+  # Heuristic deposit address (T3.3a, gold.md §1B.1): ví không nhãn chuyển tiếp vào hot wallet
+  # của MỘT sàn >= deposit_min_forwards lần trong deposit_window_hours giờ => nhãn CEX của sàn đó.
+  # Giá trị tạm chọn (2026-10-15) để luồng chạy được; hiệu chỉnh khi có eth-labels + sample tay.
+  deposit_min_forwards: 3       # N
+  deposit_window_hours: 24      # T

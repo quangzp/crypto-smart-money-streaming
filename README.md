@@ -39,7 +39,7 @@ flowchart TB
 | `backfill/` | CLI scrape lịch sử giao dịch Etherscan thật → SQLite (pace ≤5 req/s, retry, resume) |
 | `seeding/` | Sinh dữ liệu synthetic deterministic: 4 kịch bản (dump trực tiếp, chuyển nội bộ, dump qua trung gian, inflow+outflow hỗn hợp) |
 | `server/` | Mock Data API (FastAPI/uvicorn) + virtual clock — hiện chạy v1 (`/v1/head`, `/v1/transfers`); đích v3.1: `/v3/transfers` + `WS /v3/stream` (T3.0/T3.0s); control plane speed/seek/loop |
-| `config/seed_addresses.yaml` | Danh sách 50 ví để backfill (seed v2, từ `eth-labels`) — **không** phải label registry của Platform |
+| `config/seed_addresses.yaml` | Danh sách 50 ví để backfill (seed v2, từ `eth-labels`); tới phase K8s cũng tạm làm **nguồn nhãn gốc** của label registry (cùng `config/manual_labels.yaml` + deposit address suy ra — sau thay bằng eth-labels đầy đủ) |
 
 ### 2. `platform/` — Data Platform (local docker compose; K8s ở Phase 4)
 | Thành phần | Vai trò |
@@ -48,7 +48,7 @@ flowchart TB
 | `ingest/` | **Batch ingest** (`/v3/transfers` tới `head − N` → quality gate → raw zone + bronze, con trỏ/lease Postgres — đã chạy). Đích còn lại: **listener real-time** (`WS /v3/stream` → Kafka — T3.0d) |
 | `rules/` | Rule nghiệp vụ dùng chung cho 2 luồng: alert Whale-to-Exchange + severity, NetFlow cửa sổ trượt 10p/1p, config `gold.yaml`, label registry |
 | `realtime/` | Luồng Real-time (AD9, T3.1 — chưa có): Kafka → `rules` → Postgres `provisional` + `alerts.v1` |
-| `batch/` | Luồng Batching (AD9): `silver/` (làm sạch + dedup, exactly-once qua checkpoint + foreachBatch idempotent) → `gold/` (`final` + GE validation); sau này alpha, benchmark tuning (AQE/CBO) |
+| `batch/` | Luồng Batching (AD9): `silver/` (làm sạch + dedup, exactly-once qua checkpoint + foreachBatch idempotent) → `registry/` (label registry v2: seed + nhãn tay + deposit address suy ra, SCD2 theo event-time) → `gold/` (`final` + GE validation); sau này alpha, benchmark tuning (AQE/CBO) |
 | `spark.py` | Spark session dùng chung (Delta, jars, MinIO) |
 | `serve/` | Serving: Postgres (hot, 30 ngày) + Streamlit dashboard |
 
@@ -77,7 +77,7 @@ flowchart TB
 │   ├── src/simulator/  # backfill · seeding · server · clock · db
 │   └── tests/          # golden fixtures data_api_v1
 ├── platform/           # Bài 2 — Data Platform (local compose; K8s ở Phase 4)
-│   ├── src/smplatform/ # ingest · rules · batch (silver, gold) · serve · contracts
+│   ├── src/smplatform/ # ingest · rules · batch (silver, registry, gold) · serve · contracts
 │   └── tests/          # golden fixtures transfer_v1
 ├── config/             # seed_addresses.yaml (danh bạ ví dùng chung), gold.yaml
 ├── docs/design/        # architecture · boundary-contract · local-run · gold · streaming · ingestion

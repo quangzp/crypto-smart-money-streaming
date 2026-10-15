@@ -8,6 +8,9 @@ Thiết kế đầy đủ: ``docs/design/gold.md``. Ba bảng fact (AD8):
   window_start_ts); tách bảng theo AD8(1), không có row rollup ``'ALL'``.
 
 Ngưỡng nghiệp vụ đọc từ ``config/gold.yaml`` (AD8-2) — không hard-code.
+
+Bảng tham chiếu ``g_label_registry`` (AD10, T3.3a — ``gold.md`` §1B.1): SCD2 theo event-time,
+nguồn = seed list (tạm thay eth-labels tới phase K8s) + nhãn tay + deposit address suy ra.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from pathlib import Path
 
 import yaml
 from pyspark.sql.types import (
+    BooleanType,
     DecimalType,
     DoubleType,
     LongType,
@@ -29,11 +33,31 @@ from pyspark.sql.types import (
 
 DEFAULT_CONFIG_PATH = "config/gold.yaml"
 DEFAULT_SEED_PATH = "config/seed_addresses.yaml"
+DEFAULT_MANUAL_LABELS_PATH = "config/manual_labels.yaml"
 
 ENTITY_TYPES = ("FUND_MM", "CEX", "OTHER")
 SEVERITIES = ("HIGH", "CRITICAL")
 SIGNAL_STATES = ("provisional", "final")
 TOKEN_WHITELIST = ("ETH", "USDT", "USDC", "WBTC")
+# "seed" tạm đứng chỗ "eth-labels" (gold.md §1B.1) cho tới khi registry nạp eth-labels đầy đủ
+LABEL_SOURCES = ("manual", "seed", "deposit_heuristic")
+
+G_LABEL_REGISTRY_SCHEMA = StructType(
+    [
+        StructField("address", StringType(), False),
+        StructField("entity_key", StringType(), False),
+        StructField("entity_name", StringType(), False),
+        StructField("entity_type", StringType(), False),
+        StructField("label_source", StringType(), False),
+        StructField("confidence", DoubleType(), False),
+        StructField("source_label", StringType(), True),
+        StructField("source_tag", StringType(), True),
+        StructField("label_version", LongType(), False),
+        StructField("valid_from_ts", LongType(), False),
+        StructField("valid_to_ts", LongType(), True),
+        StructField("is_current", BooleanType(), False),
+    ]
+)
 
 G_ALERTS_SCHEMA = StructType(
     [
@@ -110,6 +134,12 @@ class GoldConfig:
     z_critical: float
     netflow_window_minutes: int
     netflow_step_minutes: int
+    deposit_min_forwards: int
+    deposit_window_hours: int
+
+    @property
+    def deposit_window_seconds(self) -> int:
+        return self.deposit_window_hours * 3600
 
     @property
     def window_seconds(self) -> int:
@@ -130,6 +160,8 @@ def load_config(path: str | Path | None = None) -> GoldConfig:
         z_critical=float(doc["alerts"]["z_critical"]),
         netflow_window_minutes=int(doc["netflow"]["window_minutes"]),
         netflow_step_minutes=int(doc["netflow"]["step_minutes"]),
+        deposit_min_forwards=int(doc["registry"]["deposit_min_forwards"]),
+        deposit_window_hours=int(doc["registry"]["deposit_window_hours"]),
     )
 
 
@@ -145,11 +177,23 @@ class Label:
 
 
 def load_registry(path: str | Path | None = None) -> list[Label]:
-    """Đọc seed YAML → danh sách label (dim cho enrich, broadcast join)."""
+    """Đọc seed YAML → danh sách label nguồn ``seed`` của label registry (T3.3a)."""
     seed_path = Path(path or os.environ.get("SEED_ADDRESSES", DEFAULT_SEED_PATH))
-    doc = yaml.safe_load(seed_path.read_text(encoding="utf-8"))
+    return load_label_file(seed_path)
+
+
+def load_manual_labels(path: str | Path | None = None) -> list[Label]:
+    """Nhãn tay ``config/manual_labels.yaml`` (cùng shape seed list); thiếu file → rỗng."""
+    manual_path = Path(path or os.environ.get("MANUAL_LABELS", DEFAULT_MANUAL_LABELS_PATH))
+    if not manual_path.exists():
+        return []
+    return load_label_file(manual_path)
+
+
+def load_label_file(path: str | Path) -> list[Label]:
+    doc = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     labels: list[Label] = []
-    for entry in doc["addresses"]:
+    for entry in doc.get("addresses") or []:
         name = str(entry["entity_name"])
         labels.append(
             Label(

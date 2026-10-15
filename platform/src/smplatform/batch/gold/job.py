@@ -4,8 +4,11 @@ Chạy:
     python -m smplatform.batch.gold.job --silver-uri data/silver/transfers \
         --gold-uri data/gold
 
-Chạy lại nhiều lần không sinh trùng (Delta MERGE). Đầu ra gold:
+Chạy lại nhiều lần không sinh trùng (Delta MERGE). Bước đầu: làm mới label registry
+(seed + nhãn tay + deposit address suy ra — ``batch.registry``), enrich as-of theo event-time.
+Đầu ra gold:
 
+- ``<gold-uri>/label_registry``   — g_label_registry (SCD2, ghi nguyên khối khi đổi)
 - ``<gold-uri>/alerts``           — g_alerts (partition date)
 - ``<gold-uri>/netflow``          — g_netflow
 - ``<gold-uri>/netflow_by_token`` — g_netflow_by_token
@@ -26,7 +29,6 @@ from smplatform.rules.schema import (
     G_NETFLOW_BY_TOKEN_SCHEMA,
     G_NETFLOW_SCHEMA,
     load_config,
-    load_registry,
 )
 
 DEFAULT_GOLD_URI = "data/gold"
@@ -71,7 +73,13 @@ def run_gold_batch(
     gold_uri: str,
     registry_path: str | None = None,
     config_path: str | None = None,
+    manual_labels_path: str | None = None,
 ) -> dict[str, int]:
+    """Làm mới label registry (seed + nhãn tay + deposit, SCD2) rồi tính gold từ silver.
+
+    ``registry_path`` = seed list (``config/seed_addresses.yaml``) — nguồn nhãn gốc của registry.
+    """
+    from smplatform.batch.registry.job import refresh_registry
     from smplatform.rules.transform import (
         build_alerts,
         build_netflow,
@@ -80,9 +88,11 @@ def run_gold_batch(
     )
 
     config = load_config(config_path)
-    registry = load_registry(registry_path)
     to_spark_uri = _to_spark_uri
     silver_df = spark.read.format("delta").load(to_spark_uri(silver_uri))
+    registry, registry_stats = refresh_registry(
+        spark, silver_df, gold_uri, config, registry_path, manual_labels_path
+    )
     enriched = enrich(silver_df, registry)
 
     alerts, suppressed = build_alerts(enriched, config)
@@ -121,6 +131,7 @@ def run_gold_batch(
         "netflow": netflow_count,
         "netflow_by_token": by_token_count,
         **suppressed.as_dict(),
+        **registry_stats,
     }
 
 
@@ -139,6 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--gold-uri", default=os.environ.get("GOLD_URI", DEFAULT_GOLD_URI))
     parser.add_argument("--registry", default=os.environ.get("SEED_ADDRESSES"))
+    parser.add_argument("--manual-labels", default=os.environ.get("MANUAL_LABELS"))
     parser.add_argument("--config", default=os.environ.get("GOLD_CONFIG"))
     return parser
 
@@ -149,7 +161,9 @@ def main(argv: list[str] | None = None) -> int:
 
     spark = build_spark_session("sm-gold-batch")
     try:
-        run_gold_batch(spark, args.silver_uri, args.gold_uri, args.registry, args.config)
+        run_gold_batch(
+            spark, args.silver_uri, args.gold_uri, args.registry, args.config, args.manual_labels
+        )
     finally:
         spark.stop()
     return 0

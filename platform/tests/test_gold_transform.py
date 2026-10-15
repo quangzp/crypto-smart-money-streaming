@@ -1,6 +1,6 @@
 """T2.4 AC: gold có dữ liệu sau khi replay synthetic + khớp ground truth.
 
-Nguồn đáp án DUY NHẤT: ``config/synthetic_stream.jsonl`` (8 transfer) +
+Nguồn đáp án DUY NHẤT: ``config/synthetic_stream.jsonl`` (16 transfer) +
 ``config/expected_outputs.json`` (tag từng transfer, cửa sổ netflow) do
 ``simulator.seeding.cli`` sinh — test đọc trực tiếp 2 file (không import module
 simulator: CI platform không cài simulator). USDT 1:1 USD nên đáp án không phụ thuộc
@@ -8,7 +8,9 @@ giá:
 
 - ① dump_direct $5M FUND_MM→CEX        → g_alerts CRITICAL (AD8-2: ≥ $5M)
 - ② internal_transfer $5M same-entity  → KHÔNG alert, suppressed same_entity +1
-- ③ dump_via_intermediary leg1/leg2    → base rule không false-alert (WS5 xử lý)
+- ③ dump_via_intermediary              → ví trung gian X (không nhãn) có lịch sử chuyển tiếp
+  vào Binance ≥ N lần ⇒ registry v2 gán X = deposit Binance (T3.3a) ⇒ chân FUND_MM → X = ALERT
+  CRITICAL; chân X → hot wallet không alert
 - ④ mixed_flow                         → g_netflow khớp netflow_windows trong JSON
 """
 
@@ -71,6 +73,12 @@ def gold_env(spark, tmp_path_factory):
         for scenario in expected["scenarios"]
         for index, tagged in enumerate(scenario["transfers"])
     }
+    # (scenario_id, expectation) → các transfer mang tag đó
+    tagged: dict[tuple[str, str], list[dict]] = {}
+    for scenario in expected["scenarios"]:
+        for tag in scenario["transfers"]:
+            key = (scenario["scenario_id"], tag["expectation"])
+            tagged.setdefault(key, []).append(by_key[_key(tag)])
     tmp = tmp_path_factory.mktemp("gold")
     silver_uri = str(tmp / "silver")
     batch_df = parse_json(
@@ -95,6 +103,7 @@ def gold_env(spark, tmp_path_factory):
         "gold_uri": gold_uri,
         "stats": stats,
         "scenario_rows": scenario_rows,
+        "tagged": tagged,
         "expected": expected,
     }
 
@@ -106,9 +115,17 @@ def _rows(uri: str) -> list[dict]:
 def test_alerts_match_ground_truth(gold_env):
     alerts = _rows(str(Path(gold_env["gold_uri"]) / "alerts"))
     by_id = {r["alert_id"]: r for r in alerts}
-    assert len(alerts) == 2  # ① và $1.5M của ④ — ②③ không alert
-
     rows = gold_env["scenario_rows"]
+    tagged = gold_env["tagged"]
+    # mọi transfer tag ALERT (① + ③ chân quỹ → deposit) + chân $1.5M FUND_MM → CEX của ④;
+    # ② nội bộ, ③ chân X → hot wallet và lịch sử deposit đều không alert
+    expected_ids = {
+        _key(row)
+        for (_, expectation), group in tagged.items()
+        if expectation == "ALERT"
+        for row in group
+    } | {_key(rows[("mixed_flow", 3)])}
+    assert set(by_id) == expected_ids
     dump = by_id[_key(rows[("dump_direct", 0)])]
     assert dump["severity"] == "CRITICAL"  # AD8-2: value ≥ $5M
     assert dump["detection_rule"] == "static_threshold"
@@ -119,22 +136,22 @@ def test_alerts_match_ground_truth(gold_env):
     assert dump["signal_state"] == "final"
     assert dump["threshold_usd"] == 1_000_000.0
 
+    via = by_id[_key(tagged[("dump_via_intermediary", "ALERT")][0])]
+    assert via["severity"] == "CRITICAL"
+    assert via["from_entity_type"] == "FUND_MM"
+    assert (via["to_entity_type"], via["to_entity_key"]) == ("CEX", gold_env["cex"].entity_key)
+    assert via["to_entity_name"] == f"{gold_env['cex'].entity_key} deposit"
+
     partial = by_id[_key(rows[("mixed_flow", 3)])]
     assert partial["severity"] == "HIGH"  # $1.5M: qua rule nhưng dưới mốc CRITICAL
-
-    not_alerted = [
-        ("internal_transfer", 0),  # ② nội bộ
-        ("dump_via_intermediary", 0),  # ③ hai chân — base rule không bắt (WS5)
-        ("dump_via_intermediary", 1),
-    ]
-    for scenario in not_alerted:
-        assert _key(rows[scenario]) not in by_id
 
 
 def test_suppressed_only_metric_no_table(gold_env):
     stats = gold_env["stats"]
     assert stats["suppressed_same_entity"] == 1  # ② Jump→Jump (đích cùng entity)
-    assert stats["suppressed_not_cex_destination"] == 1  # ③ leg1 FUND_MM→OTHER
+    # ③ chân quỹ → X giờ là FUND_MM → CEX (deposit) nên không còn bị loại "không phải sàn"
+    assert stats["suppressed_not_cex_destination"] == 0
+    assert stats["registry_deposit"] >= 1  # X được gán deposit Binance
     gold_dir = Path(gold_env["gold_uri"])
     assert not (gold_dir / "suppressed").exists()  # AD8(3): không có bảng
 
@@ -209,6 +226,7 @@ def test_gold_publishes_final_to_postgres(gold_env, pg):
         cur.execute("SELECT alert_id, severity, signal_state FROM alerts ORDER BY severity")
         alerts = cur.fetchall()
         assert [(a["severity"], a["signal_state"]) for a in alerts] == [
+            ("CRITICAL", "final"),
             ("CRITICAL", "final"),
             ("HIGH", "final"),
         ]
