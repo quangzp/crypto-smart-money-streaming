@@ -79,7 +79,7 @@ sau khi một service chết rồi sống lại** (hay bị quên nhất).
 | WS → listener | Hàng đợi server 1.000 message đầy ⇒ đóng `4429` ⇒ resume | contract §2.7 | Listener **luôn** chậm hơn nguồn ⇒ lặp vòng đóng → resume → tụt. Cần chính sách: tụt > X block ⇒ nhảy về head, đếm metric block bị bỏ (shed — nguyên tắc 5) |
 | Listener → Kafka | Buffer producer đầy ⇒ `send` block ⇒ dẫn tới `4429` | chuỗi backpressure tự nhiên | Produce theo lô (`linger_ms`, `batch_size`), không flush từng message |
 | Kafka | Load test loop dài làm đầy đĩa Docker | — | `retention.ms` / `retention.bytes` cho `transfers.v1`, `alerts.v1` (G11) |
-| Spark stream | Tốc độ xử lý < tốc độ vào ⇒ lag tăng mãi ⇒ alert ra muộn | `maxOffsetsPerTrigger` | **Mặc định không giới hạn** (`stream/job.py`) ⇒ restart sau thời gian chết, batch đầu đọc cả backlog ⇒ OOM; state netflow nên dùng RocksDB state store; chính sách cho alert ra muộn (gắn cờ / dispatcher bỏ qua alert quá cũ) (G16) |
+| Spark stream | Tốc độ xử lý < tốc độ vào ⇒ lag tăng mãi ⇒ alert ra muộn | `maxOffsetsPerTrigger` | **Mặc định không giới hạn** (`batch/silver/job.py`) ⇒ restart sau thời gian chết, batch đầu đọc cả backlog ⇒ OOM; state netflow nên dùng RocksDB state store; chính sách cho alert ra muộn (gắn cờ / dispatcher bỏ qua alert quá cũ) (G16) |
 | Stream → Postgres | Upsert từng row chậm ⇒ foreachBatch dài ⇒ lag tăng | — | COPY vào bảng tạm + `INSERT … ON CONFLICT`; giới hạn connection; Streamlit đọc chung DB ⇒ index |
 | Batch ingest | Backlog lớn sau thời gian chết | chia dải + lease + HPA (Phase 4) | Giới hạn kích thước dải; G2; file nhỏ (G17) |
 | Gold batch | Đọc **toàn bộ silver** mỗi lần ⇒ thời gian chạy tăng tuyến tính theo lịch sử | — | Chỉ tính lại partition `date` bị ảnh hưởng, hoặc Delta Change Data Feed |
@@ -101,7 +101,7 @@ sau khi một service chết rồi sống lại** (hay bị quên nhất).
   một tiến trình duy nhất commit bronze.
 - **G3. Không sửa lại được `value_usd`.** Thiếu giá ⇒ `value_usd = 0` (`ingest/prices.py`) ⇒ alert
   biến mất im lặng; giá chỉ lấy **lúc khởi động** (`poller_cli.py`); silver MERGE insert-only
-  (`stream/silver.py`) nên chạy lại gate/giá không cập nhật row cũ.
+  (`batch/silver/sink.py`) nên chạy lại gate/giá không cập nhật row cũ.
   *Sửa:* tính `value_usd` ở silver/gold từ bảng giá riêng (không gắn cứng vào bronze); metric
   `price_missing_total`; lấy lại giá định kỳ.
 - **G4. Bỏ DLQ nhưng không có ngưỡng dừng.** Tỉ lệ loại > X% trong cửa sổ (dấu hiệu nguồn đổi schema)

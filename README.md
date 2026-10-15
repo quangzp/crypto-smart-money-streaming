@@ -46,8 +46,10 @@ flowchart TB
 |---|---|
 | `contracts/` | Schema pydantic `Transfer` v1 (nội bộ Platform) |
 | `ingest/` | Hiện: poller đọc Data API v1 → quality gate → raw zone + bronze → Kafka. Đích: **listener real-time** (`WS /v3/stream` → Kafka) + **batch ingest** (`/v3/transfers` đã chốt → raw zone + bronze) |
-| `stream/` | Spark Structured Streaming: **Alert Job** (Whale-to-Exchange) + **NetFlow Job** (cửa sổ trượt 10p/1p), exactly-once qua checkpoint + idempotent foreachBatch |
-| `batch/` | Spark batch: validation (Great Expectations), alpha analysis, benchmark tuning (AQE/CBO) |
+| `rules/` | Rule nghiệp vụ dùng chung cho 2 đường: alert Whale-to-Exchange + severity, NetFlow cửa sổ trượt 10p/1p, config `gold.yaml`, label registry |
+| `realtime/` | Đường nóng (AD9, T3.1 — chưa có): Kafka → `rules` → Postgres `provisional` + `alerts.v1` |
+| `batch/` | Đường chính xác (AD9): `silver/` (làm sạch + dedup, exactly-once qua checkpoint + foreachBatch idempotent) → `gold/` (`final` + GE validation); sau này alpha, benchmark tuning (AQE/CBO) |
+| `spark.py` | Spark session dùng chung (Delta, jars, MinIO) |
 | `serve/` | Serving: Postgres (hot, 30 ngày) + Streamlit dashboard |
 
 ## Xử lý nghiệp vụ
@@ -75,7 +77,7 @@ flowchart TB
 │   ├── src/simulator/  # backfill · seeding · server · clock · db
 │   └── tests/          # golden fixtures data_api_v1
 ├── platform/           # Bài 2 — Data Platform (local compose; K8s ở Phase 4)
-│   ├── src/smplatform/ # ingest · stream · gold · serve · contracts
+│   ├── src/smplatform/ # ingest · rules · batch (silver, gold) · serve · contracts
 │   └── tests/          # golden fixtures transfer_v1
 ├── config/             # seed_addresses.yaml (danh bạ ví dùng chung), gold.yaml
 ├── docs/design/        # architecture · boundary-contract · local-run · gold · streaming · ingestion

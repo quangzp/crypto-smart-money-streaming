@@ -36,7 +36,7 @@ _setup_windows_spark_env()
 
 @pytest.fixture(scope="session")
 def spark() -> Iterator[SparkSession]:
-    from smplatform.stream.job import build_spark_session
+    from smplatform.spark import build_spark_session
 
     session = build_spark_session("sm-platform-tests")
     yield session

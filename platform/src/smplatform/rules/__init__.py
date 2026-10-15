@@ -1,9 +1,9 @@
-"""Gold layer (T2.4): silver → gold transform + GE validation (AD8).
+"""Rule nghiệp vụ dùng chung cho đường batch (gold ``final``) và đường real-time (T3.1).
 
-Thiết kế: ``docs/design/gold.md``. Batch runner: ``python -m smplatform.gold.batch``.
+Thiết kế: ``docs/design/gold.md``. Ngưỡng: ``config/gold.yaml`` (AD8-2).
 """
 
-from smplatform.gold.schema import (
+from smplatform.rules.schema import (
     G_ALERTS_SCHEMA,
     G_NETFLOW_BY_TOKEN_SCHEMA,
     G_NETFLOW_SCHEMA,
@@ -13,7 +13,7 @@ from smplatform.gold.schema import (
     load_registry,
     normalize_entity_key,
 )
-from smplatform.gold.transform import (
+from smplatform.rules.transform import (
     SuppressedStats,
     build_alerts,
     build_netflow,

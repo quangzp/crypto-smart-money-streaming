@@ -2,7 +2,8 @@
 
 > Thiết kế layer gold theo `plan.md` (T2.4, T3.1–T3.3, T4.6–T4.7), `BUSINESS.md` §3–§4/§7,
 > `architecture.md` §3/§9.2/§10. Quyết định ở §6. Code hiện có:
-> `platform/src/smplatform/gold/` (T2.4 — batch transform + GE suite).
+> `platform/src/smplatform/rules/` (rule + schema + config, dùng chung 2 đường) ·
+> `platform/src/smplatform/batch/gold/` (T2.4 — batch job + GE suite).
 >
 > **Cập nhật 2026-10-14:** gold là đầu ra **duy nhất của đường chính xác** — chỉ batch ghi;
 > stream **không ghi** gold và **chỉ đọc** nhóm bảng tham chiếu (§1B). Bản `provisional`
@@ -172,7 +173,7 @@ silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
                                                    └───► g_netflow_by_token
 ```
 
-- **Một logic, hai đường:** `gold/transform.py` (rule alert, severity, `enrich`) được stream T3.1
+- **Một logic, hai đường:** `rules/transform.py` (rule alert, severity, `enrich`) được stream T3.1
   tái dùng ⇒ `provisional` và `final` tính bằng cùng code; khác biệt chỉ đến từ dữ liệu (websocket
   chưa chốt vs dữ liệu đã chốt, trễ, nhãn đổi, giá sửa) — nền tảng để reliability % có nghĩa.
 - **Window grid**: event tại τ góp vào mọi `start` trên lưới 60s với
@@ -194,7 +195,7 @@ silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
   alert `final` đã có bản `provisional` / tổng alert `final` — đo phần đường nhanh bỏ lỡ (websocket
   rớt, nhãn trễ); alert `final` không có `provisional` vẫn được đẩy sang Postgres.
 
-## 3. GE validation suite (`gold/validation.py`, chạy trong CI)
+## 3. GE validation suite (`batch/gold/validation.py`, chạy trong CI)
 
 Ephemeral data context, pandas path (đọc gold bằng delta-rs → to_pandas;
 scale skeleton là đủ, giữ pipeline không cần JVM khi validate):

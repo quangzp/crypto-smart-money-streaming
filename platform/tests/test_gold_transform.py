@@ -18,10 +18,10 @@ from pathlib import Path
 import pytest
 from deltalake import DeltaTable
 
-from smplatform.gold.batch import run_gold_batch
-from smplatform.gold.schema import load_registry
-from smplatform.stream.schema import classify, parse_json
-from smplatform.stream.silver import write_batch
+from smplatform.batch.gold.job import run_gold_batch
+from smplatform.batch.silver.schema import classify, parse_json
+from smplatform.batch.silver.sink import write_batch
+from smplatform.rules.schema import load_registry
 
 REPO_ROOT = Path(__file__).parents[2]
 SEED_PATH = REPO_ROOT / "config" / "seed_addresses.yaml"

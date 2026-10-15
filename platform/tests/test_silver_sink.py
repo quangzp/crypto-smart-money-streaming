@@ -6,8 +6,8 @@ from pathlib import Path
 
 from deltalake import DeltaTable
 
-from smplatform.stream.schema import classify, parse_json
-from smplatform.stream.silver import write_batch
+from smplatform.batch.silver.schema import classify, parse_json
+from smplatform.batch.silver.sink import write_batch
 
 FIXTURES = Path(__file__).parent / "fixtures" / "transfer_v1"
 

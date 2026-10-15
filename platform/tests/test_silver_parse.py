@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from smplatform.batch.silver.schema import classify, parse_json
 from smplatform.contracts.transfer import parse_transfer
-from smplatform.stream.schema import classify, parse_json
 
 FIXTURES = Path(__file__).parent / "fixtures" / "transfer_v1"
 

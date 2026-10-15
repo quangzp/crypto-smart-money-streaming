@@ -1,4 +1,4 @@
-"""Schema + config + label registry cho layer gold (T2.4, AD8).
+"""Schema đầu ra + config + label registry cho rule nghiệp vụ (T2.4, AD8).
 
 Thiết kế đầy đủ: ``docs/design/gold.md``. Ba bảng fact (AD8):
 

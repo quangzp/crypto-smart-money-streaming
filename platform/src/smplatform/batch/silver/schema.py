@@ -1,4 +1,4 @@
-"""Schema + parse/validation của stream (T2.3).
+"""Schema + parse/validation của job silver (T2.3).
 
 Transfer v1 (JSON trên Kafka ``transfers.v1``) → DataFrame silver. Parse bằng
 ``from_json`` PERMISSIVE kèm ``_corrupt_record``; validation cấu trúc bằng SQL

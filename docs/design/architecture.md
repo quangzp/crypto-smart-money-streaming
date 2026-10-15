@@ -230,7 +230,7 @@ Multi-chain · Telegram trading bot · behavioral whale discovery / wallet clust
 
 - Mỗi chương báo cáo mở bằng **requirement hệ thống** (SLO), đóng bằng số đo; nghiệp vụ chỉ xuất hiện giữa chương như test case.
 - Mọi chart Grafana gắn **nhãn kép**: trục là metric hệ thống (lag, latency, executor count), annotation là sự kiện nghiệp vụ ("Wintermute burst", "late-data wave").
-- Đặt tên module theo năng lực (`stream/`, `reconciliation/`), không theo domain (`whale-detection/`). Domain chỉ nằm ở rule config và gold table.
+- Đặt tên module theo năng lực / đường dữ liệu (`realtime/`, `batch/`, `rules/`), không theo domain (`whale-detection/`). Domain chỉ nằm ở rule config và gold table.
 
 ### 9.2. Workstream kỹ thuật: 3 nghiệp vụ + 4 cơ chế chất lượng
 

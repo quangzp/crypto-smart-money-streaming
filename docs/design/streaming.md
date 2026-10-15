@@ -53,8 +53,8 @@ Kafka transfers.v1 (key=address, 12 partitions)          SyntheticSource (test/d
 3. **Trong batch:** `dropDuplicates(dedup_key)` bắt buộc trước MERGE (Delta
    MERGE từ chối nhiều source row cùng khóa; payload trùng thì giống hệt nhau).
 4. Hệ quả: Kafka at-least-once của poller + dedup consumer = exactly-once
-   hiệu dụng trên silver. Chứng minh: `test_stream_recovery.py` (kill -9) +
-   `test_stream_silver.py::test_write_batch_replay_is_idempotent` (replay ×3).
+   hiệu dụng trên silver. Chứng minh: `test_silver_recovery.py` (kill -9) +
+   `test_silver_sink.py::test_write_batch_replay_is_idempotent` (replay ×3).
 
 ## 3. Version pins (chốt tại T2.3 — cập nhật `versions.md` §4)
 
@@ -94,14 +94,14 @@ dẫn jar local, không cần mạng), `SPARK_EXTRA_PACKAGES` (CI/cluster), `SPA
 Chạy:
 
 ```bash
-python -m smplatform.stream.job --source-format kafka \
+python -m smplatform.batch.silver.job --source-format kafka \
   --source-uri "$KAFKA_BOOTSTRAP" --silver-uri s3://bronze/silver \
   --checkpoint-uri s3://bronze/checkpoints/stream-silver
 ```
 
 ## 6. Kill -9 recovery — AC và cách đo
 
-`platform/tests/test_stream_recovery.py` (marker `spark_slow`, ~2–4 phút):
+`platform/tests/test_silver_recovery.py` (marker `spark_slow`, ~2–4 phút):
 
 1. Seed SyntheticSource 7 file = 4 event unique + 2 nhân bản + 1 record hỏng.
 2. Job chạy liên tục (`--trigger-interval 4s`, `maxFilesPerTrigger=1`); poll

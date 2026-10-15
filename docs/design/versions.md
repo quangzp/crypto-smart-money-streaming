@@ -67,7 +67,7 @@ dependency từ đó phải qua review cả team.
 - Protocol tương thích 2 chiều với delta-rs 1.6.6 — đã test: silver (Spark
   ghi) đọc bằng delta-rs, bronze (delta-rs ghi) đọc bằng Spark (T2.3).
 - hadoop-aws (checkpoint `s3a://` thật) thêm tại CP1 khi chạy trên MinIO;
-  `s3://` → `s3a://` chuẩn hóa sẵn trong `smplatform.stream.job`.
+  `s3://` → `s3a://` chuẩn hóa sẵn trong `smplatform.spark`.
 
 ## 5. CI (`.github/workflows/ci.yml`)
 

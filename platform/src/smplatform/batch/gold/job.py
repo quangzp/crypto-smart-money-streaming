@@ -1,7 +1,7 @@
 """Batch job silver → gold (T2.4): chạy tay hoặc theo lịch, MERGE idempotent.
 
 Chạy:
-    python -m smplatform.gold.batch --silver-uri data/silver/transfers \
+    python -m smplatform.batch.gold.job --silver-uri data/silver/transfers \
         --gold-uri data/gold
 
 Chạy lại nhiều lần không sinh trùng (Delta MERGE). Đầu ra gold:
@@ -21,7 +21,7 @@ import sys
 
 from delta.tables import DeltaTable
 
-from smplatform.gold.schema import (
+from smplatform.rules.schema import (
     G_ALERTS_SCHEMA,
     G_NETFLOW_BY_TOKEN_SCHEMA,
     G_NETFLOW_SCHEMA,
@@ -72,7 +72,7 @@ def run_gold_batch(
     registry_path: str | None = None,
     config_path: str | None = None,
 ) -> dict[str, int]:
-    from smplatform.gold.transform import (
+    from smplatform.rules.transform import (
         build_alerts,
         build_netflow,
         build_netflow_by_token,
@@ -132,7 +132,7 @@ def _to_spark_uri(uri: str) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="smplatform.gold.batch", description="Batch silver → gold (Delta)"
+        prog="smplatform.batch.gold.job", description="Batch silver → gold (Delta)"
     )
     parser.add_argument(
         "--silver-uri", default=os.environ.get("SILVER_URI", "data/silver/transfers")
@@ -145,7 +145,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    from smplatform.stream.job import build_spark_session
+    from smplatform.spark import build_spark_session
 
     spark = build_spark_session("sm-gold-batch")
     try:

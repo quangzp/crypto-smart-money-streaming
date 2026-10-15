@@ -1,4 +1,4 @@
-"""Silver → gold transforms (T2.4): alert rule + netflow windowing.
+"""Rule alert + netflow windowing (T2.4) — dùng chung cho đường batch và real-time.
 
 Pure Spark DataFrame functions — determinism bằng design: chỉ group/sum theo
 event-time, **cấm cột wall-clock** (AC T3.2: replay nhanh chậm khác nhau phải
@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
-from smplatform.gold.schema import (
+from smplatform.rules.schema import (
     G_ALERTS_SCHEMA,
     G_NETFLOW_BY_TOKEN_SCHEMA,
     G_NETFLOW_SCHEMA,

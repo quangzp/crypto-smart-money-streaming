@@ -18,7 +18,7 @@ from collections.abc import Callable
 from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession
 
-from smplatform.stream.schema import SILVER_SCHEMA, classify, parse_json
+from smplatform.batch.silver.schema import SILVER_SCHEMA, classify, parse_json
 
 
 def merge_insert(target: DeltaTable, batch: DataFrame, keys: str | list[str]) -> None:

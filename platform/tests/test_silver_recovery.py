@@ -85,7 +85,7 @@ def _spawn_job(args: list[str], env: dict[str, str], log_path: Path) -> subproce
     else:
         kwargs["start_new_session"] = True
     return subprocess.Popen(
-        [sys.executable, "-m", "smplatform.stream.job", *args], env=env, **kwargs
+        [sys.executable, "-m", "smplatform.batch.silver.job", *args], env=env, **kwargs
     )
 
 

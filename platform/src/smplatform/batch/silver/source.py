@@ -1,4 +1,4 @@
-"""Nguồn stream (T2.3): Kafka ``transfers.v1`` (production) hoặc SyntheticSource.
+"""Nguồn của job silver (T2.3): Kafka ``transfers.v1`` hoặc SyntheticSource.
 
 SyntheticSource = file-stream đọc thư mục JSON (mỗi file một payload) — dùng
 cho test kill -9 và dev end-to-end không cần broker. Cả hai nguồn trả về

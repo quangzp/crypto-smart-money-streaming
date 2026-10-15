@@ -25,9 +25,9 @@ simulator.server.run  :8000 data / :8001 control
         │ HTTP
 poller_cli ───────────────────────────────────────────► kafka    localhost:9092 (EXTERNAL)
         └── bronze (delta-rs) ────────────────────────► minio    localhost:9000 (bronze/silver/gold), console :9001
-stream.job (Spark, UI :4040) ◄── transfers.v1 ── kafka  postgres localhost:5432
+batch.silver.job (Spark, UI :4040) ◄── transfers.v1 ── kafka  postgres localhost:5432
         └── silver/quarantine + checkpoint ───────────► minio
-gold.batch (Spark) ── silver → gold ──────────────────► minio
+batch.gold.job (Spark) ── silver → gold ──────────────► minio
 ```
 
 ## 2. Chuẩn bị (1 lần)
@@ -72,7 +72,7 @@ python -m smplatform.ingest.poller_cli --addresses config/seed_addresses.yaml --
 $env:SPARK_EXTRA_PACKAGES = "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.1,org.apache.hadoop:hadoop-aws:3.3.4"
 $env:SPARK_MASTER = "local[2]"
 $env:SPARK_UI_ENABLED = "true"      # Spark UI http://localhost:4040 — tab Structured Streaming
-python -m smplatform.stream.job --source-format kafka --source-uri localhost:9092 `
+python -m smplatform.batch.silver.job --source-format kafka --source-uri localhost:9092 `
   --silver-uri s3://silver/transfers --checkpoint-uri s3://silver/checkpoints/stream-silver `
   --quarantine-uri s3://silver/quarantine --trigger-interval "15 seconds" --max-offsets-per-trigger 5000
 ```
@@ -80,7 +80,7 @@ python -m smplatform.stream.job --source-format kafka --source-uri localhost:909
 ```powershell
 # 3.5 Gold batch — silver → gold (MERGE idempotent; chạy lại bao nhiêu lần cũng được)
 $env:SPARK_EXTRA_PACKAGES = "org.apache.hadoop:hadoop-aws:3.3.4"
-python -m smplatform.gold.batch --silver-uri s3://silver/transfers --gold-uri s3://gold `
+python -m smplatform.batch.gold.job --silver-uri s3://silver/transfers --gold-uri s3://gold `
   --registry config/seed_addresses.yaml --config config/gold.yaml
 ```
 
