@@ -1,4 +1,4 @@
-"""Shared fixtures cho platform tests — Spark session (T2.3)."""
+"""Shared fixtures cho platform tests — Spark session (T2.3) + Postgres cô lập theo schema."""
 
 from __future__ import annotations
 
@@ -41,3 +41,30 @@ def spark() -> Iterator[SparkSession]:
     session = build_spark_session("sm-platform-tests")
     yield session
     session.stop()
+
+
+@pytest.fixture()
+def pg() -> Iterator[object]:
+    """Kết nối Postgres với schema riêng cho từng test (xóa khi xong).
+
+    Skip khi không kết nối được (chạy local không bật compose) — CI có service
+    ``postgres`` nên các test dùng fixture này chạy thật ở đó.
+    """
+    import uuid
+
+    from smplatform.postgres import connect
+
+    schema = f"t_{uuid.uuid4().hex[:12]}"
+    try:
+        admin = connect()
+    except Exception as exc:  # noqa: BLE001 — mọi lỗi kết nối đều nghĩa là "không có Postgres"
+        pytest.skip(f"Postgres không khả dụng: {exc}")
+    admin.autocommit = True
+    admin.execute(f"CREATE SCHEMA {schema}")
+    conn = connect(schema=schema)
+    try:
+        yield conn
+    finally:
+        conn.close()
+        admin.execute(f"DROP SCHEMA {schema} CASCADE")
+        admin.close()

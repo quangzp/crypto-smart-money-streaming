@@ -78,7 +78,7 @@ class DataApiClient:
         wait=wait_exponential(multiplier=1, min=1, max=30),
         stop=stop_after_attempt(6),
     )
-    def _get(self, path: str, params: dict | None = None) -> dict:
+    def _get(self, path: str, params: dict | None = None, schema_version: str = "v1") -> dict:
         import time as _time
 
         jitter = random.uniform(0, 0.1) if self.breaker.open else 0.0
@@ -94,7 +94,7 @@ class DataApiClient:
         if not isinstance(payload, dict):
             self.breaker.on_failure(_time.monotonic())
             raise DataApiError(f"payload không phải object: {payload!r}")
-        if payload.get("schema_version") != "v1":
+        if payload.get("schema_version") != schema_version:
             self.breaker.on_failure(_time.monotonic())
             raise DataApiError(f"schema_version không hỗ trợ: {payload.get('schema_version')!r}")
         self.breaker.on_success()
@@ -112,3 +112,25 @@ class DataApiClient:
             params["to_block"] = to_block
         params["limit"] = self.page_size
         return self._get("/v1/transfers", params)
+
+    # --- Data API v3 (theo khoảng block — boundary-contract §2.1, §2.2) ---
+
+    def head_block_v3(self) -> int:
+        return int(self._get("/v3/head", schema_version="v3")["head_block"])
+
+    def transfers_range(
+        self,
+        from_block: int,
+        to_block: int,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> dict:
+        """Một trang ``/v3/transfers``; lặp với ``next_cursor`` đến khi null."""
+        params: dict = {
+            "from_block": from_block,
+            "to_block": to_block,
+            "limit": limit or self.page_size,
+        }
+        if cursor:
+            params["cursor"] = cursor
+        return self._get("/v3/transfers", params, schema_version="v3")

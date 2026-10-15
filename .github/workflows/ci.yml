@@ -42,6 +42,20 @@ jobs:
   platform:
     name: platform (Bài 2)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.4-alpine
+        env:
+          POSTGRES_USER: smart_money
+          POSTGRES_PASSWORD: smart_money_dev
+          POSTGRES_DB: smart_money
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U smart_money -d smart_money"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

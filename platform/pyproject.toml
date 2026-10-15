@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "smplatform"
 version = "0.1.0"
-description = "Bài 2 — Platform: Kafka transfers.v1 -> Spark Structured Streaming -> Delta Lakehouse -> serving"
+description = "Bài 2 — Platform: thu thập (batch/real-time) -> Delta Lakehouse + Kafka -> Spark -> Postgres serving"
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.9",
@@ -16,6 +16,7 @@ dependencies = [
     "tenacity>=9.0",
     "kafka-python>=2.2",
     "prometheus-client>=0.21",
+    "psycopg[binary]>=3.2",
 ]
 
 [project.optional-dependencies]
