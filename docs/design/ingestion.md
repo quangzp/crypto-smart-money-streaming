@@ -88,7 +88,7 @@ của block dày hơn `limit`).
 - **Bronze** (`bronze.py` từ T1.6): append-only Delta trên MinIO `s3://bronze/transfers`, partition `date`
   (UTC của block_time). Đọc lại bằng cả delta-rs lẫn Spark; là **nguồn của silver** (streaming.md).
 - **Kafka** (`sink.py`): `kafka-python` idempotent producer, `acks=all` — chỉ còn dùng cho **listener
-  real-time** (T3.0d, đường nhanh). Batch ingest không đụng Kafka.
+  real-time** (T3.0d, luồng Real-time). Batch ingest không đụng Kafka.
 - **Metrics** (`metrics.py`): `sm_ingest_*` — `rejected_total{reason}`, `bronze_rows`, `pages`, `ranges_done`,
   `range_retries`, `api_errors{kind}`, `range_duration_seconds`, `head_block`, `committed_block`,
   `backlog_blocks` (= `head − N` − con trỏ: tín hiệu scale HPA). Bật HTTP `/metrics` bằng `INGEST_METRICS_PORT`.

@@ -6,7 +6,7 @@
 
 ## Đang làm / tiếp theo
 
-- **Thứ tự Phase 3 (chốt 2026-10-15):** Track A (đường chính xác) → Track B (đường nhanh) → Track C (nối hai đường).
+- **Thứ tự Phase 3 (chốt 2026-10-15):** Track A (Batching) → Track B (Real-time) → Track C (nối hai luồng).
 - **Tiếp theo:** T3.0f → T3.3a (Track A).
 
 ## Phase 1 — Nền tảng chung ✅
@@ -31,7 +31,7 @@
 
 ## Phase 3 — Luồng dữ liệu đúng + nghiệp vụ, LOCAL → CP2
 
-### Track A — Đường chính xác
+### Track A — Batching
 
 - [x] T3.0 (A) Mock REST v3 + replay epoch + `block_time` synthetic thật + một nguồn đáp án — 2026-10-15 · `f502e74`, `8015688`
 - [x] T3.0b (D) Batch ingest `/v3` → raw + bronze, con trỏ + lease Postgres — superset poller cũ (+3,503), kill -9 → dải làm lại — 2026-10-15 · `6a42ad7`, `8ee5fd7`, `1ed2281`
@@ -41,7 +41,7 @@
 - [ ] T3.3b (C) Baseline z-score
 - [ ] T3.4 (A) Late-arriving + chạy lại gate trên raw zone
 
-### Track B — Đường nhanh
+### Track B — Real-time
 
 - [ ] T3.0s (A) Kênh đẩy `WS /v3/stream` + test parity
 - [ ] T3.0d (B) Listener real-time `WS /v3/stream` → gate → Kafka
@@ -50,7 +50,7 @@
 - [ ] T3.2 (B) NetFlow Job → Postgres `provisional`
 - [ ] T4.5 (D) Alert dispatcher `alerts.v1` → Telegram + Streamlit
 
-### Track C — Nối hai đường + kiểm chứng toàn hệ
+### Track C — Nối hai luồng + kiểm chứng toàn hệ
 
 - [ ] T3.3c (C) Đối soát provisional → final/retracted + reliability %
 - [ ] T3.5a (D) Load test local 10x/100x
@@ -58,10 +58,10 @@
 
 ### Checkpoint 2
 
-- [ ] Alert đúng trên synthetic ground truth (① bắt · ② loại · ③④ đúng) — *đường chính xác đã đạt ①②④ (2026-10-15); ③ chờ T3.0f + T3.3a; đường nhanh chưa có*
+- [ ] Alert đúng trên synthetic ground truth (① bắt · ② loại · ③④ đúng) — *luồng Batching đã đạt ①②④ (2026-10-15); ③ chờ T3.0f + T3.3a; luồng Real-time chưa có*
 - [ ] Benchmark tuning có số trước/sau (T3.3d)
-- [ ] Alert đi đường nhanh, p95 ≤ 30s; alert thật FUND_MM → CEX nhờ registry v2
-- [ ] Toàn bộ luồng end-to-end trên local (`local-run.md` §4) — *đường chính xác đã chạy (2026-10-15)*; reliability % giữa 2 luồng; load test local có số
+- [ ] Alert đi luồng Real-time, p95 ≤ 30s; alert thật FUND_MM → CEX nhờ registry v2
+- [ ] Toàn bộ luồng end-to-end trên local (`local-run.md` §4) — *luồng Batching đã chạy (2026-10-15)*; reliability % giữa 2 luồng; load test local có số
 
 ### Việc lẻ đang mở
 

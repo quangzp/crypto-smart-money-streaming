@@ -8,9 +8,9 @@
 > (Prometheus/Grafana/kafka-exporter/Loki — T4.8). Giai đoạn local kiểm tra bằng CLI,
 > log, SQL và Spark UI (§4) — không có Prometheus/Grafana.
 >
-> **Runbook này mô tả đường CHÍNH XÁC (batch)** — đã chạy end-to-end (2026-10-15):
+> **Runbook này mô tả luồng Batching** — đã chạy end-to-end (2026-10-15):
 > `/v3/transfers` tới `head − N` → raw zone + bronze → silver → gold → Postgres `final`. **Không
-> cần Kafka.** Đường nhanh (listener `WS /v3/stream` → Kafka → stream → Postgres/`alerts.v1`)
+> cần Kafka.** Luồng Real-time (listener `WS /v3/stream` → Kafka → stream → Postgres/`alerts.v1`)
 > chưa làm (T3.0s/T3.0d/T3.1) — runbook sẽ thêm §3.x khi đó (`architecture.md` §10.5).
 >
 > Khôi phục khi tới phase tương ứng:
@@ -44,7 +44,7 @@ batch.gold.publish       ── gold → kho phục vụ final ─► postgres (
 ## 3. Khởi động
 
 ```powershell
-# 3.1 Stateful services (Kafka chưa cần cho đường batch)
+# 3.1 Stateful services (Kafka chưa cần cho luồng Batching)
 # Máy đã có Postgres chiếm cổng 5432 (dịch vụ Windows)? → đổi cổng host:
 $env:POSTGRES_PORT = "5433"
 docker compose -f docker-compose.dev.yml --profile platform up -d postgres minio minio-init
@@ -133,7 +133,7 @@ docker compose -f docker-compose.dev.yml --profile platform down      # giữ vo
 docker compose -f docker-compose.dev.yml --profile platform down -v   # xóa sạch MinIO/Postgres
 ```
 
-Reset đường batch: dựng lại **silver** từ bronze = xóa `s3://silver/transfers` + checkpoint `s3://silver/checkpoints/silver` rồi chạy lại §3.4
+Reset luồng Batching: dựng lại **silver** từ bronze = xóa `s3://silver/transfers` + checkpoint `s3://silver/checkpoints/silver` rồi chạy lại §3.4
 (kết quả identical — bronze là nguồn sự thật). Chạy lại ingest từ đầu một luồng: dùng `--stream` mới (con trỏ và `start_block` của
 một luồng bất biến sau lần chạy đầu), hoặc `delete from ingest_ranges where stream = '…'`.
 

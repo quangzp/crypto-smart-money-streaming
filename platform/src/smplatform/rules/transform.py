@@ -1,4 +1,4 @@
-"""Rule alert + netflow windowing (T2.4) — dùng chung cho đường batch và real-time.
+"""Rule alert + netflow windowing (T2.4) — dùng chung cho luồng Batching và real-time.
 
 Pure Spark DataFrame functions — determinism bằng design: chỉ group/sum theo
 event-time, **cấm cột wall-clock** (AC T3.2: replay nhanh chậm khác nhau phải

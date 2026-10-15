@@ -1,4 +1,4 @@
-"""Silver job entrypoint — đường chính xác: bronze → làm sạch + dedup → silver Delta.
+"""Silver job entrypoint — luồng Batching: bronze → làm sạch + dedup → silver Delta.
 
 Nguồn là **bronze Delta** (đọc tăng dần, AD9); xóa checkpoint + silver rồi chạy lại là dựng
 lại silver identical từ bronze, không cần Kafka. Bản hỏng → quarantine.

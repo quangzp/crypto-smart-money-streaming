@@ -9,7 +9,7 @@
 > (1) endpoint mới **`GET /v3/transfers` theo khoảng block** (mọi địa chỉ, 1 lần gọi/khoảng) thay cho kéo theo từng ví;
 > (2) **cursor khóa tổng** `(block_number, log_index, tx_hash)` — v2 sort theo `(block_number, log_index)` không duy nhất và cursor theo block kẹt khi 1 block > `limit`;
 > (3) **loop có dịch thời gian** (replay epoch) để load test sinh event mới.
-> Lý do: refactor đường nóng AD9 (`tasks/plan.md`), `architecture.md` §10.
+> Lý do: refactor luồng Real-time AD9 (`tasks/plan.md`), `architecture.md` §10.
 > Lịch sử: v1 = Kafka topic `transfers.v1` · v2.0 = Data API v1 theo địa chỉ · v3.0 = theo khoảng block · v3.1 = bản này.
 > Tài liệu ràng buộc cả 4 thành viên. Mọi thay đổi phải tăng version và cập nhật cả hai phía trong cùng một PR.
 
@@ -131,7 +131,7 @@ Message server → client (JSON text frame):
 
 Mã đóng kết nối: `1000` bình thường · `4400` tham số sai (`from_block` vượt head…) · `4429` client quá chậm · `4503` reserved cho failure injection (mô phỏng mất websocket — RCA T4.3).
 
-Production: websocket của node **có thể rớt message** khi mất kết nối; Bài 2 không dựa vào kênh đẩy để đủ dữ liệu — luồng lịch sử (`/v3/transfers`, đã chốt) là nguồn đầy đủ cho đường chính xác.
+Production: websocket của node **có thể rớt message** khi mất kết nối; Bài 2 không dựa vào kênh đẩy để đủ dữ liệu — luồng lịch sử (`/v3/transfers`, đã chốt) là nguồn đầy đủ cho luồng Batching.
 
 ## 3. Bảo chứng hợp đồng
 

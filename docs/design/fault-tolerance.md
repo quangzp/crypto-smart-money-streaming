@@ -12,9 +12,9 @@
 
 ## 1. Nguyên tắc chịu lỗi của hệ thống
 
-1. **Hai luồng thu thập độc lập (AD9 + `architecture.md` §10.5).** Đường nhanh (WS → Kafka → stream,
-   `provisional`) và đường chính xác (`/v3/transfers` đã chốt → raw + bronze → silver → gold, `final`)
-   chỉ gặp nhau ở Postgres và bảng tham chiếu. Đường nhanh hỏng → `final` bắt lại alert bị bỏ lỡ;
+1. **Hai luồng thu thập độc lập (AD9 + `architecture.md` §10.5).** Luồng Real-time (WS → Kafka → stream,
+   `provisional`) và luồng Batching (`/v3/transfers` đã chốt → raw + bronze → silver → gold, `final`)
+   chỉ gặp nhau ở Postgres và bảng tham chiếu. Luồng Real-time hỏng → `final` bắt lại alert bị bỏ lỡ;
    batch hỏng → stream chạy tiếp với nhãn/baseline gần nhất.
 2. **At-least-once + sink idempotent = effectively-once.** Watermark/con trỏ/checkpoint chỉ tiến
    **sau khi** ghi xong; mọi sink ghi theo khóa tự nhiên (silver MERGE `dedup_key`, gold MERGE upsert,
@@ -23,7 +23,7 @@
    từ bronze (xóa checkpoint, chạy lại).
 4. **Cô lập nguồn ngoài.** tenacity retry + circuit breaker quanh Data API; giá Binance có cache,
    mirror khi 451, không retry 418; lỗi một lượt không làm chết tiến trình.
-5. **Quá tải: đường nhanh được phép bỏ tải (shed), đường chính xác chỉ được chậm lại, không được bỏ.**
+5. **Quá tải: luồng Real-time được phép bỏ tải (shed), luồng Batching chỉ được chậm lại, không được bỏ.**
    *(chốt mới tại tài liệu này)* — vì `final` bù cho phần `provisional` bị bỏ, nhưng không gì bù cho
    phần `final` bị bỏ.
 
@@ -43,7 +43,7 @@
 | Sửa gate / giá rồi chạy lại trên raw zone | T3.4 ghi lại bronze | ❌ silver insert-only không cập nhật row cũ | G3 |
 | Đọc bảng nhãn / baseline lỗi | giữ bản broadcast cũ | ⚠️ không biết bảng đã cũ bao lâu | G12 |
 | Reorg (production) | `head − N` (N=2), trạng thái `retracted` | ⚠️ mock không mô phỏng reorg — chưa từng test | — |
-| Gate loại bản ghi lẻ | bỏ + log + `rejected_total{reason}`; gốc còn trong raw zone (chỉ đường chính xác) | ✅ | G4 (ngưỡng) |
+| Gate loại bản ghi lẻ | bỏ + log + `rejected_total{reason}`; gốc còn trong raw zone (chỉ luồng Batching) | ✅ | G4 (ngưỡng) |
 
 ## 3. Ma trận service bị kill (crash, SIGKILL, OOM, evict)
 
@@ -53,15 +53,15 @@ hiện bằng cách nào**.
 | Service | Điều xảy ra | Cơ chế hiện có | Thiếu |
 |---|---|---|---|
 | Simulator | Batch ingest: breaker mở, con trỏ không tiến. Listener: WS đóng | breaker + retry | Vòng reconnect WS có backoff + jitter; simulator restart có thể làm head lùi (nhánh rewind) — chưa test |
-| Listener | Buffer producer chưa flush bị mất; đường nhanh "mù" trong lúc chết | `final` bù | Con trỏ resume bền (G5); bắt SIGTERM để flush (G10); liveness phát hiện **treo** — contract gửi `head` ≥ 1 lần/5s, im > ~15s ⇒ reconnect |
+| Listener | Buffer producer chưa flush bị mất; luồng Real-time "mù" trong lúc chết | `final` bù | Con trỏ resume bền (G5); bắt SIGTERM để flush (G10); liveness phát hiện **treo** — contract gửi `head` ≥ 1 lần/5s, im > ~15s ⇒ reconnect |
 | Batch ingest worker | Chết giữa một dải: raw đã ghi, bronze có thể chưa | commit Delta atomic; con trỏ chưa tiến ⇒ làm lại dải, bronze trùng, silver dedup | Fencing cho worker zombie khi lease hết hạn (G13) |
-| Kafka broker | Producer đệm (`buffer_memory`) rồi block (`max_block_ms`) rồi `send` lỗi; Spark task retry hết `spark.task.maxFailures` ⇒ **query chết** | — | Compose: Kafka **không có volume** ⇒ `down` mất topic, checkpoint Spark giữ offset cũ ⇒ lỗi `failOnDataLoss` (G11); 1 broker RF=1 ⇒ broker chết là đường nhanh dừng |
+| Kafka broker | Producer đệm (`buffer_memory`) rồi block (`max_block_ms`) rồi `send` lỗi; Spark task retry hết `spark.task.maxFailures` ⇒ **query chết** | — | Compose: Kafka **không có volume** ⇒ `down` mất topic, checkpoint Spark giữ offset cũ ⇒ lỗi `failOnDataLoss` (G11); 1 broker RF=1 ⇒ broker chết là luồng Real-time dừng |
 | Spark stream — driver | Mất query; khởi động lại từ checkpoint, state netflow nạp lại | checkpoint + MERGE; test kill -9 (local FS) | Đo thời gian phục hồi theo kích thước state; kill giữa foreachBatch ⇒ `alerts.v1` produce trùng (G7); checkpoint trên S3A chưa test (G8) |
 | Spark stream — executor | Task retry; state store nạp lại trên executor khác | decommission (K8s, AD7) | Local `local[*]` không tách được driver/executor |
 | Gold batch | Ghi 3 bảng **lần lượt** — chết giữa chừng ⇒ `alerts` mới, `netflow` cũ; đẩy Postgres dở dang | MERGE idempotent, chạy lại là đúng | Orchestrator retry (CronJob `backoffLimit`); `source_silver_version` để phát hiện các bảng lệch nhau |
 | Dispatcher | Kill sau khi gửi Telegram, trước khi commit ⇒ gửi trùng; ghi "đã gửi" trước khi gửi ⇒ có thể mất | "idempotent theo `alert_id`" (T4.5) | Chọn và ghi rõ: **chấp nhận trùng hiếm** + bảng `notifications_sent(alert_id, signal_state)` (G7) |
 | Postgres | foreachBatch ném lỗi ⇒ **query Spark chết**; batch đẩy dở | checkpoint ⇒ replay khi chạy lại | Retry có giới hạn trong foreachBatch trước khi để query chết; ai khởi động lại query (G10) |
-| MinIO | Bronze ghi lỗi ⇒ làm lại; reload bảng tham chiếu lỗi ⇒ giữ bản cũ; **checkpoint alert job trên MinIO ⇒ query đường nóng chết** | — | MinIO đang **nằm trên đường nóng** qua checkpoint — mâu thuẫn AD9. Cân nhắc checkpoint đường nóng trên PVC / đĩa local (G14) |
+| MinIO | Bronze ghi lỗi ⇒ làm lại; reload bảng tham chiếu lỗi ⇒ giữ bản cũ; **checkpoint alert job trên MinIO ⇒ query luồng Real-time chết** | — | MinIO đang **nằm trên luồng Real-time** qua checkpoint — mâu thuẫn AD9. Cân nhắc checkpoint luồng Real-time trên PVC / đĩa local (G14) |
 
 **Lỗ hổng chung — ai khởi động lại?**
 
@@ -106,7 +106,7 @@ sau khi một service chết rồi sống lại** (hay bị quên nhất).
   *Sửa:* tính `value_usd` ở silver/gold từ bảng giá riêng (không gắn cứng vào bronze); metric
   `price_missing_total`; lấy lại giá định kỳ.
 - **G4. Bỏ DLQ nhưng không có ngưỡng dừng.** Tỉ lệ loại > X% trong cửa sổ (dấu hiệu nguồn đổi schema)
-  ⇒ batch ingest **dừng, không tiến con trỏ**; listener phát cảnh báo vận hành (đường nhanh không có
+  ⇒ batch ingest **dừng, không tiến con trỏ**; listener phát cảnh báo vận hành (luồng Real-time không có
   raw ⇒ bỏ là mất vĩnh viễn). Metric `rejected_ratio` + ngưỡng cảnh báo.
 
 ### P1 — dừng hệ thống, gửi trùng, không khôi phục được
@@ -120,8 +120,8 @@ sau khi một service chết rồi sống lại** (hay bị quên nhất).
   metadata checkpoint. Test kill -9 hiện chỉ trên local FS ⇒ chạy lại drill trên `s3a://`.
 - **G10. Không ai khởi động lại; không graceful shutdown.** Xem §3 "Lỗ hổng chung".
 - **G11. Compose Kafka thiếu volume, thiếu retention, thiếu `restart:`.**
-- **G14. MinIO trên đường nóng qua checkpoint alert job.**
-- **G15. `failOnDataLoss` chưa quyết định.** Đề xuất: alert/netflow job (đường nhanh) đặt `false` +
+- **G14. MinIO trên luồng Real-time qua checkpoint alert job.**
+- **G15. `failOnDataLoss` chưa quyết định.** Đề xuất: alert/netflow job (luồng Real-time) đặt `false` +
   metric (batch bù); job nào còn đọc Kafka mà cần đủ dữ liệu thì giữ `true`.
 - **G16. `maxOffsetsPerTrigger` mặc định không giới hạn; state netflow chưa dùng RocksDB.**
 
@@ -144,9 +144,9 @@ sau khi một service chết rồi sống lại** (hay bị quên nhất).
 | Thành phần | RPO | RTO mục tiêu | Ghi chú |
 |---|---|---|---|
 | Simulator (Bài 1) | — (SQLite là nguồn) | khởi động tay | Bài 2 không phụ thuộc control plane |
-| Listener | đường nhanh: block trong lúc chết có thể mất ở `provisional`; `final` = 0 | < 30s | Cần G1 + G5 |
+| Listener | luồng Real-time: block trong lúc chết có thể mất ở `provisional`; `final` = 0 | < 30s | Cần G1 + G5 |
 | Batch ingest | 0 (con trỏ + raw zone) | < 2 phút | Cần G2 khi nhiều worker |
-| Kafka | trong retention: 0; mất volume: toàn bộ topic (đường nhanh) | < 2 phút | RF=1 — HA chỉ ở mức config (Not Doing) |
+| Kafka | trong retention: 0; mất volume: toàn bộ topic (luồng Real-time) | < 2 phút | RF=1 — HA chỉ ở mức config (Not Doing) |
 | Spark stream (alert/netflow) | 0 (checkpoint) | < 2 phút (SLO §9.3) | Đo theo kích thước state |
 | Job làm sạch silver | 0 (dựng lại từ bronze) | lượt kế | — |
 | Gold batch | 0 (tính lại từ silver) | lượt kế | Cần orchestrator retry |
@@ -160,11 +160,11 @@ Kết hợp §3 × §4: **kill service giữa burst** rồi đo, không chỉ ki
 
 | Drill | Đo | Task |
 |---|---|---|
-| Kill listener giữa burst 100x | block hụt ở `provisional`; recall đường nhanh; thời gian resume | T3.0d, T3.5a |
+| Kill listener giữa burst 100x | block hụt ở `provisional`; recall luồng Real-time; thời gian resume | T3.0d, T3.5a |
 | Kill batch ingest worker giữa dải | silver không mất/trùng (đếm `dedup_key`) | T3.0b |
 | Kill Spark driver giữa burst (checkpoint trên `s3a://`) | RTO; 0 alert trùng trong Postgres; số message trùng ở `alerts.v1` | T3.1, T4.1 |
 | Stop Kafka 2 phút | listener không tiến con trỏ; stream tự phục hồi hay cần restart | T4.1, T4.3 |
-| Stop MinIO 2 phút | đường nóng có sống không (G14) | T4.1 |
+| Stop MinIO 2 phút | luồng Real-time có sống không (G14) | T4.1 |
 | Stop Postgres 2 phút | query Spark có chết không; replay sau khi lên lại | T4.1 |
 | Binance trả 500 | `price_missing_total`; alert có bị bỏ lỡ không | T4.3 (RCA) |
 | Nguồn thêm field lạ | ngưỡng `rejected_ratio` có dừng batch ingest không (G4) | T3.4 |

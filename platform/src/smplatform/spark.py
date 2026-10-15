@@ -1,4 +1,4 @@
-"""Spark session dùng chung cho cả đường batch (silver/gold) và đường real-time.
+"""Spark session dùng chung cho cả luồng Batching (silver/gold) và luồng Real-time.
 
 Delta 3.x (extension + DeltaCatalog), timezone UTC (bắt buộc cho ``date``/
 event-time determinism). Jars Delta: ``SPARK_DELTA_JARS`` (đường dẫn local —

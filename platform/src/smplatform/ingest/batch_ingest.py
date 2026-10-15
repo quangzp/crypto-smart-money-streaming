@@ -1,4 +1,4 @@
-"""Batch ingest — đường CHÍNH XÁC (AD9, T3.0b): ``/v3/transfers`` tới ``head − N`` →
+"""Batch ingest — luồng Batching (AD9, T3.0b): ``/v3/transfers`` tới ``head − N`` →
 raw zone + bronze. **Không** dùng Kafka.
 
 Mỗi lượt (``run_once``): ``target = head − N`` (``BATCH_CONFIRMATIONS``, mặc định 2 —

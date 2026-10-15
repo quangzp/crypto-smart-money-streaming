@@ -1,11 +1,11 @@
-"""Kho phục vụ (Postgres) — nơi `provisional` (đường nhanh) và `final` (đường chính xác) gặp nhau.
+"""Kho phục vụ (Postgres) — nơi `provisional` (Real-time) và `final` (Batching) gặp nhau.
 
 Ba bảng cùng cột với gold Delta (``smplatform.rules.schema``) + ``updated_at``:
 ``alerts`` (khóa ``alert_id``), ``netflow`` (``entity_key, window_start_ts``),
 ``netflow_by_token`` (``entity_key, token_symbol, window_start_ts``).
 
 **Cấm hạ cấp:** ghi đè một dòng ``final`` bằng ``provisional`` bị từ chối ở chính câu
-``ON CONFLICT … WHERE`` — đường nhanh ghi muộn hơn batch cũng không phá được kết quả đã
+``ON CONFLICT … WHERE`` — luồng Real-time ghi muộn hơn batch cũng không phá được kết quả đã
 chốt (AD8 cập nhật, T3.3c). Cột trong DDL khớp ``rules.schema`` (test giữ cho không lệch).
 """
 

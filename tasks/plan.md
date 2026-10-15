@@ -13,15 +13,15 @@ tiếp xúc qua **Data API** (HTTP) theo `boundary-contract.md`:
 
 - **Bài 1 — Data Simulator** (owner A): backfill Etherscan thật → SQLite; mock Data API v3 (REST `/v3/*` + WS
   `/v3/stream`) với đồng hồ ảo (speed / seek / loop có replay epoch). Chạy trên host, không Docker/K8s.
-- **Bài 2 — Platform** (owner B/C/D): hai đường **độc lập từ khâu thu thập** (AD9, `architecture.md` §3, §10.5):
-  - **Đường chính xác (`final`):** `GET /v3/transfers` tới `head − N` (đã chốt, N mặc định 2) → **batch ingest** →
+- **Bài 2 — Platform** (owner B/C/D): hai luồng **độc lập từ khâu thu thập** (AD9, `architecture.md` §3, §10.5):
+  - **Luồng Batching (`final`):** `GET /v3/transfers` tới `head − N` (đã chốt, N mặc định 2) → **batch ingest** →
     raw zone (MinIO) + **bronze** — thẳng vào lakehouse, **không qua Kafka** → silver (suy ra từ bronze) → Spark batch
     (gold, đối soát, label registry, baseline) → gold Delta + `final` vào Postgres. Batch **nuôi stream** bằng bảng
     tham chiếu (nhãn + deposit address SCD2, baseline z-score) — không nằm trên đường cảnh báo (AD10).
-  - **Đường nhanh (`provisional`, p95 ≤ 20–30s):** `WS /v3/stream` (đẩy, chưa chốt) → **listener real-time** (gate,
+  - **Luồng Real-time (`provisional`, p95 ≤ 20–30s):** `WS /v3/stream` (đẩy, chưa chốt) → **listener real-time** (gate,
     không lưu raw) → Kafka `transfers.v1` → Spark Structured Streaming (Alert + NetFlow) → Postgres + topic
     `alerts.v1` → dispatcher → Streamlit / Telegram. Stream **không** ghi gold.
-  - Hai đường gặp nhau ở **kho phục vụ Postgres** (`final` ghi đè `provisional`, cấm hạ cấp) và **bảng tham chiếu**.
+  - Hai luồng gặp nhau ở **kho phục vụ Postgres** (`final` ghi đè `provisional`, cấm hạ cấp) và **bảng tham chiếu**.
 - **Bài toán 3 (alpha):** giữ trong nghiệp vụ, làm **sau khi bài 1 + 2 xong** (T4.6, T4.7).
 
 **Môi trường:** Phase 1–2 đã chạy trên K8s (CP1). Phase 3 chạy **local** (docker compose + ứng dụng trên host —
@@ -56,7 +56,7 @@ K8s → observability).
   `config/gold.yaml`; (3) alert bị loại chỉ thành metric + log. Vòng đời tín hiệu `provisional` (stream) → `final`
   (batch) hoặc `retracted`; MERGE **cấm hạ cấp** `final → provisional`. Reliability % = tỉ lệ provisional giữ nguyên
   khi thành final (mẫu số gồm cả retracted).
-- **AD9 — Tách đường nóng / đường lake, hai luồng thu thập độc lập:** listener `WS /v3/stream` → Kafka (không raw) ·
+- **AD9 — Tách luồng Real-time / luồng Batching, hai luồng thu thập độc lập:** listener `WS /v3/stream` → Kafka (không raw) ·
   batch ingest `/v3/transfers` đã chốt → raw zone + bronze (không Kafka). Lakehouse và batch không bao giờ nằm trên
   đường cảnh báo. Ngân sách độ trễ: thu thập ≤1s · Kafka <1s · stream ≤5s · sink ≤2s · UI ≤5s → p95 ≈ 15–20s; đo theo
   chặng bằng mốc trong Kafka header (không lưu cột wall-clock vào gold — giữ determinism). Bản ghi bị gate loại: bỏ +
@@ -68,7 +68,7 @@ K8s → observability).
   broadcast join — **cấm stream-static join**; batch chết → stream dùng bản gần nhất.
 
 **Bố cục code** (theo năng lực / đường dữ liệu, không theo domain): `simulator/` · `platform/src/smplatform/{contracts,
-ingest, rules (dùng chung 2 đường), batch/{silver,gold}, realtime (T3.1), serve, spark.py, postgres.py}`.
+ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), serve, spark.py, postgres.py}`.
 
 ## Task List
 
@@ -101,10 +101,10 @@ ingest, rules (dùng chung 2 đường), batch/{silver,gold}, realtime (T3.1), s
 - **T2.2 (A, M): Mock server + virtual clock.** AC: 100x ≥1.000 events/s qua HTTP; determinism 1x vs 100x; thứ tự tăng
   dần. Kết quả: 49,942 events/s; 1 process 2 port dùng chung clock.
 - **T2.3 (B, M): Stream skeleton** (Structured Streaming, checkpoint, parse Transfer v1 → silver). AC: kill -9 giữa
-  chừng → restart từ checkpoint, không mất event. *(Nay là job silver của đường chính xác — T3.0e.)*
+  chừng → restart từ checkpoint, không mất event. *(Nay là job silver của luồng Batching — T3.0e.)*
 - **T2.3a (A, S): Fix ruff simulator + pin ruff 0.14.8.**
 - **T2.4 (C, M): Silver → Gold** (rule alert, severity, netflow trượt, GE suite trong CI). AC: gold có dữ liệu sau replay
-  synthetic; GE bắt fixture lỗi. *(Logic rule ở `rules/` dùng chung cho đường nhanh T3.1.)*
+  synthetic; GE bắt fixture lỗi. *(Logic rule ở `rules/` dùng chung cho luồng Real-time T3.1.)*
 - **T2.5 (D, M): Observability skeleton + CI.** AC: Grafana thấy metrics; CI red khi test fail. *(Hạ tầng gỡ cùng K8s,
   tích hợp lại ở T4.8; code metrics trong app giữ.)*
 
@@ -116,11 +116,11 @@ ingest, rules (dùng chung 2 đường), batch/{silver,gold}, realtime (T3.1), s
 > **Môi trường:** docker compose (Postgres, MinIO, Kafka) + ứng dụng trên host. Không task nào phụ thuộc K8s hay
 > Prometheus/Grafana — quan sát bằng log, SQL, Spark UI, `curl /metrics`, script.
 >
-> **Thứ tự thực hiện (chốt 2026-10-15): hoàn thành từng luồng** — **Track A** (đường chính xác) → **Track B** (đường
-> nhanh) → **Track C** (nối hai đường + kiểm chứng toàn hệ). Trong mỗi track, task xếp theo thứ tự phụ thuộc. Tiêu chí
-> CP2 không đổi (cần cả hai đường).
+> **Thứ tự thực hiện (chốt 2026-10-15): hoàn thành từng luồng** — **Track A** (Batching) → **Track B** (Real-time) →
+> **Track C** (nối hai luồng + kiểm chứng toàn hệ). Trong mỗi track, task xếp theo thứ tự phụ thuộc. Tiêu chí
+> CP2 không đổi (cần cả hai luồng).
 
-#### Track A — Đường chính xác (`final`)
+#### Track A — Batching (`final`)
 
 - **T3.0 (A, M): Mock REST v3 + synthetic `block_time` thật + một nguồn đáp án.** `GET /v3/head`, `/v3/transfers`
   (cursor khóa tổng + `complete_through_block`), loop có replay epoch; `block_time` synthetic cùng thang với data thật;
@@ -163,7 +163,7 @@ ingest, rules (dùng chung 2 đường), batch/{silver,gold}, realtime (T3.1), s
   - AC: metric `rejected_total{reason}` khớp số bản ghi lỗi của fixture; tool chạy lại gate cho một khoảng block →
     bronze idempotent (chạy 2 lần không sinh trùng ở silver).
 
-#### Track B — Đường nhanh (`provisional`)
+#### Track B — Real-time (`provisional`)
 
 - **T3.0s (A, M): Kênh đẩy `WS /v3/stream`** (contract v3.1 §2.7). Mock đẩy transfer của block mới khi đồng hồ ảo tiến
   (message `transfers` / `head`, chia part > 5000 bản ghi), resume `from_block`, mã đóng kết nối, hàng đợi gửi tối đa
@@ -202,7 +202,7 @@ ingest, rules (dùng chung 2 đường), batch/{silver,gold}, realtime (T3.1), s
   vận hành T4.4); gửi cập nhật khi alert chuyển `final`/`retracted`; idempotent theo `alert_id`.
   - AC: alert synthetic ① tới Telegram trong SLO; restart dispatcher không gửi trùng.
 
-#### Track C — Nối hai đường + kiểm chứng toàn hệ
+#### Track C — Nối hai luồng + kiểm chứng toàn hệ
 
 - **T3.3c (C, M): Đối soát provisional → final/retracted + reliability.** *(phụ thuộc T3.1, T3.2 + Track A)* Batch
   recompute từ silver, MERGE `final`/`retracted` vào Postgres + gold (cấm hạ cấp — đã có trong `serve/store.py`);
@@ -219,7 +219,7 @@ ingest, rules (dùng chung 2 đường), batch/{silver,gold}, realtime (T3.1), s
   - AC: bảng số trước/sau ≥2 chỉ số cải thiện có chú thích; GE suite chạy trên toàn bộ bảng gold.
 
 > **CP2 (cuối tuần 6):** alert đúng trên synthetic ground truth (① bắt · ② loại · ③④ đúng); benchmark tuning có số; alert
-> đi đường nhanh với p95 đo được ≤ 30s; label registry v2 cho ra alert thật FUND_MM → CEX trên data thật; **toàn bộ luồng
+> đi luồng Real-time với p95 đo được ≤ 30s; label registry v2 cho ra alert thật FUND_MM → CEX trên data thật; **toàn bộ luồng
 > chạy end-to-end trên local** (checklist `local-run.md` §4: `WS /v3/stream` → listener → Kafka → stream → Postgres /
 > `alerts.v1` → dispatcher; `/v3/transfers` → batch ingest → raw/bronze → silver → gold/final); reliability % đo được
 > giữa 2 luồng thu thập; load test local có số (T3.5a).
@@ -253,7 +253,7 @@ ingest, rules (dùng chung 2 đường), batch/{silver,gold}, realtime (T3.1), s
   theo pin `versions.md` §6 (values từ `9dffb0f`); PodMonitor/ServiceMonitor cho listener, batch ingest (`sm_ingest_*`,
   backlog block), stream (Spark metrics), dispatcher; dashboard `sm-cp1` (từ `35ab93e`) + panel độ trễ theo chặng (T3.7),
   alert count, executor count, HPA replicas, consumer lag. Không sửa code ứng dụng.
-  - AC: Prometheus `up=1` mọi target; dashboard đủ chặng đường nhanh + đường chính xác; Loki truy vết log 1 alert từ
+  - AC: Prometheus `up=1` mọi target; dashboard đủ chặng luồng Real-time + luồng Batching; Loki truy vết log 1 alert từ
     listener tới dispatcher; p95 trên Grafana khớp script T3.7.
 - **T3.5 (D, M): Autoscaling + load test (AD7).** *(phụ thuộc T4.8)* Stream qua spark-operator (cluster mode); HPA/KEDA
   trên batch ingest worker (tín hiệu backlog block; listener 1 replica); dynamic allocation min 1 / max 3 executors +
@@ -261,8 +261,8 @@ ingest, rules (dùng chung 2 đường), batch/{silver,gold}, realtime (T3.1), s
   - AC: Grafana chụp được (a) batch ingest replicas tăng (backlog giảm) và (b) executor Spark tăng khi load; lag hồi phục;
     không OOM; kill-executor giữa chừng không mất state; độ trễ alert vẫn ≤ SLO trong burst.
 - **T4.1 (D+B, M): Fault tolerance drills + DR.** Pod-kill drill (app + K8s), PVC backup/restore, node drain; DR runbook;
-  drill đường nhanh: kill alert stream giữa burst.
-  - AC: kill giữa chừng → không mất không trùng (đếm dedup key); restore drill có video/log; drill đường nhanh: Postgres
+  drill luồng Real-time: kill alert stream giữa burst.
+  - AC: kill giữa chừng → không mất không trùng (đếm dedup key); restore drill có video/log; drill luồng Real-time: Postgres
     không alert trùng/mất, độ trễ hồi phục < 2 phút.
 - **T4.2 (B+C, M): Serving + Dashboard.** Hot/cold policy (Postgres 30 ngày / Parquet cold — chỉ retention, không nằm
   trên đường alert); Streamlit: alert feed (`provisional/final/retracted`), NetFlow chart, replay control; mục "độ tin cậy
@@ -311,7 +311,7 @@ ingest, rules (dùng chung 2 đường), batch/{silver,gold}, realtime (T3.1), s
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Registry hiện tại (50 ví seed) cho **0 giao dịch FUND_MM → CEX trực tiếp** ≥$1M trên data thật — quỹ nạp sàn qua deposit address | High | T3.3a (registry v2 + heuristic deposit) — mục tiêu AC "> 0" |
-| Thứ tự "hoàn thành từng luồng" dồn Track B vào cuối Phase 3 → CP2 (cần cả hai đường) bị trễ | High | Track B tái dùng `rules/`, `gate.py`, `prices.py`, `sink.py`, `serve/store.py` đã có; T3.0s (A) không đụng code batch nên có thể bắt đầu sớm nếu A rảnh; listener có phương án lùi kéo REST ≤ 2s; mốc tuần cần team chốt lại |
+| Thứ tự "hoàn thành từng luồng" dồn Track B vào cuối Phase 3 → CP2 (cần cả hai luồng) bị trễ | High | Track B tái dùng `rules/`, `gate.py`, `prices.py`, `sink.py`, `serve/store.py` đã có; T3.0s (A) không đụng code batch nên có thể bắt đầu sớm nếu A rảnh; listener có phương án lùi kéo REST ≤ 2s; mốc tuần cần team chốt lại |
 | Heuristic deposit address gán nhầm → alert sai | Med | Ngưỡng ≥ N lần chuyển tiếp trong T giờ + cột `confidence`; sample tay; reliability % (T3.3c) phát hiện |
 | Spark `s3a` chưa kiểm trên máy dev (JVM OpenJDK 11.0.0.2 lỗi TLS khi tải `hadoop-aws` từ Maven) | Med | Raw/bronze S3 (pyarrow, delta-rs) đã kiểm thật; silver/gold kiểm trên local FS; nâng JDK hoặc đặt sẵn jar `hadoop-aws` + `aws-java-sdk-bundle` vào `SPARK_DELTA_JARS` (cần đồng ý tải ~280MB); `s3a` đã chạy được trên K8s ở CP1 |
 | Owner C ôm T3.3a–d | Med | Cân nhắc chuyển T3.3c cho B sau T3.1, hoặc T3.3d benchmark sang tuần 7 |

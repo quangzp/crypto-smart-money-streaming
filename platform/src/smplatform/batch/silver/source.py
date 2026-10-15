@@ -1,4 +1,4 @@
-"""Nguồn của job silver: bronze Delta (đường chính xác, AD9) hoặc SyntheticSource.
+"""Nguồn của job silver: bronze Delta (luồng Batching, AD9) hoặc SyntheticSource.
 
 **Silver suy ra từ bronze** (T3.0d phần b): Spark đọc bronze tăng dần (``readStream`` Delta,
 bronze là append-only nên mỗi commit mới = các file mới), nên dựng lại silver = xóa

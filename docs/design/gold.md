@@ -2,10 +2,10 @@
 
 > Thiết kế layer gold theo `plan.md` (T2.4, T3.1–T3.3, T4.6–T4.7), `BUSINESS.md` §3–§4/§7,
 > `architecture.md` §3/§9.2/§10. Quyết định ở §6. Code hiện có:
-> `platform/src/smplatform/rules/` (rule + schema + config, dùng chung 2 đường) ·
+> `platform/src/smplatform/rules/` (rule + schema + config, dùng chung 2 luồng) ·
 > `platform/src/smplatform/batch/gold/` (T2.4 — batch job + GE suite).
 >
-> **Cập nhật 2026-10-14:** gold là đầu ra **duy nhất của đường chính xác** — chỉ batch ghi;
+> **Cập nhật 2026-10-14:** gold là đầu ra **duy nhất của luồng Batching** — chỉ batch ghi;
 > stream **không ghi** gold và **chỉ đọc** nhóm bảng tham chiếu (§1B). Bản `provisional`
 > chỉ nằm ở kho phục vụ (Postgres). Trạng thái tín hiệu trong gold: `final` | `retracted`.
 > Mục đánh dấu *(chưa code)* là thiết kế đích — T2.4 hiện mới hiện thực §1A ở dạng tối thiểu.
@@ -173,7 +173,7 @@ silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
                                                    └───► g_netflow_by_token
 ```
 
-- **Một logic, hai đường:** `rules/transform.py` (rule alert, severity, `enrich`) được stream T3.1
+- **Một logic, hai luồng:** `rules/transform.py` (rule alert, severity, `enrich`) được stream T3.1
   tái dùng ⇒ `provisional` và `final` tính bằng cùng code; khác biệt chỉ đến từ dữ liệu (websocket
   chưa chốt vs dữ liệu đã chốt, trễ, nhãn đổi, giá sửa) — nền tảng để reliability % có nghĩa.
 - **Window grid**: event tại τ góp vào mọi `start` trên lưới 60s với
@@ -191,8 +191,8 @@ silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
 - **Đẩy sang Postgres:** MERGE `final` / `retracted` vào kho phục vụ; Postgres áp quy tắc
   **cấm hạ cấp** (`final`/`retracted` không bị `provisional` của stream ghi đè — AD8 cập nhật).
 - **Reliability %** = alert `provisional` giữ nguyên khi thành `final` / tổng alert `provisional`
-  (mẫu số gồm cả `retracted`) — Success Metric #4 (≥ 95%). Báo kèm **recall của đường nhanh** =
-  alert `final` đã có bản `provisional` / tổng alert `final` — đo phần đường nhanh bỏ lỡ (websocket
+  (mẫu số gồm cả `retracted`) — Success Metric #4 (≥ 95%). Báo kèm **recall của luồng Real-time** =
+  alert `final` đã có bản `provisional` / tổng alert `final` — đo phần luồng Real-time bỏ lỡ (websocket
   rớt, nhãn trễ); alert `final` không có `provisional` vẫn được đẩy sang Postgres.
 
 ## 3. GE validation suite (`batch/gold/validation.py`, chạy trong CI)

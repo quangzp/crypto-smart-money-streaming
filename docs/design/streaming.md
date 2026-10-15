@@ -4,7 +4,7 @@
 > Delta, checkpoint MinIO-ready, kill -9 recovery. Nghiệp vụ alert/netflow dựng
 > trên nền này ở T3.1/T3.2. Kiến trúc tổng: `architecture.md` §3.
 >
-> **Cập nhật 2026-10-14:** job này trở thành bước **làm sạch** của đường chính xác.
+> **Cập nhật 2026-10-14:** job này trở thành bước **làm sạch** của luồng Batching.
 > Ở T3.0b nguồn đổi từ Kafka sang **bronze Delta** (đọc tăng dần) → silver suy ra từ
 > bronze (medallion thật, dựng lại được không cần Kafka). Dedup MERGE, quarantine,
 > checkpoint giữ nguyên. Tài liệu bên dưới mô tả bản T2.3 (nguồn Kafka) đang chạy.

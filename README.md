@@ -6,7 +6,7 @@ Nền tảng dữ liệu streaming end-to-end giám sát dòng tiền on-chain c
 
 ## Tổng quan kiến trúc
 
-Hệ thống tách thành **2 module độc lập** trong một monorepo, tiếp xúc nhau duy nhất qua **Data API v3** — 2 kênh cùng dữ liệu: `WS /v3/stream` (đẩy real-time) và `GET /v3/transfers` (kéo theo khoảng block). Platform thu thập bằng **2 luồng độc lập**: real-time → Kafka (đường nhanh) và lịch sử đã chốt → lakehouse (đường chính xác):
+Hệ thống tách thành **2 module độc lập** trong một monorepo, tiếp xúc nhau duy nhất qua **Data API v3** — 2 kênh cùng dữ liệu: `WS /v3/stream` (đẩy real-time) và `GET /v3/transfers` (kéo theo khoảng block). Platform thu thập bằng **2 luồng độc lập**: real-time → Kafka (luồng Real-time) và lịch sử đã chốt → lakehouse (luồng Batching):
 
 ```mermaid
 flowchart TB
@@ -18,7 +18,7 @@ flowchart TB
     subgraph S2["Platform (Bài 2) · docker compose local → Kubernetes (Phase 4)"]
         direction LR
         LIS["Listener real-time<br/>quality gate → Kafka"] --> K["Kafka transfers.v1"]
-        K --> SP["Spark Structured Streaming<br/>Alert + NetFlow (đường nhanh)"]
+        K --> SP["Spark Structured Streaming<br/>Alert + NetFlow (luồng Real-time)"]
         SP --> SV["Postgres + alerts.v1<br/>→ Streamlit / Telegram"]
         BI["Batch ingest (đã chốt)<br/>raw zone + bronze"] --> LH["Delta Lakehouse<br/>bronze → silver → gold"]
         LH --> SB["Spark Batch<br/>đối soát · nhãn · baseline · alpha"]
@@ -46,9 +46,9 @@ flowchart TB
 |---|---|
 | `contracts/` | Schema pydantic `Transfer` v1 (nội bộ Platform) |
 | `ingest/` | **Batch ingest** (`/v3/transfers` tới `head − N` → quality gate → raw zone + bronze, con trỏ/lease Postgres — đã chạy). Đích còn lại: **listener real-time** (`WS /v3/stream` → Kafka — T3.0d) |
-| `rules/` | Rule nghiệp vụ dùng chung cho 2 đường: alert Whale-to-Exchange + severity, NetFlow cửa sổ trượt 10p/1p, config `gold.yaml`, label registry |
-| `realtime/` | Đường nóng (AD9, T3.1 — chưa có): Kafka → `rules` → Postgres `provisional` + `alerts.v1` |
-| `batch/` | Đường chính xác (AD9): `silver/` (làm sạch + dedup, exactly-once qua checkpoint + foreachBatch idempotent) → `gold/` (`final` + GE validation); sau này alpha, benchmark tuning (AQE/CBO) |
+| `rules/` | Rule nghiệp vụ dùng chung cho 2 luồng: alert Whale-to-Exchange + severity, NetFlow cửa sổ trượt 10p/1p, config `gold.yaml`, label registry |
+| `realtime/` | Luồng Real-time (AD9, T3.1 — chưa có): Kafka → `rules` → Postgres `provisional` + `alerts.v1` |
+| `batch/` | Luồng Batching (AD9): `silver/` (làm sạch + dedup, exactly-once qua checkpoint + foreachBatch idempotent) → `gold/` (`final` + GE validation); sau này alpha, benchmark tuning (AQE/CBO) |
 | `spark.py` | Spark session dùng chung (Delta, jars, MinIO) |
 | `serve/` | Serving: Postgres (hot, 30 ngày) + Streamlit dashboard |
 
@@ -63,7 +63,7 @@ flowchart TB
 | Lớp | Công nghệ |
 |---|---|
 | Ngôn ngữ | Python 3.12 · pytest · pydantic · httpx + tenacity · FastAPI |
-| Messaging | Apache Kafka 4.0 (`transfers.v1`, `alerts.v1`) — chỉ đường nhanh |
+| Messaging | Apache Kafka 4.0 (`transfers.v1`, `alerts.v1`) — chỉ luồng Real-time |
 | Compute | Spark 3.5 (Structured Streaming + PySpark) · Java 17 |
 | Storage | Delta Lake · MinIO (S3) · SQLite (simulator) · Postgres 17 (serving) |
 | Platform | docker compose (tuần 4–6) → Kubernetes kind/k3d · Helm (Bitnami) · HPA (Phase 4) |

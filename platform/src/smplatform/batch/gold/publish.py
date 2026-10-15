@@ -1,4 +1,4 @@
-"""Gold ``final`` → Postgres kho phục vụ (đường chính xác, T3.3c phần nền).
+"""Gold ``final`` → Postgres kho phục vụ (luồng Batching, T3.3c phần nền).
 
 Đọc ba bảng gold Delta (``alerts``, ``netflow``, ``netflow_by_token``) bằng delta-rs — không
 cần JVM — rồi upsert idempotent vào Postgres, **cấm hạ cấp** ``final → provisional``

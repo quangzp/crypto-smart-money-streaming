@@ -1,4 +1,4 @@
-"""Silver — đường chính xác: bronze Delta → Structured Streaming → silver Delta.
+"""Silver — luồng Batching: bronze Delta → Structured Streaming → silver Delta.
 
 Checkpoint (local FS hoặc MinIO ``s3a://``) + foreachBatch idempotent (AD2). Silver suy ra
 từ bronze (AD9): dựng lại = xóa checkpoint + silver rồi chạy lại.

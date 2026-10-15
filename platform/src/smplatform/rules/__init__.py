@@ -1,4 +1,4 @@
-"""Rule nghiệp vụ dùng chung cho đường batch (gold ``final``) và đường real-time (T3.1).
+"""Rule nghiệp vụ dùng chung cho luồng Batching (gold ``final``) và luồng Real-time (T3.1).
 
 Thiết kế: ``docs/design/gold.md``. Ngưỡng: ``config/gold.yaml`` (AD8-2).
 """

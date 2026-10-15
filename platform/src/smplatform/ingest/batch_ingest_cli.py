@@ -1,4 +1,4 @@
-"""CLI Batch ingest — đường chính xác (T3.0b).
+"""CLI Batch ingest — luồng Batching (T3.0b).
 
 Chạy (host, local — MinIO + Postgres từ ``docker-compose.dev.yml``):
     python -m smplatform.ingest.batch_ingest_cli --start-block 26181379 --once

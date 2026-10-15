@@ -13,19 +13,19 @@
 | 2026-09-30 | AD7 scaling model: HPA chỉ cho tầng stateless; stream scale bằng Spark native | review scaling |
 | 2026-10-13 | AC T2.1 sửa: "≥50 seed ví có data trong window" (bỏ "≥90% × 170 ví ≥8 tuần") | 70% seed v1 inactive trong window — % trên list chết vô nghĩa (Risk #2, `ingestion.md` §7) |
 | 2026-10-13 | AD8 gold modeling: netflow tách 2 bảng; severity hybrid; alert bị loại chỉ thành metric | chốt trước T2.4 (`gold.md`) |
-| 2026-10-14 (1) | **AD9** tách đường nóng / đường lake; **AD10** label registry tách khỏi seed list; **contract v3.0** (theo khoảng block, cursor khóa tổng, replay epoch). Duyệt cả 4 owner | review sau CP1: (1) alert ra từ batch sau silver/gold → không đạt alert < 60s; (2) poller theo ví → 1 lượt tăng tuyến tính theo số ví × rate limit; (3) registry = 50 ví seed → **0 giao dịch FUND_MM → CEX trực tiếp** (stablecoin ≥$1M: 3,656 FUND_MM → ví không nhãn; 335 giao dịch ~$948M chuyển tiếp vào CEX trong 24h). Nghiệp vụ `BUSINESS.md` giữ nguyên |
+| 2026-10-14 (1) | **AD9** tách luồng Real-time / luồng Batching; **AD10** label registry tách khỏi seed list; **contract v3.0** (theo khoảng block, cursor khóa tổng, replay epoch). Duyệt cả 4 owner | review sau CP1: (1) alert ra từ batch sau silver/gold → không đạt alert < 60s; (2) poller theo ví → 1 lượt tăng tuyến tính theo số ví × rate limit; (3) registry = 50 ví seed → **0 giao dịch FUND_MM → CEX trực tiếp** (stablecoin ≥$1M: 3,656 FUND_MM → ví không nhãn; 335 giao dịch ~$948M chuyển tiếp vào CEX trong 24h). Nghiệp vụ `BUSINESS.md` giữ nguyên |
 | 2026-10-14 (2) | **K8s dời về Phase 4** (tuần 7–8); Phase 3 chạy local (compose + app trên host). Gỡ `infra/k8s`, `infra/helm`, `scripts/cluster-*`, `scripts/ram-report.ps1`, `docs/design/infra-ram.md`, `platform/Dockerfile.spark` — khôi phục từ `9dffb0f` ở T4.0a | chứng minh luồng dữ liệu đúng tách biệt với hạ tầng; pipeline CP1 đã chạy được trên kind |
 | 2026-10-14 (3) | **Observability dời về cuối cùng, sau K8s (T4.8)**; gỡ `infra/prometheus`, `infra/grafana` + 3 service compose (khôi phục từ `35ab93e`) | thứ tự tích hợp = luồng dữ liệu (local) → K8s → observability; code metrics trong app giữ nguyên |
 | 2026-10-14 | **Contract v3.1**: thêm `WS /v3/stream`; Bài 2 thu thập **hai luồng độc lập** (listener real-time → Kafka; batch ingest → raw + bronze, không Kafka) — `architecture.md` §10.5 | poller REST chỉ là mô phỏng; production real-time = websocket của node, dữ liệu đầy đủ = kéo lịch sử đã chốt |
 | 2026-10-14 | Bản ghi bị quality gate loại: **bỏ + log + metric** ở cả hai luồng (không DLQ, không bảng lỗi) | đơn giản; bản gốc còn trong raw zone (chạy lại gate: T3.4) |
 | 2026-10-15 | Gỡ topic `transfers.v1.dlq` + DLQ khỏi poller | theo quyết định trên |
-| 2026-10-15 | Đổi tên package theo đường dữ liệu: `rules/` (dùng chung), `batch/{silver,gold}/`, `smplatform/spark.py`; đường nhanh sẽ ở `realtime/` | tên cũ (`stream/`, `gold/`) trộn tiêu chí "cách chạy" và "tầng dữ liệu", lệch với AD9 |
-| 2026-10-15 | **Thứ tự thực hiện Phase 3: hoàn thành từng luồng** — Track A (đường chính xác) → Track B (đường nhanh) → Track C (nối hai đường) | quyết định của người điều phối; **tiêu chí CP2 không đổi** (vẫn cần cả hai đường); mốc tuần cần team chốt lại |
+| 2026-10-15 | Đổi tên package theo đường dữ liệu: `rules/` (dùng chung), `batch/{silver,gold}/`, `smplatform/spark.py`; luồng Real-time sẽ ở `realtime/` | tên cũ (`stream/`, `gold/`) trộn tiêu chí "cách chạy" và "tầng dữ liệu", lệch với AD9 |
+| 2026-10-15 | **Thứ tự thực hiện Phase 3: hoàn thành từng luồng** — Track A (Batching) → Track B (Real-time) → Track C (nối hai luồng) | quyết định của người điều phối; **tiêu chí CP2 không đổi** (vẫn cần cả hai luồng); mốc tuần cần team chốt lại |
 | 2026-10-15 | MinIO local: `minio/minio:RELEASE.2025-07-23T15-54-02Z` → `bitnamilegacy/minio:2025.7.23-debian-12-r3` (+ `minio-client`) | upstream đã gỡ image khỏi Docker Hub/quay; cùng MinIO 2025.7.23 như K8s CP1 — chạm AD6, cần team xác nhận |
 | 2026-10-15 | Compose: `POSTGRES_PORT` đổi cổng host | máy dev có Postgres riêng chiếm 5432 |
 | 2026-10-15 | **Fix netflow**: mỗi sự kiện chỉ thuộc đúng W/step cửa sổ chứa nó (bản cũ gán thêm 1 cửa sổ thừa ở rìa sau) | phát hiện khi đối chiếu độc lập trên dữ liệu thật (36/80 dòng lệch); test cũ chỉ kiểm 2 cửa sổ căn đúng lưới |
 | 2026-10-15 | Gỡ poller v1 (`poller.py`, `poller_cli.py`, `state.py`) | điều kiện AC T3.0b: trên cùng cửa sổ poller lấy 13,133 bản ghi, batch ingest 16,636 (superset, poller bỏ sót 21%) |
-| 2026-10-15 | Tái cấu trúc `plan.md` / `todo.md` theo track + tách task gộp hai đường (bảng §2) | plan cũ xếp theo tuần, lẫn 2 đường, nhiều lớp 🔶/🔷/gạch ngang |
+| 2026-10-15 | Tái cấu trúc `plan.md` / `todo.md` theo track + tách task gộp hai luồng (bảng §2) | plan cũ xếp theo tuần, lẫn 2 luồng, nhiều lớp 🔶/🔷/gạch ngang |
 
 ## 2. Đổi ID task trong đợt tái cấu trúc 2026-10-15
 
@@ -59,7 +59,7 @@
 
 - Risk "Seed list ít sự kiện ≥$1M": RESOLVED 2026-10-13 (4,555 sự kiện stablecoin ≥$1M mọi chiều) → **mở lại 2026-10-14** vì riêng FUND_MM → CEX trực tiếp = 0 → chuyển thành mitigation T3.3a (risk vẫn mở trong plan).
 - Risk "Contract v3 rơi vào tuần 4, đẩy lùi T3.1": đóng 2026-10-15 (T3.0 phần REST xong).
-- Risk "Micro-batch Spark + ghi Delta song song làm tăng độ trễ đường nóng": đóng theo thiết kế (stream không ghi gold).
+- Risk "Micro-batch Spark + ghi Delta song song làm tăng độ trễ luồng Real-time": đóng theo thiết kế (stream không ghi gold).
 - Open Question #5 (giữ v1 song song?): chốt 2026-10-14 — giữ `/v1/*` deprecated tới khi T3.0b verified.
 - Open Question #6 (duyệt refactor AD9/AD10): duyệt 2026-10-14.
 

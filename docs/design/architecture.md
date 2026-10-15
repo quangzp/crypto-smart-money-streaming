@@ -3,7 +3,7 @@
 > Domain nghiệp vụ: xem `BUSINESS.md` (Whale-to-Exchange Detection + NetFlow Windowing).
 > Hợp đồng giữa hai bài con: xem `boundary-contract.md`.
 > Hướng chọn: xem `docs/ideas/smart-money-data-platform.md`.
-> **Cập nhật 2026-10-14 (đã duyệt):** tách đường nóng / đường lake (AD9), label registry tách khỏi seed list (AD10), Data API v3 theo khoảng block — lý do + ngân sách độ trễ + kiến trúc tham chiếu production: §10. Sơ đồ §2–§4 đã vẽ lại theo bản này.
+> **Cập nhật 2026-10-14 (đã duyệt):** tách luồng Real-time / luồng Batching (AD9), label registry tách khỏi seed list (AD10), Data API v3 theo khoảng block — lý do + ngân sách độ trễ + kiến trúc tham chiếu production: §10. Sơ đồ §2–§4 đã vẽ lại theo bản này.
 > **Cập nhật 2026-10-14 (2):** **hai luồng thu thập độc lập** (§10.5) — real-time đẩy qua `WS /v3/stream` → Kafka (không lưu raw); lịch sử kéo qua `/v3/transfers` đã chốt (trễ N block, mặc định 2) → raw zone + bronze **thẳng vào lakehouse**, không qua Kafka. Contract v3.1.
 
 ## 1. Bối cảnh
@@ -23,7 +23,7 @@ flowchart TB
     subgraph BAI2["BÀI 2 — Platform (owner B · C · D) · local → K8s"]
         direction LR
         LIS["Listener real-time<br/>quality gate → Kafka"] --> K["Kafka transfers.v1 · 12 partitions"]
-        K --> SP["Spark Structured Streaming<br/>Alert + NetFlow (đường nhanh)"]
+        K --> SP["Spark Structured Streaming<br/>Alert + NetFlow (luồng Real-time)"]
         SP --> SV["Postgres + alerts.v1<br/>→ Streamlit / Telegram"]
         BI["Batch ingest (đã chốt)<br/>raw zone + bronze"] --> LH["Delta Lakehouse<br/>bronze → silver → gold"]
         LH --> SB["Spark Batch<br/>đối soát · nhãn · baseline · alpha"]
@@ -38,7 +38,7 @@ Biên giới duy nhất giữa hai bài là **Data API v3** do Bài 1 phục v�
 
 ## 3. Kiến trúc chi tiết Bài 2
 
-Hai đường **độc lập từ khâu thu thập** (AD9 + §10.5): **đường NHANH** (`provisional`, mục tiêu p95 ≤ 20–30s) nhận dữ liệu **đẩy** qua `WS /v3/stream` → Kafka → Spark Streaming, **không lưu raw**, không đi qua lakehouse; **đường CHÍNH XÁC** (`final`) **kéo** dữ liệu đã chốt (`head − N`, N mặc định 2) qua `/v3/transfers` → raw zone + bronze **thẳng vào lakehouse (không qua Kafka)** → silver → gold, đối soát và nuôi stream bằng bảng tham chiếu (AD10). Hai đường chỉ gặp nhau ở kho phục vụ (final ghi đè provisional) và bảng tham chiếu. Khối ⑥ (bài toán 3 — alpha) **làm sau khi bài 1 và 2 xong** (Phase 4, T4.6/T4.7).
+Hai luồng **độc lập từ khâu thu thập** (AD9 + §10.5): **luồng Real-time** (`provisional`, mục tiêu p95 ≤ 20–30s) nhận dữ liệu **đẩy** qua `WS /v3/stream` → Kafka → Spark Streaming, **không lưu raw**, không đi qua lakehouse; **luồng Batching** (`final`) **kéo** dữ liệu đã chốt (`head − N`, N mặc định 2) qua `/v3/transfers` → raw zone + bronze **thẳng vào lakehouse (không qua Kafka)** → silver → gold, đối soát và nuôi stream bằng bảng tham chiếu (AD10). Hai luồng chỉ gặp nhau ở kho phục vụ (final ghi đè provisional) và bảng tham chiếu. Khối ⑥ (bài toán 3 — alpha) **làm sau khi bài 1 và 2 xong** (Phase 4, T4.6/T4.7).
 
 ```mermaid
 flowchart LR
@@ -48,22 +48,22 @@ flowchart LR
         PRICE["Giá thị trường<br/><i>Binance API</i>"]
     end
 
-    subgraph INGF["②a Thu thập NHANH — không lưu raw"]
+    subgraph INGF["②a Thu thập REAL-TIME — không lưu raw"]
         LIS["Listener real-time<br/>quality gate + gắn giá<br/>bản lỗi: bỏ + log + đếm<br/><i>Python · websockets · pydantic</i>"]
     end
 
-    subgraph INGS["②b Thu thập CHÍNH XÁC — có lưu raw"]
+    subgraph INGS["②b Thu thập BATCHING — có lưu raw"]
         BI["Batch ingest<br/>khoảng block tới head − N (N=2)<br/>quality gate + gắn giá<br/>bản lỗi: bỏ + log + đếm<br/><i>Python · httpx · delta-rs</i>"]
         PI["⑥ Thu chuỗi giá<br/>theo phút/giờ<br/><i>Python job định kỳ</i>"]
     end
 
-    subgraph FAST["③a Đường NHANH — vài giây · provisional"]
+    subgraph FAST["③a Luồng REAL-TIME — vài giây · provisional"]
         Q["Hàng đợi sự kiện<br/><i>Apache Kafka 4.0<br/>transfers.v1 · 12 partition</i>"]
         SS["Xử lý luồng<br/>Cảnh báo + NetFlow<br/><i>Spark Structured Streaming 3.5<br/>broadcast join</i>"]
         CFG["Cấu hình ngưỡng<br/><i>config/gold.yaml</i>"]
     end
 
-    subgraph SLOW["③b Đường CHÍNH XÁC — định kỳ · final"]
+    subgraph SLOW["③b Luồng BATCHING — định kỳ · final"]
         direction LR
         RAW[("RAW ZONE<br/>response gốc của API<br/><i>MinIO s3://raw</i>")]
         BR[("🥉 BRONZE<br/>giao dịch đã qua gate<br/>append-only · có thể trùng<br/><i>Delta Lake · MinIO</i>")]
@@ -96,13 +96,13 @@ flowchart LR
         OBS["Giám sát — tích hợp cuối cùng, sau K8s<br/><i>Prometheus · Grafana · kafka-exporter · Loki</i>"]
     end
 
-    %% Đường NHANH — đẩy, chưa chốt, không lưu raw
+    %% Luồng REAL-TIME — đẩy, chưa chốt, không lưu raw
     WS -- "block mới (đẩy)" --> LIS
     PRICE -- "giá theo ngày<br/>(tính value_usd)" --> LIS
     LIS -- "hợp lệ" --> Q
     Q -- "giao dịch mới<br/>mỗi micro-batch" --> SS
 
-    %% Đường CHÍNH XÁC — kéo, đã chốt, thẳng vào lakehouse (không qua Kafka)
+    %% Luồng BATCHING — kéo, đã chốt, thẳng vào lakehouse (không qua Kafka)
     API -- "khoảng block đã chốt" --> BI
     PRICE -- "giá theo ngày" --> BI
     BI -- "response gốc" --> RAW
@@ -138,13 +138,13 @@ flowchart LR
 ```
 
 Ghi chú (cập nhật 2026-10-14):
-- **Hai luồng thu thập độc lập (§10.5):** listener real-time (đẩy, chưa chốt) chỉ phục vụ đường nhanh; batch ingest (kéo, đã chốt — `to_block = head − N`, `N` cấu hình qua `BATCH_CONFIRMATIONS`, mặc định 2) là **nguồn duy nhất** của lakehouse. Kafka `transfers.v1` chỉ thuộc đường nhanh. Hai nguồn độc lập ⇒ đối soát `provisional` (websocket) vs `final` (dữ liệu đã chốt) là phép đo thật.
-- **Raw zone chỉ ở đường chính xác**, lưu response gốc của `/v3/transfers` lên MinIO `s3://raw/` (thay thư mục cục bộ/PVC của poller cũ). Đường nhanh không lưu raw — dấu vết của những gì đã cảnh báo là bản `provisional` trong Postgres + Kafka retention.
+- **Hai luồng thu thập độc lập (§10.5):** listener real-time (đẩy, chưa chốt) chỉ phục vụ luồng Real-time; batch ingest (kéo, đã chốt — `to_block = head − N`, `N` cấu hình qua `BATCH_CONFIRMATIONS`, mặc định 2) là **nguồn duy nhất** của lakehouse. Kafka `transfers.v1` chỉ thuộc luồng Real-time. Hai nguồn độc lập ⇒ đối soát `provisional` (websocket) vs `final` (dữ liệu đã chốt) là phép đo thật.
+- **Raw zone chỉ ở luồng Batching**, lưu response gốc của `/v3/transfers` lên MinIO `s3://raw/` (thay thư mục cục bộ/PVC của poller cũ). Luồng Real-time không lưu raw — dấu vết của những gì đã cảnh báo là bản `provisional` trong Postgres + Kafka retention.
 - **Medallion thật:** bronze do batch ingest ghi (đã qua gate, append-only, có thể trùng khi chạy lại một khoảng block — kể cả contract creation, nên bronze đủ lịch sử). **Silver suy ra từ bronze** (Spark đọc bronze tăng dần, kiểm tra + MERGE `dedup_key`, bản hỏng → quarantine) — dựng lại silver = xóa checkpoint, chạy lại trên bronze. Trước đây silver đọc thẳng Kafka (T2.3).
 - **Stream không ghi gold.** Gold chỉ chứa kết quả `final` do batch tạo + bảng tham chiếu + phân tích; bản `provisional` chỉ nằm ở kho phục vụ → ranh giới nhanh / chính xác rõ ràng.
 - **Stream chỉ đọc gold ở bảng tham chiếu** (nhãn + baseline): driver đọc lúc khởi động và làm mới định kỳ (10–15 phút hoặc khi version Delta đổi), broadcast xuống executor. **Không dùng stream-static join** (Delta đọc lại bảng tĩnh mỗi micro-batch).
-- **Bản ghi bị quality gate loại — bỏ qua ở cả hai luồng** (chốt 2026-10-14, cho đơn giản): không DLQ, không bảng lỗi; chỉ **log 1 dòng + metric `rejected_total{reason}`** làm bằng chứng chất lượng dữ liệu. Không mất gì: bản ghi gốc vẫn nằm trong raw zone của luồng batch — sửa gate thì chạy lại gate trên raw zone (T3.4). Bảng `quarantine` của bước làm sạch silver giữ nguyên làm lớp chặn cuối.
-- **Batch không nằm trên đường nóng:** batch (ingest hoặc xử lý) chết → stream vẫn nhận dữ liệu từ websocket, dùng bản nhãn/baseline gần nhất; alert vẫn ra đúng SLO. Ngược lại websocket rớt → đường nhanh hụt dữ liệu, đường chính xác vẫn đủ (bản `final` bắt lại các alert bị bỏ lỡ).
+- **Bản ghi bị quality gate loại — bỏ qua ở cả hai luồng** (chốt 2026-10-14, cho đơn giản): không DLQ, không bảng lỗi; chỉ **log 1 dòng + metric `rejected_total{reason}`** làm bằng chứng chất lượng dữ liệu. Không mất gì: bản ghi gốc vẫn nằm trong raw zone của luồng Batching — sửa gate thì chạy lại gate trên raw zone (T3.4). Bảng `quarantine` của bước làm sạch silver giữ nguyên làm lớp chặn cuối.
+- **Batch không nằm trên luồng Real-time:** batch (ingest hoặc xử lý) chết → stream vẫn nhận dữ liệu từ websocket, dùng bản nhãn/baseline gần nhất; alert vẫn ra đúng SLO. Ngược lại websocket rớt → luồng Real-time hụt dữ liệu, luồng Batching vẫn đủ (bản `final` bắt lại các alert bị bỏ lỡ).
 - **⑥ = bài toán 3 (alpha)** — giữ trong kiến trúc, triển khai **sau khi bài 1 và 2 xong** (T4.6 thu chuỗi giá, T4.7 alpha + sweep + phản hồi ngưỡng).
 - **Checkpoint/state** của các stream trên MinIO. Scaling/HPA (AD7): xem mục Vận hành.
 
@@ -178,7 +178,7 @@ Nghiệp vụ không đổi (BUSINESS.md); dưới đây là **đường dữ li
    - `EntityType = CEX` gồm cả **deposit address** do batch suy ra (đúng định nghĩa "Hot/Deposit Wallets" BUSINESS §2.1) — trên data thật 0 giao dịch quỹ nạp thẳng hot wallet, dòng tiền đi qua ví nạp.
 2. **NetFlow Windowing (aggregated):** `NetFlow(E,W) = Inflow(E,W) − Outflow(E,W)` trên cửa sổ trượt 10 phút/bước 1 phút per entity; âm lớn = phân phối, dương lớn = tích lũy.
    - Đường: `WS /v3/stream` → listener → Kafka → stream (window event-time, output mode **update**) → Postgres `provisional` mỗi bước 1 phút; batch tính lại `final` trên dữ liệu đã chốt. Kênh đẩy giao block theo thứ tự ⇒ event đến đúng thứ tự, watermark nhỏ.
-3. **Alpha analysis (Spark batch) — làm sau khi bài 1 và 2 xong (Phase 4):** nối alert `final` với chuỗi giá, đo hit-rate so với baseline ngẫu nhiên + sweep ngưỡng (tĩnh vs z-score) — chỉ đi đường chính xác.
+3. **Alpha analysis (Spark batch) — làm sau khi bài 1 và 2 xong (Phase 4):** nối alert `final` với chuỗi giá, đo hit-rate so với baseline ngẫu nhiên + sweep ngưỡng (tĩnh vs z-score) — chỉ đi luồng Batching.
    - Đường: job thu giá → bảng giá theo phút/giờ (gold) ┐ + gold alerts `final` → batch alpha → (a) hit-rate tổng hợp vào kho phục vụ → dashboard "độ tin cậy tín hiệu"; (b) báo cáo CSV + markdown → team duyệt → `config/gold.yaml` → stream nạp lại ngưỡng.
    - Vì sao làm sau: cần đủ alert thật để thống kê (phụ thuộc label registry v2), cần chuỗi giá chi tiết (giá daily ở poller chỉ đủ cho `value_usd`), và Open Question #4 (stablecoin → đo giá đồng nào).
 
@@ -191,7 +191,7 @@ Nghiệp vụ không đổi (BUSINESS.md); dưới đây là **đường dữ li
 | 3 | Stream Processing | Structured Streaming: exactly-once (checkpoint + idempotent foreachBatch), event-time windowing, managed state, recovery drill |
 | 4 | Data Storage | Delta medallion, partition `date`, snappy vs zstd benchmark, hot/cold policy |
 | 5 | System Integration | K8s DNS service discovery, Services/load balancing, retry + circuit breaker quanh nguồn ngoài, structured errors (log + metric lý do loại) |
-| 6 | Performance | Spark UI profiling, Redis cache query nóng dashboard, resource requests/limits, bài đo bottleneck theo tầng — **ngân sách độ trễ đường nóng đo theo chặng** (§10.3, T3.7) |
+| 6 | Performance | Spark UI profiling, Redis cache query nóng dashboard, resource requests/limits, bài đo bottleneck theo tầng — **ngân sách độ trễ luồng Real-time đo theo chặng** (§10.3, T3.7) |
 | 7 | Monitoring & Debugging | Prometheus metrics (kèm **kafka-exporter/JMX cho consumer lag**), Grafana dashboards, Loki logs, alert rules, 1 bài post-mortem RCA từ failure tiêm có chủ đích |
 | 8 | Scaling | Load test 10x/100x (loop replay epoch) → **HPA/KEDA trên batch ingest worker (stateless, theo backlog block) + dynamic allocation executors Spark** (AD7, đo trên Grafana); doc resource planning + ước lượng cost cloud |
 | 9 | Data Quality & Testing | pytest unit/integration, synthetic ground-truth suite, determinism test, GE validation trong CI, perf test |
@@ -249,7 +249,7 @@ Multi-chain · Telegram trading bot · behavioral whale discovery / wallet clust
 **Thứ tự cắt nếu kẹt tiến độ:** 7 → 5 → 6. Tuyệt đối giữ 3 và 4.
 
 **Cập nhật 2026-10-14 (AD9/AD10):**
-- WS1 + WS2 chạy trên **đường nóng** (đọc thẳng Kafka → Postgres/`alerts.v1`), không đọc silver.
+- WS1 + WS2 chạy trên **luồng Real-time** (đọc thẳng Kafka → Postgres/`alerts.v1`), không đọc silver.
 - WS3 thêm trạng thái `retracted`; MERGE cấm hạ cấp `final → provisional`.
 - WS4 + **label registry v2** là hai bảng "batch nuôi stream" (broadcast, nạp lại định kỳ).
 - WS5: phần lớn giá trị multi-hop đến từ **gắn nhãn deposit address ở batch** (AD10) → alert phát ngay ở chặng đầu (quỹ → ví nạp) mà không cần state nhiều hop. Sessionization trong stream chỉ còn cho ví trung gian **chưa có nhãn** — giữ P1.
@@ -306,7 +306,7 @@ Bổ sung vào danh sách mục 8: stablecoin mint/burn monitoring (cần nguồ
 
 ---
 
-## 10. Phụ lục cập nhật 2026-10-14 — Tách đường nóng / đường lake (AD9, AD10, contract v3)
+## 10. Phụ lục cập nhật 2026-10-14 — Tách luồng Real-time / luồng Batching (AD9, AD10, contract v3)
 
 > **Trạng thái:** đã duyệt (cả 4 owner, 2026-10-14). Task: `tasks/plan.md` T3.0, T3.0b, T3.1–T3.3d, T3.7, T4.5.
 > **Không đổi:** 3 bài toán nghiệp vụ (BUSINESS.md), stack (AD6 infra freeze — không thêm hệ thống mới, chỉ thêm topic `alerts.v1` + dispatcher dạng app).
@@ -317,7 +317,7 @@ Bổ sung vào danh sách mục 8: stablecoin mint/burn monitoring (cần nguồ
 |---|---|---|
 | 1 | Alert ra từ **batch sau silver/gold**, rồi qua job hot/cold mới tới Postgres → không đạt alert < 60s; ngay cả kế hoạch T3.1 cũ vẫn đi Stream → Delta → Hot/Cold → Postgres | Sơ đồ §3 cũ; T2.4 là batch chạy tay |
 | 2 | Poller **kéo theo từng ví**: thời gian 1 lượt = số ví × số endpoint ÷ rate limit; mock không có rate limit nên che nút thắt | 50 ví × 2 endpoint ÷ 3 req/s ≥ 33s/lượt với Etherscan thật |
-| 3 | Raw zone + bronze ghi **trên đường nóng** (trước khi coi trang là xong) | `ingest/poller.py` |
+| 3 | Raw zone + bronze ghi **trên luồng Real-time** (trước khi coi trang là xong) | `ingest/poller.py` |
 | 4 | Label registry = 50 ví seed → quỹ nạp sàn qua deposit address không bao giờ khớp rule | Data thật: stablecoin ≥$1M FUND_MM → CEX trực tiếp = **0**; FUND_MM → ví không nhãn = 3,656; 335 giao dịch (~$948M) chuyển tiếp vào ví CEX trong 24h |
 | 5 | Poller quét lần lượt từng ví → event-time lệch tới cả 1 lượt quét (ở 100x: hàng chục phút) → watermark phải rất lớn | 100 block/s × 12s = 20 phút event-time mỗi giây thực |
 | 6 | Cursor v1 theo block kẹt khi 1 block > `limit` (poller bỏ phần còn lại của block); sort `(block_number, log_index)` không duy nhất | Block lớn nhất 1,461 bản ghi; 74,182 nhóm trùng `(block_number, log_index)` |
@@ -325,12 +325,12 @@ Bổ sung vào danh sách mục 8: stablecoin mint/burn monitoring (cần nguồ
 
 ### 10.2. Quyết định
 
-- **AD9 — Tách đường nóng / đường lake:** alert + netflow `provisional` đi Kafka → stream → Postgres/`alerts.v1` → dispatcher; lakehouse + batch chạy song song, không bao giờ nằm trên đường cảnh báo. ~~Poller chỉ ghi Kafka; bronze do consumer riêng (đối tượng HPA).~~ → **cập nhật §10.5:** hai luồng thu thập độc lập — listener websocket → Kafka; batch ingest đã chốt → raw + bronze (đối tượng HPA).
+- **AD9 — Tách luồng Real-time / luồng Batching:** alert + netflow `provisional` đi Kafka → stream → Postgres/`alerts.v1` → dispatcher; lakehouse + batch chạy song song, không bao giờ nằm trên đường cảnh báo. ~~Poller chỉ ghi Kafka; bronze do consumer riêng (đối tượng HPA).~~ → **cập nhật §10.5:** hai luồng thu thập độc lập — listener websocket → Kafka; batch ingest đã chốt → raw + bronze (đối tượng HPA).
 - **AD10 — Label registry tách khỏi seed list; batch nuôi stream:** registry = eth-labels đầy đủ + deposit address suy ra bởi batch, Delta SCD2; baseline z-score (WS4). Stream nạp lại định kỳ, broadcast join.
 - **Contract v3:** `/v3/transfers` theo khoảng block, cursor khóa tổng `(block_number, log_index, tx_hash)`, loop có replay epoch, `block_time` đơn điệu (`boundary-contract.md`).
 - **Vòng đời tín hiệu:** `provisional → final | retracted`, cấm hạ cấp.
 
-### 10.3. Ngân sách độ trễ đường nóng (thiết kế — đo thật ở T3.7)
+### 10.3. Ngân sách độ trễ luồng Real-time (thiết kế — đo thật ở T3.7)
 
 | Chặng | Trước (ước lượng) | Sau (mục tiêu) |
 |---|---|---|
@@ -347,8 +347,8 @@ Một kiến trúc "production thật" kiểu Arkham/Nansen thường gồm: RPC
 
 | Ý tưởng mượn | Hiện thực trong stack hiện tại |
 |---|---|
-| Ingest theo block/log | Data API v3 theo khoảng block (≈ `eth_getLogs`) cho đường chính xác |
-| Websocket `newHeads`/`logs` cho real-time | `WS /v3/stream` (contract v3.1) cho đường nhanh — §10.5 |
+| Ingest theo block/log | Data API v3 theo khoảng block (≈ `eth_getLogs`) cho luồng Batching |
+| Websocket `newHeads`/`logs` cho real-time | `WS /v3/stream` (contract v3.1) cho luồng Real-time — §10.5 |
 | Alert ngay trên stream, storage song song | AD9: Spark SS đọc thẳng Kafka → Postgres + `alerts.v1` |
 | Gom cụm ví offline → tra cứu online | AD10: Spark batch suy deposit address → Delta SCD2 → broadcast (không cần Neo4j/Redis) |
 | Push alert | Dispatcher đọc `alerts.v1` (không cần Redis Pub/Sub/RabbitMQ) |
@@ -368,7 +368,7 @@ Một kiến trúc "production thật" kiểu Arkham/Nansen thường gồm: RPC
 (`eth_subscribe`), còn dữ liệu đầy đủ/đã chốt lấy bằng **kéo lịch sử** (`eth_getLogs`/archive API).
 Hai kiểu nguồn có tính chất khác nhau nên được tách thành hai luồng thu thập riêng:
 
-| | Luồng real-time (đường NHANH) | Luồng lịch sử (đường CHÍNH XÁC) |
+| | Luồng Real-time | Luồng Batching (lịch sử đã chốt) |
 |---|---|---|
 | Kênh | `WS /v3/stream` (đẩy) | `GET /v3/transfers` (kéo) |
 | Dữ liệu | Block mới nhất, **chưa chốt** (production: có thể reorg, có thể rớt khi mất kết nối) | Khoảng block tới `head − N` — **đã chốt**; `N` = `BATCH_CONFIRMATIONS`, mặc định **2**, cấu hình được |
@@ -380,7 +380,7 @@ Hai kiểu nguồn có tính chất khác nhau nên được tách thành hai lu
 
 **Hệ quả:**
 - Đối soát `provisional` vs `final` so **hai nguồn độc lập** (dữ liệu chưa chốt vs đã chốt) — reliability % là phép đo thật, đúng tiền lệ Twitter (nghiệm thu stream bằng tỉ lệ khớp với batch).
-- Websocket rớt → đường nhanh hụt; đường chính xác vẫn đủ và bắt lại alert bị bỏ lỡ ở bản `final`.
+- Websocket rớt → luồng Real-time hụt; luồng Batching vẫn đủ và bắt lại alert bị bỏ lỡ ở bản `final`.
 - Không gọi REST gấp đôi cho cùng mục đích: kênh đẩy không tốn quota REST; chỉ batch ingest gọi `/v3/transfers`.
 - Lỗ hổng cũ được đóng: raw zone (trước đây chỉ poller thấy response gốc) và contract creation (trước đây không vào được bronze từ Kafka) đều thuộc batch ingest.
 - Thay thế: poller REST (T2.1) và "consumer Kafka ghi bronze" (đề xuất trước của AD9) — xem `plan.md` T3.0b.
