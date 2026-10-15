@@ -3,9 +3,10 @@
 Ba lối ra:
 - ``accepted`` — hợp lệ, đã join giá → bronze + Kafka ``transfers.v1``.
 - ``quarantined`` — hợp lệ schema nhưng ngoài pipeline nghiệp vụ (contract
-  creation, ``to_address`` null): vẫn ghi bronze (history đầy đủ), produce vào
-  DLQ kèm lý do, KHÔNG vào topic chính (boundary contract §2.2).
-- ``rejected`` — sai schema: không ghi đâu cả ngoài DLQ kèm lý do.
+  creation, ``to_address`` null): vẫn ghi bronze (history đầy đủ), KHÔNG vào
+  topic chính (boundary contract §2.2); log + metric kèm lý do.
+- ``rejected`` — sai schema: bỏ, chỉ log + metric kèm lý do (bản gốc còn
+  trong raw zone).
 """
 
 from __future__ import annotations

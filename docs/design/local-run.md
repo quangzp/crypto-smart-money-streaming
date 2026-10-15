@@ -91,7 +91,7 @@ python -m smplatform.gold.batch --silver-uri s3://silver/transfers --gold-uri s3
 | Chặng | Kiểm tra | Kỳ vọng |
 |---|---|---|
 | Data API | `GET http://localhost:8000/v1/head` | `head_block` tăng theo speed |
-| Poller | log `pass done in …s: {...}` · tùy chọn `curl http://localhost:9100/metrics` | `produced` tăng; `sm_poller_head_block` vs `sm_poller_watermark_block` bám sát; `sm_poller_dlq_total{reason}` |
+| Poller | log `pass done in …s: {...}` · tùy chọn `curl http://localhost:9100/metrics` | `produced` tăng; `sm_poller_head_block` vs `sm_poller_watermark_block` bám sát; `sm_poller_gate_rejected_total{reason}` |
 | Kafka | `docker exec kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server kafka:19092 --topic transfers.v1` | offset tăng trên 12 partition |
 | Stream | log `[silver-sink] batch_id=… rows=… quarantined=…` · Spark UI http://localhost:4040 → Structured Streaming | input rate ≈ processing rate; batch duration < trigger interval |
 | Bronze | MinIO console http://localhost:9001 → `bronze/transfers` | có `_delta_log` + partition `date=` |

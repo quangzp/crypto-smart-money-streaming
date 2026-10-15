@@ -10,8 +10,10 @@ import gzip
 import json
 
 import pytest
+from prometheus_client import generate_latest
 
 from smplatform.ingest.api import CircuitBreaker
+from smplatform.ingest.metrics import PollerMetrics
 from smplatform.ingest.poller import Poller, load_addresses
 from smplatform.ingest.prices import PriceTable
 from smplatform.ingest.rawzone import RawZone
@@ -87,7 +89,6 @@ def _make(tmp_path, api, **kwargs) -> Poller:
         api=api,
         addresses=[ADDR_FUND],
         sink=LoggingSink(),
-        dlq=LoggingSink(),
         prices=_prices(),
         state_conn=connect(tmp_path / "state.db"),
         raw_zone=RawZone(tmp_path / "raw"),
@@ -136,15 +137,17 @@ def test_pagination_boundary_refetch_dedup(tmp_path) -> None:
     assert get_watermark(poller.conn, ADDR_FUND) == 103
 
 
-def test_invalid_record_rejected_to_dlq(tmp_path) -> None:
+def test_invalid_record_dropped_with_reason_metric(tmp_path) -> None:
     bad = _raw(1, 100, tx_hash="0x" + "AB" * 32)  # uppercase vi phạm pattern
     api = FakeApi(head=100, rows=[bad, _raw(2, 100)])
-    poller = _make(tmp_path, api)
+    metrics = PollerMetrics()
+    poller = _make(tmp_path, api, metrics=metrics)
     poller.poll_once()
     assert poller.sink.stats.produced == 1
-    assert poller.dlq.stats.rejected == 1
-    letter = poller.dlq.dead_letters[0]
-    assert letter.reason.startswith("invalid")
+    assert poller.sink.stats.rejected == 1
+    assert len(poller.sink.messages) == 1  # bản lỗi không tới sink
+    text = generate_latest(metrics.registry).decode("utf-8")
+    assert 'sm_poller_gate_rejected_total{reason="invalid"} 1.0' in text
     # bản ghi lỗi không vào bronze
     from smplatform.ingest.bronze import read_bronze
 
@@ -165,8 +168,7 @@ def test_contract_creation_quarantined_but_in_bronze(tmp_path) -> None:
     poller = _make(tmp_path, api)
     poller.poll_once()
     assert poller.sink.stats.produced == 0  # không vào topic chính
-    assert poller.dlq.stats.quarantined == 1
-    assert poller.dlq.dead_letters[0].reason == "contract_creation"
+    assert poller.sink.stats.quarantined == 1
     from smplatform.ingest.bronze import read_bronze
 
     bronze = read_bronze(str(tmp_path / "bronze"))

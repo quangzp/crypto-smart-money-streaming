@@ -1,4 +1,4 @@
-"""T2.5 — Prometheus metrics của poller: delta counters, DLQ label, watermark gauge."""
+"""T2.5 — Prometheus metrics của poller: delta counters, nhãn lý do gate loại, watermark gauge."""
 
 from __future__ import annotations
 
@@ -37,13 +37,17 @@ def test_pass_counters_track_sink_totals_as_deltas() -> None:
     assert "sm_poller_pass_duration_seconds_count 2.0" in text
 
 
-def test_dlq_and_api_errors_carry_reason_labels() -> None:
+def test_gate_rejected_and_api_errors_carry_reason_labels() -> None:
     metrics = PollerMetrics()
-    metrics.observe_dlq("contract_creation")
-    metrics.observe_dlq("contract_creation")
+    metrics.observe_rejected("contract_creation")
+    metrics.observe_rejected("contract_creation")
+    metrics.observe_rejected("invalid: 'amount_raw'")
+    metrics.observe_rejected("invalid: tx_hash sai pattern")
     metrics.observe_api_error("ConnectionError")
     text = _text(metrics)
-    assert 'sm_poller_dlq_total{reason="contract_creation"} 2.0' in text
+    assert 'sm_poller_gate_rejected_total{reason="contract_creation"} 2.0' in text
+    # chi tiết lỗi không vào label (cardinality)
+    assert 'sm_poller_gate_rejected_total{reason="invalid"} 2.0' in text
     assert 'sm_poller_api_errors_total{kind="ConnectionError"} 1.0' in text
 
 

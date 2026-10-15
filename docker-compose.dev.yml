@@ -52,7 +52,6 @@ services:
         T=/opt/kafka/bin/kafka-topics.sh
         B=kafka:19092
         $$T --bootstrap-server $$B --create --if-not-exists --topic transfers.v1 --partitions 12 --replication-factor 1
-        $$T --bootstrap-server $$B --create --if-not-exists --topic transfers.v1.dlq --partitions 1 --replication-factor 1
         $$T --bootstrap-server $$B --create --if-not-exists --topic alerts.v1 --partitions 3 --replication-factor 1
         $$T --bootstrap-server $$B --list
 

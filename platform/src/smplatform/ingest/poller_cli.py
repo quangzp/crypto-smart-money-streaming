@@ -20,7 +20,7 @@ from smplatform.ingest.metrics import PollerMetrics, start_metrics_server
 from smplatform.ingest.poller import Poller, load_addresses, run_forever
 from smplatform.ingest.prices import PriceTable, fetch_daily_prices
 from smplatform.ingest.rawzone import RawZone
-from smplatform.ingest.sink import sinks_from_env
+from smplatform.ingest.sink import sink_from_env
 from smplatform.ingest.state import connect
 
 logger = logging.getLogger(__name__)
@@ -65,12 +65,10 @@ def main(argv: list[str] | None = None) -> int:
 
     prices = fetch_daily_prices(days=args.price_days) if args.prices == "binance" else PriceTable()
 
-    sink, dlq = sinks_from_env()
     poller = Poller(
         api=DataApiClient(base_url=args.api_base_url, page_size=args.page_size),
         addresses=addresses,
-        sink=sink,
-        dlq=dlq,
+        sink=sink_from_env(),
         prices=prices,
         state_conn=connect(args.state_db),
         raw_zone=RawZone(args.raw_dir),

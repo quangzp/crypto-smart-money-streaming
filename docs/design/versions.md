@@ -106,7 +106,7 @@ File: `docker-compose.dev.yml` · runbook: `docs/design/local-run.md`. Chỉ sta
 | Service | Image pin | Profile | Ghi chú |
 |---|---|---|---|
 | kafka | `apache/kafka:4.0.0` | platform | KRaft 1 node; listener EXTERNAL `localhost:9092` (host) + INTERNAL `kafka:19092` (container) |
-| kafka-init | `apache/kafka:4.0.0` | platform | topic `transfers.v1` (12p), `transfers.v1.dlq` (1p), `alerts.v1` (3p) |
+| kafka-init | `apache/kafka:4.0.0` | platform | topic `transfers.v1` (12p), `alerts.v1` (3p) — không còn `.dlq` (2026-10-15) |
 | minio / minio-init | `minio/minio:RELEASE.2025-07-23T15-54-02Z` | platform | bucket `bronze`, `silver`, `gold` (`mc` kèm trong image) |
 | postgres | `postgres:17.4-alpine` | platform | db `smart_money` |
 

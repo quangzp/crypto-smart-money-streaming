@@ -2,8 +2,9 @@
 
 Vòng đời per pass: ``/v1/head`` → per address poll ``/v1/transfers`` từ
 watermark → quality gate (join giá daily) → raw zone → bronze (Delta, append)
-→ Kafka ``transfers.v1`` key=address; hợp lệ-nhưng-ngoài-nghiệp-vụ (contract
-creation) → DLQ; sai schema → DLQ kèm lý do.
+→ Kafka ``transfers.v1`` key=address. Bản gate loại: bỏ + log 1 dòng + metric
+theo lý do (không DLQ — bản gốc còn trong raw zone); riêng contract creation
+vẫn ghi bronze (history đầy đủ).
 
 At-least-once ở poller: advance watermark SAU khi produce/ghi bronze; crash
 giữa chừng → refetch một phần, dedup ở consumer theo ``dedup_key``.
@@ -25,7 +26,7 @@ from smplatform.ingest.bronze import bronze_record, storage_options_from_env, wr
 from smplatform.ingest.gate import REASON_CONTRACT_CREATION, gate
 from smplatform.ingest.metrics import PollerMetrics
 from smplatform.ingest.rawzone import RawZone
-from smplatform.ingest.sink import DeadLetter, DeadLetterSink, SinkStats, TransfersSink
+from smplatform.ingest.sink import SinkStats, TransfersSink
 from smplatform.ingest.state import get_watermark, reset_watermark, set_watermark
 
 logger = logging.getLogger(__name__)
@@ -68,7 +69,6 @@ class Poller:
         api: DataApiClient,
         addresses: list[str],
         sink: TransfersSink,
-        dlq: DeadLetterSink,
         prices,
         state_conn,
         raw_zone: RawZone | None = None,
@@ -79,7 +79,6 @@ class Poller:
         self.api = api
         self.addresses = addresses
         self.sink = sink
-        self.dlq = dlq
         self.prices = prices
         self.conn = state_conn
         self.raw_zone = raw_zone or RawZone()
@@ -143,14 +142,20 @@ class Poller:
                 bronze_rows.append(bronze_record(result.transfer))
                 self.sink.send(address, result.raw_json)
                 continue
-            if result.reason == REASON_CONTRACT_CREATION:
-                # hợp lệ schema nhưng ngoài pipeline nghiệp vụ: bronze (history)
-                # + DLQ, không vào topic chính
+            reason = result.reason or "unknown"
+            if reason == REASON_CONTRACT_CREATION:
+                # hợp lệ schema nhưng ngoài pipeline nghiệp vụ: bronze (history),
+                # không vào topic chính
                 transfer = Transfer.model_validate_json(result.raw_json)
                 bronze_rows.append(bronze_record(transfer))
-            self.dlq.send_dlq(DeadLetter(result.reason or "unknown", result.raw_json, address))
+                self.sink.stats.quarantined += 1
+                logger.info("gate bỏ %s (%s) — đã ghi bronze", key, reason)
+            else:
+                # sai schema: bỏ — bản gốc còn trong raw zone, chạy lại gate khi sửa (T3.4)
+                self.sink.stats.rejected += 1
+                logger.warning("gate bỏ %s (%s)", key, reason)
             if self.metrics is not None:
-                self.metrics.observe_dlq(result.reason or "unknown")
+                self.metrics.observe_rejected(reason)
         if bronze_rows:
             stats.bronze_rows += write_bronze(
                 bronze_rows,

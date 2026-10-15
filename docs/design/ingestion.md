@@ -18,8 +18,8 @@ Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canon
           ├─ quality gate: Transfer v1 + join giá daily Binance → value_usd
           │     ├─ hợp lệ ────────────► bronze (Delta/MinIO, partition date, append-only)
           │     │                      └► Kafka transfers.v1 (key=address, 12 partitions)
-          │     ├─ contract creation ─► bronze + DLQ (ngoài pipeline nghiệp vụ)
-          │     └─ sai schema ────────► DLQ kèm lý do (không bronze/Kafka)
+          │     ├─ contract creation ─► bronze, bỏ khỏi Kafka + log + metric (ngoài pipeline nghiệp vụ)
+          │     └─ sai schema ────────► bỏ + log + metric lý do (không bronze/Kafka; gốc còn ở raw zone)
           └─ watermark per address (SQLite poll_progress) — advance SAU khi ghi
 ```
 
@@ -53,8 +53,11 @@ Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canon
   mới (consumer dedup, không mất không trùng logic).
 - **Quality gate** (`gate.py`): raw dict → Transfer v1 (`parse_transfer`, schema chặt).
   `amount = amount_raw / 10^decimals` (Decimal); `value_usd = amount × price_usd`.
-  Contract creation (to_address null): hợp lệ schema → bronze (history đầy đủ) + DLQ
-  reason `contract_creation`, không vào topic chính (boundary §2.2 "tự quarantine").
+  Contract creation (to_address null): hợp lệ schema → bronze (history đầy đủ),
+  không vào topic chính (boundary §2.2 "tự quarantine"). Bản gate loại **không còn DLQ**
+  (2026-10-15, theo quyết định architecture.md §3 ngày 2026-10-14): log 1 dòng + metric
+  `sm_poller_gate_rejected_total{reason}` (label chỉ lấy loại lý do — `invalid` /
+  `contract_creation`; chi tiết ở log).
 - **Giá** (`prices.py`): Binance Spot API `GET /api/v3/klines` (`interval=1d`,
   public, không cần API key) — giá ngày = **close** của nến daily (nến 1d mở 00:00
   UTC, khớp ngày UTC của `block_time`). Map whitelist: ETH→`ETHUSDT`, WBTC→`BTCUSDT`

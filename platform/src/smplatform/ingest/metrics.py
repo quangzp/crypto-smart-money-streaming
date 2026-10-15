@@ -6,9 +6,9 @@ poller. Server HTTP chỉ mở khi env ``POLLER_METRICS_PORT`` được đặt
 
 Metric:
 - ``sm_poller_transfers_produced_total``    — produce vào ``transfers.v1``
-- ``sm_poller_transfers_quarantined_total`` — hợp lệ nhưng ngoài nghiệp vụ (DLQ)
-- ``sm_poller_transfers_rejected_total``    — sai schema/quality gate (DLQ)
-- ``sm_poller_dlq_total{reason}``           — breakdown lý do DLQ
+- ``sm_poller_transfers_quarantined_total`` — hợp lệ nhưng ngoài nghiệp vụ (bỏ, vẫn vào bronze)
+- ``sm_poller_transfers_rejected_total``    — sai schema/quality gate (bỏ)
+- ``sm_poller_gate_rejected_total{reason}`` — breakdown lý do gate loại
 - ``sm_poller_api_errors_total{kind}``      — nguồn ngoài lỗi (retry/circuit)
 - ``sm_poller_pass_duration_seconds``       — thời lượng 1 pass poll
 - ``sm_poller_head_block``                  — head của nguồn (Data API v1)
@@ -38,17 +38,17 @@ class PollerMetrics:
         )
         self.quarantined = Counter(
             "sm_poller_transfers_quarantined",
-            "Transfers hop le nhung ngoai nghiep vu (DLQ)",
+            "Transfers hop le nhung ngoai nghiep vu (bo, van vao bronze)",
             registry=self.registry,
         )
         self.rejected = Counter(
             "sm_poller_transfers_rejected",
-            "Transfers bi tu choi boi quality gate (DLQ)",
+            "Transfers bi tu choi boi quality gate (bo)",
             registry=self.registry,
         )
-        self.dlq = Counter(
-            "sm_poller_dlq",
-            "Dead letters theo ly do",
+        self.gate_rejected = Counter(
+            "sm_poller_gate_rejected",
+            "Ban ghi bi quality gate loai theo ly do",
             labelnames=("reason",),
             registry=self.registry,
         )
@@ -84,8 +84,10 @@ class PollerMetrics:
         self.pass_duration.observe(duration_sec)
         self.head_block.set(stats.head_block)
 
-    def observe_dlq(self, reason: str) -> None:
-        self.dlq.labels(reason=reason).inc()
+    def observe_rejected(self, reason: str) -> None:
+        # label chỉ lấy loại lý do ("invalid: <chi tiết>" → "invalid") để cardinality
+        # không nổ theo nội dung lỗi; chi tiết nằm ở log
+        self.gate_rejected.labels(reason=reason.split(":", 1)[0]).inc()
 
     def observe_api_error(self, kind: str) -> None:
         self.api_errors.labels(kind=kind).inc()
