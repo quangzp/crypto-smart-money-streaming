@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from simulator.db import record_scenario, upsert_transfers
-from simulator.seeding.scenarios import Scenario
+from simulator.seeding.scenarios import Scenario, TimeAnchor
 
 STREAM_FIELDS = (
     "tx_hash",
@@ -49,15 +49,20 @@ def seed_scenarios(conn, scenarios: list[Scenario], seed: int) -> int:
     """Ghi transfer vào bảng ``transfers`` (như dữ liệu thật) + ground truth mapping."""
     total = 0
     for scenario in scenarios:
-        total += upsert_transfers(conn, scenario.rows)
+        total += upsert_transfers(conn, scenario.rows, update=True)
         record_scenario(conn, scenario.scenario_id, seed, scenario.expected_flag, scenario.tags)
     return total
 
 
-def expected_outputs_doc(scenarios: list[Scenario], seed: int) -> dict:
+def expected_outputs_doc(
+    scenarios: list[Scenario], seed: int, start_block: int, time_anchor: TimeAnchor
+) -> dict:
+    """Ground truth duy nhất của synthetic — kèm đủ tham số để sinh lại byte-identical."""
     return {
-        "schema_version": "v1",
+        "schema_version": "v2",
         "seed": seed,
+        "start_block": start_block,
+        "time_anchor": {"block_number": time_anchor[0], "block_time": time_anchor[1]},
         "scenarios": [
             {
                 "scenario_id": scenario.scenario_id,
@@ -81,8 +86,10 @@ def expected_outputs_doc(scenarios: list[Scenario], seed: int) -> dict:
     }
 
 
-def write_expected_outputs(scenarios: list[Scenario], seed: int, path: Path) -> Path:
+def write_expected_outputs(
+    scenarios: list[Scenario], seed: int, start_block: int, time_anchor: TimeAnchor, path: Path
+) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    doc = expected_outputs_doc(scenarios, seed)
+    doc = expected_outputs_doc(scenarios, seed, start_block, time_anchor)
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     return path

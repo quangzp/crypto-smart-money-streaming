@@ -7,8 +7,9 @@ Bảo chứng:
   $1M — ground truth KHÔNG phụ thuộc price join của Bài 2 (Bài 1 không biết giá).
 - Transfer ghi thẳng vào bảng ``transfers`` như dữ liệu thật; kịch bản chỉ được
   biết qua bảng ``scenario_transfers`` (Bài 2 không được biết row nào synthetic).
-- ``block_time`` = block_number × 12s (giả lập 12s/block) → tăng dần và cho phép
-  thiết kế cửa sổ netflow 10 phút theo event time.
+- ``block_time`` cùng thang thời gian với dữ liệu thật (contract §3.5): neo vào một
+  block thật ``time_anchor = (block, block_time)`` rồi cộng 12s/block — đơn điệu theo
+  ``block_number`` khi kịch bản nằm sau block neo, và đủ cho cửa sổ netflow 10 phút.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ USDT_DECIMALS = 6
 USDT_ADDRESS = "0xdac17f958d2ee523a2206206994597c13d831ec7"
 ALERT_AMOUNT_USD = 5_000_000  # ≥ ngưỡng mặc định $1M của Bài 2
 DEFAULT_START_BLOCK = 20_000_000
+# block 20,000,000 của Ethereum mainnet (2024-06-01) — neo mặc định khi không có DB
+DEFAULT_TIME_ANCHOR = (20_000_000, 1_717_281_407)
 BLOCKS_PER_SCENARIO = 100
 SECONDS_PER_BLOCK = 12
 WINDOW_SECONDS = 600  # cửa sổ netflow 10 phút (tham số Bài 2)
@@ -41,6 +44,14 @@ class Roles:
     fund_internal: str
     cex: str
     other: str
+
+
+TimeAnchor = tuple[int, int]
+
+
+def block_time_at(block_number: int, anchor: TimeAnchor) -> int:
+    anchor_block, anchor_time = anchor
+    return anchor_time + (block_number - anchor_block) * SECONDS_PER_BLOCK
 
 
 def synthetic_tx_hash(scenario_id: str, seq: int, seed: int) -> str:
@@ -74,12 +85,13 @@ def _usdt_row(
     from_address: str,
     to_address: str,
     amount_usd: int,
+    anchor: TimeAnchor,
 ) -> dict:
     return {
         "tx_hash": synthetic_tx_hash(scenario_id, seq, seed),
         "log_index": 0,
         "block_number": block_number,
-        "block_time": block_number * SECONDS_PER_BLOCK,
+        "block_time": block_time_at(block_number, anchor),
         "from_address": from_address,
         "to_address": to_address,
         "token_symbol": "USDT",
@@ -97,9 +109,13 @@ def _tag(row: dict, expectation: str) -> dict:
     }
 
 
-def dump_direct(rng: random.Random, start_block: int, roles: Roles, seed: int) -> Scenario:
+def dump_direct(
+    rng: random.Random, start_block: int, roles: Roles, seed: int, anchor: TimeAnchor
+) -> Scenario:
     """① Nạp sàn trực tiếp $5M FUND_MM→CEX — Bài 2 PHẢI bắt (ALERT)."""
-    row = _usdt_row("dump_direct", 0, seed, start_block, roles.fund, roles.cex, ALERT_AMOUNT_USD)
+    row = _usdt_row(
+        "dump_direct", 0, seed, start_block, roles.fund, roles.cex, ALERT_AMOUNT_USD, anchor
+    )
     return Scenario(
         scenario_id="dump_direct",
         expected_flag="ALERT",
@@ -108,10 +124,19 @@ def dump_direct(rng: random.Random, start_block: int, roles: Roles, seed: int) -
     )
 
 
-def internal_transfer(rng: random.Random, start_block: int, roles: Roles, seed: int) -> Scenario:
+def internal_transfer(
+    rng: random.Random, start_block: int, roles: Roles, seed: int, anchor: TimeAnchor
+) -> Scenario:
     """② Chuyển nội bộ cùng quỹ — Bài 2 PHẢI loại (MUST_FILTER)."""
     row = _usdt_row(
-        "internal_transfer", 0, seed, start_block, roles.fund, roles.fund_internal, ALERT_AMOUNT_USD
+        "internal_transfer",
+        0,
+        seed,
+        start_block,
+        roles.fund,
+        roles.fund_internal,
+        ALERT_AMOUNT_USD,
+        anchor,
     )
     return Scenario(
         scenario_id="internal_transfer",
@@ -122,12 +147,19 @@ def internal_transfer(rng: random.Random, start_block: int, roles: Roles, seed: 
 
 
 def dump_via_intermediary(
-    rng: random.Random, start_block: int, roles: Roles, seed: int
+    rng: random.Random, start_block: int, roles: Roles, seed: int, anchor: TimeAnchor
 ) -> Scenario:
     """③ Dump qua ví trung gian: FUND_MM→OTHER→CEX — chỉ chân nạp sàn là ALERT."""
     offset_leg2 = 5 + rng.randrange(0, 4)  # random hóa nhẹ vị trí, trong cửa sổ kịch bản
     leg1 = _usdt_row(
-        "dump_via_intermediary", 0, seed, start_block, roles.fund, roles.other, ALERT_AMOUNT_USD
+        "dump_via_intermediary",
+        0,
+        seed,
+        start_block,
+        roles.fund,
+        roles.other,
+        ALERT_AMOUNT_USD,
+        anchor,
     )
     leg2 = _usdt_row(
         "dump_via_intermediary",
@@ -137,6 +169,7 @@ def dump_via_intermediary(
         roles.other,
         roles.cex,
         ALERT_AMOUNT_USD,
+        anchor,
     )
     return Scenario(
         scenario_id="dump_via_intermediary",
@@ -146,7 +179,9 @@ def dump_via_intermediary(
     )
 
 
-def mixed_flow(rng: random.Random, start_block: int, roles: Roles, seed: int) -> Scenario:
+def mixed_flow(
+    rng: random.Random, start_block: int, roles: Roles, seed: int, anchor: TimeAnchor
+) -> Scenario:
     """④ Inflow+outflow hỗn hợp qua ≥2 cửa sổ 10 phút — kiểm NetFlow (Problem 2).
 
     W1 (offset block 0, 2  → block_time t, t+24s):  in $2M (CEX→fund), out $0.5M
@@ -154,16 +189,16 @@ def mixed_flow(rng: random.Random, start_block: int, roles: Roles, seed: int) ->
     """
     offsets = (0, 2, 55, 57)
     w1_in = _usdt_row(
-        "mixed_flow", 0, seed, start_block + offsets[0], roles.cex, roles.fund, 2_000_000
+        "mixed_flow", 0, seed, start_block + offsets[0], roles.cex, roles.fund, 2_000_000, anchor
     )
     w1_out = _usdt_row(
-        "mixed_flow", 1, seed, start_block + offsets[1], roles.fund, roles.other, 500_000
+        "mixed_flow", 1, seed, start_block + offsets[1], roles.fund, roles.other, 500_000, anchor
     )
     w2_in = _usdt_row(
-        "mixed_flow", 2, seed, start_block + offsets[2], roles.other, roles.fund, 300_000
+        "mixed_flow", 2, seed, start_block + offsets[2], roles.other, roles.fund, 300_000, anchor
     )
     w2_out = _usdt_row(
-        "mixed_flow", 3, seed, start_block + offsets[3], roles.fund, roles.cex, 1_500_000
+        "mixed_flow", 3, seed, start_block + offsets[3], roles.fund, roles.cex, 1_500_000, anchor
     )
     window_start = w1_in["block_time"]
     netflow_windows = [
@@ -201,14 +236,20 @@ def mixed_flow(rng: random.Random, start_block: int, roles: Roles, seed: int) ->
 SCENARIO_SPECS = (dump_direct, internal_transfer, dump_via_intermediary, mixed_flow)
 
 
-def build_scenarios(seed: int, start_block: int, entries: list[dict]) -> list[Scenario]:
-    """Sinh đủ 4 kịch bản, mỗi kịch bản chiếm một cửa sổ ``BLOCKS_PER_SCENARIO`` block."""
+def build_scenarios(
+    seed: int,
+    start_block: int,
+    entries: list[dict],
+    time_anchor: TimeAnchor = DEFAULT_TIME_ANCHOR,
+) -> list[Scenario]:
+    """Sinh đủ 4 kịch bản, mỗi kịch bản chiếm một cửa sổ ``BLOCKS_PER_SCENARIO`` block;
+    ``block_time`` neo theo ``time_anchor`` (block thật cuối cùng trước kịch bản)."""
     rng = random.Random(seed)
     roles = pick_roles(entries)
     scenarios: list[Scenario] = []
     block = start_block
     for spec in SCENARIO_SPECS:
-        scenario = spec(rng, block, roles, seed)
+        scenario = spec(rng, block, roles, seed, time_anchor)
         scenarios.append(scenario)
         block += BLOCKS_PER_SCENARIO
     return scenarios

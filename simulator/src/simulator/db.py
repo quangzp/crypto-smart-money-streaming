@@ -159,14 +159,25 @@ def _copy_legacy_raw(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE raw_etherscan_v1")
 
 
-def upsert_transfers(conn: sqlite3.Connection, rows: list[dict]) -> int:
+def upsert_transfers(conn: sqlite3.Connection, rows: list[dict], update: bool = False) -> int:
+    """Ghi transfer theo PK (tx_hash, log_index); ``update=True`` ghi đè field của bản
+    ghi đã có (re-seed synthetic khi đổi ``block_time``), mặc định giữ bản cũ."""
     if not rows:
         return 0
+    on_conflict = (
+        """DO UPDATE SET
+            block_number = excluded.block_number, block_time = excluded.block_time,
+            from_address = excluded.from_address, to_address = excluded.to_address,
+            token_symbol = excluded.token_symbol, token_address = excluded.token_address,
+            amount_raw = excluded.amount_raw, decimals = excluded.decimals"""
+        if update
+        else "DO NOTHING"
+    )
     before = conn.total_changes
     # ON CONFLICT mục tiêu (không dùng INSERT OR IGNORE) để CHECK whitelist token
     # vẫn raise IntegrityError thay vì bị nuốt như một conflict.
     conn.executemany(
-        """
+        f"""
         INSERT INTO transfers (
             tx_hash, log_index, block_number, block_time,
             from_address, to_address, token_symbol, token_address,
@@ -176,7 +187,7 @@ def upsert_transfers(conn: sqlite3.Connection, rows: list[dict]) -> int:
             :from_address, :to_address, :token_symbol, :token_address,
             :amount_raw, :decimals
         )
-        ON CONFLICT(tx_hash, log_index) DO NOTHING
+        ON CONFLICT(tx_hash, log_index) {on_conflict}
         """,
         rows,
     )
@@ -284,6 +295,26 @@ def fetch_scenario_transfers(conn: sqlite3.Connection) -> list[dict]:
         """
     ).fetchall()
     return [dict(row) for row in rows]
+
+
+def real_time_anchor(conn: sqlite3.Connection, before_block: int) -> tuple[int, int] | None:
+    """Block thật (không thuộc kịch bản synthetic) lớn nhất ``< before_block`` cùng
+    ``block_time`` — neo thời gian cho synthetic (contract §3.5)."""
+    row = conn.execute(
+        """
+        SELECT t.block_number AS block, MIN(t.block_time) AS time
+        FROM transfers t
+        WHERE t.block_number = (
+            SELECT MAX(block_number) FROM transfers
+            WHERE block_number < :before
+              AND (tx_hash, log_index) NOT IN (SELECT tx_hash, log_index FROM scenario_transfers)
+        )
+        """,
+        {"before": before_block},
+    ).fetchone()
+    if row is None or row["block"] is None:
+        return None
+    return int(row["block"]), int(row["time"])
 
 
 def block_range(conn: sqlite3.Connection) -> tuple[int, int]:

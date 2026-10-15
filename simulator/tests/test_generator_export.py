@@ -1,7 +1,10 @@
 """T1.5 — Generator v0: stream JSONL + expected outputs (deterministic, shape chuẩn).
 
 Bảo chứng ở mức artifact: cùng seed → byte-identical; stream khớp ground truth;
-shape row trùng với schema canonical `transfers` / data_api_v1 (10 trường).
+shape row trùng với schema canonical `transfers` / Data API (10 trường); ``block_time``
+cùng thang thời gian thật (contract §3.5). Nguồn đáp án DUY NHẤT là 2 file trong
+``config/`` (do ``simulator.seeding.cli`` sinh) — test sinh lại từ tham số lưu trong
+``config/expected_outputs.json`` và so byte-identical.
 """
 
 from __future__ import annotations
@@ -12,7 +15,12 @@ from pathlib import Path
 
 import yaml
 
-from simulator.seeding.scenarios import DEFAULT_START_BLOCK, build_scenarios
+from simulator.seeding.scenarios import (
+    DEFAULT_START_BLOCK,
+    DEFAULT_TIME_ANCHOR,
+    block_time_at,
+    build_scenarios,
+)
 from simulator.seeding.writer import (
     STREAM_FIELDS,
     expected_outputs_doc,
@@ -23,7 +31,8 @@ from simulator.seeding.writer import (
 
 ROOT = Path(__file__).parents[2]
 SEED_YAML = ROOT / "config" / "seed_addresses.yaml"
-GOLDEN_DIR = ROOT / "tests" / "fixtures" / "synthetic_v1"
+GOLDEN_STREAM = ROOT / "config" / "synthetic_stream.jsonl"
+GOLDEN_EXPECTED = ROOT / "config" / "expected_outputs.json"
 SEED = 42
 
 ADDRESS_RE = re.compile(r"^0x[0-9a-f]{40}$")
@@ -36,7 +45,11 @@ def _entries() -> list[dict]:
 
 
 def _scenarios(seed: int = SEED):
-    return build_scenarios(seed, DEFAULT_START_BLOCK, _entries())
+    return build_scenarios(seed, DEFAULT_START_BLOCK, _entries(), DEFAULT_TIME_ANCHOR)
+
+
+def _write_expected(scenarios, path: Path) -> Path:
+    return write_expected_outputs(scenarios, SEED, DEFAULT_START_BLOCK, DEFAULT_TIME_ANCHOR, path)
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -45,9 +58,9 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 def test_same_seed_artifacts_byte_identical(tmp_path: Path) -> None:
     write_stream(_scenarios(), tmp_path / "a.jsonl")
-    write_expected_outputs(_scenarios(), SEED, tmp_path / "a.json")
+    _write_expected(_scenarios(), tmp_path / "a.json")
     write_stream(_scenarios(), tmp_path / "b.jsonl")
-    write_expected_outputs(_scenarios(), SEED, tmp_path / "b.json")
+    _write_expected(_scenarios(), tmp_path / "b.json")
     assert (tmp_path / "a.jsonl").read_bytes() == (tmp_path / "b.jsonl").read_bytes()
     assert (tmp_path / "a.json").read_bytes() == (tmp_path / "b.json").read_bytes()
 
@@ -65,7 +78,7 @@ def test_stream_sorted_unique_and_complete(tmp_path: Path) -> None:
 def test_stream_rows_match_expected_tags(tmp_path: Path) -> None:
     scenarios = _scenarios()
     stream = write_stream(scenarios, tmp_path / "stream.jsonl")
-    expected = write_expected_outputs(scenarios, SEED, tmp_path / "expected.json")
+    expected = _write_expected(scenarios, tmp_path / "expected.json")
     stream_keys = {(row["tx_hash"], row["log_index"]) for row in _read_jsonl(stream)}
     doc = json.loads(expected.read_text(encoding="utf-8"))
     tagged_keys = {
@@ -87,13 +100,14 @@ def test_stream_row_shape_canonical(tmp_path: Path) -> None:
         assert row["token_symbol"] == "USDT"
         assert row["token_address"] == USDT_ADDRESS
         assert row["decimals"] == 6
-        assert row["block_time"] == row["block_number"] * 12
+        assert row["block_time"] == block_time_at(row["block_number"], DEFAULT_TIME_ANCHOR)
 
 
 def test_expected_doc_structure_and_ac2_filter(tmp_path: Path) -> None:
-    doc = expected_outputs_doc(_scenarios(), SEED)
-    assert doc["schema_version"] == "v1"
+    doc = expected_outputs_doc(_scenarios(), SEED, DEFAULT_START_BLOCK, DEFAULT_TIME_ANCHOR)
+    assert doc["schema_version"] == "v2"
     assert doc["seed"] == SEED
+    assert doc["start_block"] == DEFAULT_START_BLOCK
     assert [scenario["scenario_id"] for scenario in doc["scenarios"]] == [
         "dump_direct",
         "internal_transfer",
@@ -107,17 +121,15 @@ def test_expected_doc_structure_and_ac2_filter(tmp_path: Path) -> None:
     assert all(tr["expectation"] == "MUST_FILTER" for tr in internal["transfers"])
 
 
-def test_golden_fixtures_match_generator() -> None:
-    stream_path = GOLDEN_DIR / "stream.jsonl"
-    expected_path = GOLDEN_DIR / "expected_outputs.json"
-    if not stream_path.exists() or not expected_path.exists():
-        raise AssertionError(
-            "golden fixtures chưa sinh: chạy `python scripts/build_synthetic_fixtures.py`"
-        )
+def test_config_answer_files_match_generator() -> None:
+    """``config/`` là nguồn đáp án duy nhất: sinh lại từ tham số lưu trong chính file JSON."""
+    doc = json.loads(GOLDEN_EXPECTED.read_text(encoding="utf-8"))
+    anchor = (doc["time_anchor"]["block_number"], doc["time_anchor"]["block_time"])
+    scenarios = build_scenarios(doc["seed"], doc["start_block"], _entries(), anchor)
     lines = [
-        json.dumps(row, sort_keys=True, separators=(",", ":")) for row in stream_rows(_scenarios())
+        json.dumps(row, sort_keys=True, separators=(",", ":")) for row in stream_rows(scenarios)
     ]
-    assert stream_path.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
-    assert json.loads(expected_path.read_text(encoding="utf-8")) == expected_outputs_doc(
-        _scenarios(), SEED
-    )
+    assert GOLDEN_STREAM.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
+    assert doc == expected_outputs_doc(scenarios, doc["seed"], doc["start_block"], anchor)
+    # contract §3.5: synthetic nằm SAU block neo ⇒ block_time đơn điệu với data thật
+    assert min(row["block_number"] for row in stream_rows(scenarios)) > anchor[0]

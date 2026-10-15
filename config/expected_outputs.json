@@ -1,6 +1,11 @@
 {
-  "schema_version": "v1",
+  "schema_version": "v2",
   "seed": 42,
+  "start_block": 26181892,
+  "time_anchor": {
+    "block_number": 26181379,
+    "block_time": 1791868103
+  },
   "scenarios": [
     {
       "scenario_id": "dump_direct",
@@ -68,16 +73,16 @@
       "netflow_windows": [
         {
           "window_index": 1,
-          "from_block_time": 314186304,
-          "to_block_time": 314186903,
+          "from_block_time": 1791877859,
+          "to_block_time": 1791878458,
           "inflow_usd": 2000000,
           "outflow_usd": 500000,
           "netflow_usd": 1500000
         },
         {
           "window_index": 2,
-          "from_block_time": 314186904,
-          "to_block_time": 314187503,
+          "from_block_time": 1791878459,
+          "to_block_time": 1791879058,
           "inflow_usd": 300000,
           "outflow_usd": 1500000,
           "netflow_usd": -1200000
