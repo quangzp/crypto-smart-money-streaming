@@ -4,7 +4,9 @@ Bảo chứng:
 - Deterministic: ``tx_hash`` = sha256(scenario_id, seq, seed) → cùng seed ra cùng
   dữ liệu, khác seed ra dữ liệu khác; không đụng độ PK (tx_hash, log_index).
 - Toàn bộ transfer dùng USDT (stablecoin 1:1 USD) với amount là bội chẵn của
-  $1M — ground truth KHÔNG phụ thuộc price join của Bài 2 (Bài 1 không biết giá).
+  $100k — ground truth KHÔNG phụ thuộc price join của Bài 2 (Bài 1 không biết giá).
+- Ví trung gian của ③ và khách gửi vào nó là địa chỉ **không có trong seed list**
+  (``synthetic_address``) — mô phỏng deposit address chưa có nhãn.
 - Transfer ghi thẳng vào bảng ``transfers`` như dữ liệu thật; kịch bản chỉ được
   biết qua bảng ``scenario_transfers`` (Bài 2 không được biết row nào synthetic).
 - ``block_time`` cùng thang thời gian với dữ liệu thật (contract §3.5): neo vào một
@@ -27,6 +29,11 @@ DEFAULT_TIME_ANCHOR = (20_000_000, 1_717_281_407)
 BLOCKS_PER_SCENARIO = 100
 SECONDS_PER_BLOCK = 12
 WINDOW_SECONDS = 600  # cửa sổ netflow 10 phút (tham số Bài 2)
+# ③: lịch sử ví trung gian — 4 lần nhận rồi chuyển tiếp $100k vào hot wallet CEX trong ~2 phút,
+# rồi quỹ chuyển $5M vào ví đó ở block +30 (sau khi đã đủ lịch sử)
+DEPOSIT_FORWARDS = 4
+DEPOSIT_FORWARD_USD = 100_000
+INTERMEDIARY_LEG1_OFFSET = 30
 
 
 @dataclass
@@ -146,18 +153,57 @@ def internal_transfer(
     )
 
 
+def synthetic_address(label: str, seed: int) -> str:
+    """Địa chỉ không có trong seed list (ví không nhãn) — deterministic theo (label, seed)."""
+    return "0x" + hashlib.sha256(f"address:{label}:{seed}".encode()).hexdigest()[:40]
+
+
 def dump_via_intermediary(
     rng: random.Random, start_block: int, roles: Roles, seed: int, anchor: TimeAnchor
 ) -> Scenario:
-    """③ Dump qua ví trung gian: FUND_MM→OTHER→CEX — chỉ chân nạp sàn là ALERT."""
+    """③ Dump qua ví trung gian **không nhãn** X: FUND_MM → X → CEX.
+
+    Trước đó X có lịch sử của một ví nạp sàn (deposit address): nhận tiền từ
+    ``DEPOSIT_FORWARDS`` khách khác nhau rồi chuyển tiếp ngay vào hot wallet của **một**
+    sàn — đủ để heuristic deposit của Bài 2 (≥ N lần trong T giờ) gán X = CEX trước khi
+    quỹ chuyển $5M vào X. Bài 1 không biết N/T của Bài 2: số lần chuyển tiếp chọn dư.
+    Đích: leg1 FUND_MM → X = ALERT; leg2 X → hot wallet cùng sàn = không alert.
+    """
+    intermediary = synthetic_address("intermediary", seed)
+    rows: list[dict] = []
+    tags: list[dict] = []
+    for i in range(DEPOSIT_FORWARDS):
+        customer = synthetic_address(f"customer-{i}", seed)
+        inbound = _usdt_row(
+            "dump_via_intermediary",
+            2 + 2 * i,
+            seed,
+            start_block + 3 * i,
+            customer,
+            intermediary,
+            DEPOSIT_FORWARD_USD,
+            anchor,
+        )
+        forward = _usdt_row(
+            "dump_via_intermediary",
+            3 + 2 * i,
+            seed,
+            start_block + 3 * i + 1,
+            intermediary,
+            roles.cex,
+            DEPOSIT_FORWARD_USD,
+            anchor,
+        )
+        rows += [inbound, forward]
+        tags += [_tag(inbound, "DEPOSIT_HISTORY"), _tag(forward, "DEPOSIT_HISTORY")]
     offset_leg2 = 5 + rng.randrange(0, 4)  # random hóa nhẹ vị trí, trong cửa sổ kịch bản
     leg1 = _usdt_row(
         "dump_via_intermediary",
         0,
         seed,
-        start_block,
+        start_block + INTERMEDIARY_LEG1_OFFSET,
         roles.fund,
-        roles.other,
+        intermediary,
         ALERT_AMOUNT_USD,
         anchor,
     )
@@ -165,8 +211,8 @@ def dump_via_intermediary(
         "dump_via_intermediary",
         1,
         seed,
-        start_block + offset_leg2,
-        roles.other,
+        start_block + INTERMEDIARY_LEG1_OFFSET + offset_leg2,
+        intermediary,
         roles.cex,
         ALERT_AMOUNT_USD,
         anchor,
@@ -174,8 +220,8 @@ def dump_via_intermediary(
     return Scenario(
         scenario_id="dump_via_intermediary",
         expected_flag="ALERT",
-        rows=[leg1, leg2],
-        tags=[_tag(leg1, "NO_ALERT"), _tag(leg2, "ALERT")],
+        rows=[*rows, leg1, leg2],
+        tags=[*tags, _tag(leg1, "ALERT"), _tag(leg2, "NO_ALERT")],
     )
 
 

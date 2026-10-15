@@ -87,11 +87,36 @@ def test_internal_transfer_marked_must_filter(tmp_path) -> None:
     assert all(t["expectation"] == "MUST_FILTER" for t in internal)
 
 
-def test_intermediary_only_cex_leg_is_alert(tmp_path) -> None:
+def test_intermediary_has_deposit_history_and_fund_leg_is_alert(tmp_path) -> None:
+    """③ (T3.0f): X là ví không nhãn, có ≥ 3 lần chuyển tiếp vào hot wallet của MỘT sàn
+    trong 24h trước khi quỹ chuyển $5M vào X ⇒ đích: leg FUND_MM → X = ALERT."""
     _seed(tmp_path, "s", 42)
-    tags = fetch_scenario_transfers(connect(tmp_path / "s.db"))
-    legs = {t["expectation"] for t in tags if t["scenario_id"] == "dump_via_intermediary"}
-    assert legs == {"NO_ALERT", "ALERT"}
+    conn = connect(tmp_path / "s.db")
+    rows = conn.execute(
+        """
+        SELECT st.expectation, t.from_address, t.to_address, t.block_time, t.amount_raw
+        FROM scenario_transfers st JOIN transfers t USING (tx_hash, log_index)
+        WHERE st.scenario_id = 'dump_via_intermediary' ORDER BY t.block_number, t.tx_hash
+        """
+    ).fetchall()
+    seed = {
+        e["address"] for e in yaml.safe_load(SEED_YAML.read_text(encoding="utf-8"))["addresses"]
+    }
+    roles = pick_roles(yaml.safe_load(SEED_YAML.read_text(encoding="utf-8"))["addresses"])
+    alert = [r for r in rows if r["expectation"] == "ALERT"]
+    assert len(alert) == 1 and alert[0]["from_address"] == roles.fund
+    intermediary = alert[0]["to_address"]
+    assert intermediary not in seed, "ví trung gian phải chưa có nhãn"
+    forwards = [
+        r
+        for r in rows
+        if r["expectation"] == "DEPOSIT_HISTORY" and r["from_address"] == intermediary
+    ]
+    assert len(forwards) >= 3 and {r["to_address"] for r in forwards} == {roles.cex}
+    assert forwards[2]["block_time"] - forwards[0]["block_time"] <= 24 * 3600
+    assert max(r["block_time"] for r in forwards) < alert[0]["block_time"]
+    leg2 = [r for r in rows if r["expectation"] == "NO_ALERT"]
+    assert len(leg2) == 1 and leg2[0]["from_address"] == intermediary
 
 
 def test_tagged_rows_exist_in_transfers(tmp_path) -> None:

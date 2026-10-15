@@ -69,7 +69,7 @@ def test_stream_sorted_unique_and_complete(tmp_path: Path) -> None:
     stream = write_stream(_scenarios(), tmp_path / "stream.jsonl")
     rows = _read_jsonl(stream)
     keys = [(row["tx_hash"], row["log_index"]) for row in rows]
-    assert len(rows) == 8
+    assert len(rows) == 16  # 4 kịch bản: 1 + 1 + (8 lịch sử + 2 chân) + 4
     assert len(set(keys)) == len(keys)
     event_order = [(row["block_number"], row["log_index"]) for row in rows]
     assert event_order == sorted(event_order)
