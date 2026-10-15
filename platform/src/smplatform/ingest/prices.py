@@ -1,8 +1,10 @@
-"""Join giá daily CoinGecko → ``price_usd``/``value_usd`` (T2.1, boundary §4).
+"""Join giá daily Binance → ``price_usd``/``value_usd`` (T2.1, boundary §4).
 
-Giá daily UTC theo (token, ngày của ``block_time``). Cache JSON để poller
-restart không refetch (free tier CoinGecko giới hạn cứng). Stablecoin USDT/USDC
-fallback $1.0; ETH/WBTC forward-fill từ ngày gần nhất có giá.
+Giá daily UTC theo (token, ngày của ``block_time``) = **close** nến 1d của Binance
+Spot ``GET /api/v3/klines`` (public, không cần API key; nến 1d mở 00:00 UTC). Quote
+USDT coi ≈ USD. Cache JSON để poller restart không refetch (rate limit theo IP:
+429 lặp lại → 418 ban IP). Stablecoin USDT/USDC fallback $1.0; ETH/WBTC forward-fill
+từ ngày gần nhất có giá.
 """
 
 from __future__ import annotations
@@ -19,22 +21,27 @@ import httpx
 from tenacity import (
     before_sleep_log,
     retry,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential,
 )
 
 _logger = logging.getLogger(__name__)
 
-COINGECKO_IDS = {
-    "ETH": "ethereum",
-    "USDT": "tether",
-    "USDC": "usd-coin",
-    "WBTC": "wrapped-bitcoin",
+# USDT không fetch: là đồng quote → luôn $1 (fallback stablecoin của PriceTable).
+# WBTC neo 1:1 BTC → dùng cặp BTCUSDT (thanh khoản sâu, lịch sử đủ).
+BINANCE_SYMBOLS = {
+    "ETH": "ETHUSDT",
+    "USDC": "USDCUSDT",
+    "WBTC": "BTCUSDT",
 }
 STABLECOINS = ("USDT", "USDC")
-DEFAULT_API = os.environ.get("COINGECKO_API_BASE", "https://api.coingecko.com/api/v3")
+DEFAULT_API = os.environ.get("BINANCE_API_BASE", "https://api.binance.com")
+# Mirror market data công khai — dùng khi api.binance.com chặn theo vùng (HTTP 451).
+MIRROR_API = "https://data-api.binance.vision"
 DEFAULT_CACHE = os.environ.get("PRICE_CACHE_PATH", "data/price_cache.json")
+KLINES_LIMIT = 1000  # trần nến/request của /api/v3/klines
+_DAY_MS = 86_400_000
 
 
 def _date_of(block_time: int) -> str:
@@ -82,22 +89,59 @@ def save_cache(prices: dict[str, dict[str, float]], path: str | Path = DEFAULT_C
     file.write_text(json.dumps(prices, indent=0, sort_keys=True), encoding="utf-8")
 
 
+def _retryable(exc: BaseException) -> bool:
+    """Retry lỗi transport, 429 (rate limit) và 5xx. KHÔNG retry 418 (IP đã bị ban —
+    gọi tiếp chỉ kéo dài ban) hay 4xx khác (451 vùng bị chặn, symbol sai…)."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status == 429 or status >= 500
+    return isinstance(exc, httpx.TransportError)
+
+
 @retry(
-    retry=retry_if_exception_type(httpx.HTTPError),
+    retry=retry_if_exception(_retryable),
     wait=wait_exponential(multiplier=2, min=4, max=60),
     stop=stop_after_attempt(4),
     before_sleep=before_sleep_log(_logger, logging.WARNING),
+    reraise=True,
 )
-def _fetch_coin(http: httpx.Client, api_base: str, coin: str, days: int) -> dict[str, float]:
-    response = http.get(
-        f"{api_base}/coins/{coin}/market_chart",
-        params={"vs_currency": "usd", "days": str(days), "interval": "daily"},
-    )
+def _get_klines(http: httpx.Client, api_base: str, params: dict[str, str]) -> list[list]:
+    response = http.get(f"{api_base}/api/v3/klines", params=params)
     response.raise_for_status()
-    series = {}
-    for ts_ms, price in response.json().get("prices", []):
-        date = datetime.fromtimestamp(ts_ms / 1000, tz=UTC).date().isoformat()
-        series[date] = float(price)
+    return response.json()
+
+
+def _fetch_symbol(
+    http: httpx.Client, api_base: str, pair: str, days: int, now_ms: int
+) -> dict[str, float]:
+    """Nến 1d của ``pair`` trong ``days`` ngày gần nhất → ``{date_iso: close}``.
+
+    Bỏ nến chưa đóng (ngày hiện tại — close chỉ là giá tạm thời) để cache không giữ
+    vĩnh viễn giá dở dang; ngày đó được forward-fill từ ngày trước.
+    """
+    series: dict[str, float] = {}
+    # neo theo 00:00 UTC → đúng ``days`` nến đã đóng (khớp điều kiện cache đủ)
+    start_ms = (now_ms // _DAY_MS - days) * _DAY_MS
+    while start_ms < now_ms:
+        rows = _get_klines(
+            http,
+            api_base,
+            {
+                "symbol": pair,
+                "interval": "1d",
+                "startTime": str(start_ms),
+                "limit": str(KLINES_LIMIT),
+            },
+        )
+        for row in rows:
+            open_ms, close, close_ms = int(row[0]), row[4], int(row[6])
+            if close_ms >= now_ms:
+                continue
+            date = datetime.fromtimestamp(open_ms / 1000, tz=UTC).date().isoformat()
+            series[date] = float(close)
+        if len(rows) < KLINES_LIMIT:
+            break
+        start_ms = int(rows[-1][0]) + _DAY_MS
     return series
 
 
@@ -107,21 +151,33 @@ def fetch_daily_prices(
     api_base: str = DEFAULT_API,
     timeout: float = 30.0,
     client: httpx.Client | None = None,
+    now_ms: int | None = None,
 ) -> PriceTable:
     """Fetch giá daily cho whitelist, merge vào cache, trả về PriceTable.
 
     ``days``: số ngày lịch sử cần (≥56 cho AC 8 tuần + margin). Coin nào fetch
-    fail (kể cả 429 free tier) → giữ giá cache cũ, KHÔNG crash ingestion —
+    fail (kể cả 429/418) → giữ giá cache cũ, KHÔNG crash ingestion —
     value_usd có thể 0/recompute lại từ amount_raw khi có giá (bronze immutable).
+    ``api_base`` trả 451 (chặn theo vùng) → tự chuyển sang ``MIRROR_API`` cho cả lượt.
     """
     cache = load_cache(cache_path)
     http = client or httpx.Client(timeout=timeout)
-    for symbol, coin in COINGECKO_IDS.items():
+    now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+    for symbol, pair in BINANCE_SYMBOLS.items():
         have = cache.get(symbol, {})
         if len(have) >= days:
             continue
         try:
-            series = _fetch_coin(http, api_base, coin, days)
+            try:
+                series = _fetch_symbol(http, api_base, pair, days, now_ms)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code != 451 or api_base == MIRROR_API:
+                    raise
+                _logger.warning(
+                    "%s trả 451 (chặn theo vùng) — chuyển sang %s", api_base, MIRROR_API
+                )
+                api_base = MIRROR_API
+                series = _fetch_symbol(http, api_base, pair, days, now_ms)
         except httpx.HTTPError as exc:
             _logger.warning(
                 "giá %s fetch fail (%s) — dùng cache cũ (%d ngày)", symbol, exc, len(have)
@@ -129,6 +185,5 @@ def fetch_daily_prices(
             continue
         # giữ giá cũ nếu fetch mới không phủ
         cache[symbol] = {**series, **have}
-        time.sleep(1.5)  # free tier ~ vài chục req/phút — pace nhẹ
     save_cache(cache, cache_path)
     return PriceTable(cache)

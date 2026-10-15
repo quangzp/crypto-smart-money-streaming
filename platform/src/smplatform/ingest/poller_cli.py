@@ -39,8 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--prices",
-        choices=("coingecko", "none"),
-        default=os.environ.get("PRICE_SOURCE", "coingecko"),
+        choices=("binance", "none"),
+        default=os.environ.get("PRICE_SOURCE", "binance"),
         help="'none' → mọi giá 0 (chỉ dùng cho dev offline)",
     )
     parser.add_argument("--price-days", type=int, default=90)
@@ -63,10 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.reset_state and os.path.exists(args.state_db):
         os.remove(args.state_db)
 
-    if args.prices == "coingecko":
-        prices = fetch_daily_prices(days=args.price_days)
-    else:
-        prices = PriceTable()
+    prices = fetch_daily_prices(days=args.price_days) if args.prices == "binance" else PriceTable()
 
     sink, dlq = sinks_from_env()
     poller = Poller(

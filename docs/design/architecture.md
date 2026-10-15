@@ -45,7 +45,7 @@ flowchart LR
     subgraph SRC["① Nguồn — Simulator (FastAPI · SQLite từ Etherscan V2)"]
         WS["Kênh đẩy real-time<br/><i>WS /v3/stream<br/>production: eth_subscribe newHeads/logs</i>"]
         API["Kênh kéo lịch sử<br/><i>GET /v3/transfers<br/>production: eth_getLogs</i>"]
-        PRICE["Giá thị trường<br/><i>CoinGecko API</i>"]
+        PRICE["Giá thị trường<br/><i>Binance API</i>"]
     end
 
     subgraph INGF["②a Thu thập NHANH — không lưu raw"]

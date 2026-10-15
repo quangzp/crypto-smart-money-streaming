@@ -15,7 +15,7 @@ Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canon
                                                               ▼
         Poller: /v1/head → per-address /v1/transfers (cursor)
           ├─ raw zone (gzip JSON, PVC /data/raw)      — audit + reprocess
-          ├─ quality gate: Transfer v1 + join giá daily CoinGecko → value_usd
+          ├─ quality gate: Transfer v1 + join giá daily Binance → value_usd
           │     ├─ hợp lệ ────────────► bronze (Delta/MinIO, partition date, append-only)
           │     │                      └► Kafka transfers.v1 (key=address, 12 partitions)
           │     ├─ contract creation ─► bronze + DLQ (ngoài pipeline nghiệp vụ)
@@ -55,10 +55,18 @@ Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canon
   `amount = amount_raw / 10^decimals` (Decimal); `value_usd = amount × price_usd`.
   Contract creation (to_address null): hợp lệ schema → bronze (history đầy đủ) + DLQ
   reason `contract_creation`, không vào topic chính (boundary §2.2 "tự quarantine").
-- **Giá** (`prices.py`): CoinGecko daily (4 coin whitelist), cache JSON trên PVC —
-  restart không refetch (tránh 429 free tier). Fetch fail → dùng cache cũ, **không
-  crash ingestion** (value_usd=0, recompute được từ amount_raw vì bronze immutable).
-  Stablecoin USDT/USDC fallback $1; ETH/WBTC forward-fill ngày gần nhất.
+- **Giá** (`prices.py`): Binance Spot API `GET /api/v3/klines` (`interval=1d`,
+  public, không cần API key) — giá ngày = **close** của nến daily (nến 1d mở 00:00
+  UTC, khớp ngày UTC của `block_time`). Map whitelist: ETH→`ETHUSDT`, WBTC→`BTCUSDT`
+  (WBTC neo 1:1 BTC), USDC→`USDCUSDT`; USDT = $1 (quote USDT coi ≈ USD). Một request
+  ≤1000 nến → 1 call/coin phủ đủ window. Cache JSON trên PVC — restart không refetch
+  (tránh 429 rate limit theo IP; bỏ qua 429 lặp lại → Binance trả 418 ban IP). Fetch
+  fail → dùng cache cũ, **không crash ingestion** (value_usd=0, recompute được từ
+  amount_raw vì bronze immutable). Stablecoin USDT/USDC fallback $1; ETH/WBTC
+  forward-fill ngày gần nhất; nến ngày hiện tại (chưa đóng) bị bỏ, không vào cache.
+  Base đổi qua env `BINANCE_API_BASE`; `api.binance.com` trả 451 (chặn theo vùng) →
+  tự chuyển sang mirror market data `data-api.binance.vision`. Retry backoff chỉ với
+  lỗi transport/429/5xx — 418 không retry.
 - **Bronze** (`bronze.py` từ T1.6): append-only Delta trên MinIO `s3://bronze/transfers`,
   partition `date` (UTC của block_time). Đọc lại bằng cả delta-rs lẫn Spark.
 - **Kafka** (`sink.py`): `kafka-python` idempotent producer, `acks=all`,
@@ -72,7 +80,7 @@ Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canon
 |---|---|---|
 | D1 | Pod→host qua `host.docker.internal:8000` | kind trên Docker Desktop: 172.18.0.1 là gateway của VM (không phải host Windows). `host.docker.internal` resolve được từ pod qua CoreDNS forward (verify 200 từ pod 2026-10-10). Cluster mới: `extraHosts` trong kind-config cho môi trường Linux. |
 | D2 | Topic `transfers.v1` = 12 partitions | AD7 (trần parallelism). Topic cũ 3 partitions → `--alter --partitions 12` (đã chạy trên cluster, chỉ tăng được). |
-| D3 | PVC `poller-data` (2Gi) cho /data | raw zone + watermark + price cache sống qua pod restart (emptyDir làm mất state + 429 CoinGecko). |
+| D3 | PVC `poller-data` (2Gi) cho /data | raw zone + watermark + price cache sống qua pod restart (emptyDir làm mất state + 429 Binance). |
 | D4 | Poller at-least-once, dedup phía consumer | đơn giản, đúng chuẩn streaming; bronze append + Kafka idempotent consumer = effectively-once ở sink (T2.3). |
 | D5 | Mock server lock sqlite connection | FastAPI threadpool dùng chung connection (`check_same_thread=False`) → query song song từng trả row null (đã bắt được qua DLQ!). Fix: `threading.Lock` quanh clock+fetch. |
 
