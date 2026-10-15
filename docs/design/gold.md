@@ -177,7 +177,7 @@ silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
   tái dùng ⇒ `provisional` và `final` tính bằng cùng code; khác biệt chỉ đến từ dữ liệu (websocket
   chưa chốt vs dữ liệu đã chốt, trễ, nhãn đổi, giá sửa) — nền tảng để reliability % có nghĩa.
 - **Window grid**: event tại τ góp vào mọi `start` trên lưới 60s với
-  `start ∈ (τ−600s, τ]` ⇒ ≤10 window/event; đủ để tái lập mọi cửa sổ trượt.
+  `start ∈ (τ−600s, τ]` ⇒ đúng 10 window/event (test: `test_netflow_event_joins_exactly_the_windows_that_contain_it`).
 - **Severity**: `z_score` null cho tới khi có `g_baseline` ⇒ chỉ băng tuyệt đối.
 
 ### 2.3. Đối soát và rút lại (T3.3c)

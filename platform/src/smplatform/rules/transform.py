@@ -143,8 +143,16 @@ def build_alerts(enriched_df: DataFrame, config: GoldConfig) -> tuple[DataFrame,
 
 
 def _window_starts(ts: Column, config: GoldConfig) -> Column:
-    """Event tại τ góp vào mọi start trên lưới step với start ∈ (τ−W, τ] ⇒ ≤ W/step start."""
-    lower = F.floor((ts - (config.window_seconds - 1)) / config.step_seconds) * config.step_seconds
+    """Event tại τ góp vào mọi start trên lưới step với start ∈ (τ−W, τ] ⇒ đúng W/step start.
+
+    Cửa sổ [start, start+W) chứa τ ⇔ start ≤ τ < start+W. Start nhỏ nhất là bội của step
+    LỚN HƠN τ−W: ``floor((τ−W)/step)·step + step``. (Bản cũ lấy ``floor((τ−W+1)/step)·step``
+    thấp hơn một bước khi τ không nằm đúng lưới ⇒ gán nhầm vào cửa sổ không chứa τ.)
+    """
+    lower = (
+        F.floor((ts - config.window_seconds) / config.step_seconds) * config.step_seconds
+        + config.step_seconds
+    )
     upper = F.floor(ts / config.step_seconds) * config.step_seconds
     return F.explode(F.sequence(lower, upper, F.lit(config.step_seconds))).alias("window_start_ts")
 

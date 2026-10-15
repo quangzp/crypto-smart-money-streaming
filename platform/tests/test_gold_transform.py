@@ -218,3 +218,32 @@ def test_gold_publishes_final_to_postgres(gold_env, pg):
     with pg.cursor() as cur:
         cur.execute("SELECT alert_id, updated_at FROM alerts ORDER BY alert_id")
         assert cur.fetchall() == before
+
+
+def _flow_df(spark, rows):
+    """DataFrame đã enrich tối thiểu cho ``build_netflow``: (từ_entity, đến_entity, giá trị, ts)."""
+    return spark.createDataFrame(
+        rows,
+        "from_entity_key string, from_entity_type string, to_entity_key string,"
+        " to_entity_type string, token_symbol string, value_usd double, block_time long",
+    )
+
+
+@pytest.mark.parametrize("ts", [1_000_007, 1_000_020, 1_000_059, 1_000_060, 1_000_600])
+def test_netflow_event_joins_exactly_the_windows_that_contain_it(spark, ts):
+    """Cửa sổ trượt [start, start+W): sự kiện tại ts thuộc đúng W/step cửa sổ, và MỌI cửa sổ
+    nó thuộc phải chứa nó (ts ∈ [start, start+W)) — kể cả khi ts không nằm đúng lưới."""
+    from smplatform.rules.schema import load_config
+    from smplatform.rules.transform import build_netflow
+
+    config = load_config(GOLD_CONFIG)
+    step, window = config.step_seconds, config.window_seconds
+    df = _flow_df(spark, [("Jump", "FUND_MM", "Binance", "CEX", "USDT", 100.0, ts)])
+    rows = [r.asDict() for r in build_netflow(df, config).collect()]
+    out = [r for r in rows if r["entity_key"] == "Jump"]
+    assert len(out) == window // step, "mỗi sự kiện thuộc đúng W/step cửa sổ"
+    for row in out:
+        start = row["window_start_ts"]
+        assert start % step == 0
+        assert start <= ts < start + window, f"cửa sổ {start} không chứa ts={ts}"
+        assert row["outflow_usd"] == 100.0 and row["tx_out_count"] == 1
