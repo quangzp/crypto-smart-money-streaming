@@ -195,3 +195,26 @@ def test_gold_batch_recompute_is_idempotent(spark, gold_env, tmp_path):
 
 def _sorted(rows: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda r: json.dumps(r, sort_keys=True, default=str))
+
+
+def test_gold_publishes_final_to_postgres(gold_env, pg):
+    """Gold thật (Spark) → Postgres: ``final`` khớp bảng Delta; publish lại không đổi."""
+    from smplatform.batch.gold.publish import publish_gold
+
+    gold_uri = gold_env["gold_uri"]
+    sent = publish_gold(pg, gold_uri)
+    for name in ("alerts", "netflow", "netflow_by_token"):
+        assert sent[name] == len(_rows(str(Path(gold_uri) / name))), name
+    with pg.cursor() as cur:
+        cur.execute("SELECT alert_id, severity, signal_state FROM alerts ORDER BY severity")
+        alerts = cur.fetchall()
+        assert [(a["severity"], a["signal_state"]) for a in alerts] == [
+            ("CRITICAL", "final"),
+            ("HIGH", "final"),
+        ]
+        cur.execute("SELECT alert_id, updated_at FROM alerts ORDER BY alert_id")
+        before = cur.fetchall()
+    publish_gold(pg, gold_uri)
+    with pg.cursor() as cur:
+        cur.execute("SELECT alert_id, updated_at FROM alerts ORDER BY alert_id")
+        assert cur.fetchall() == before
