@@ -25,9 +25,12 @@ import pytest
 from deltalake import DeltaTable
 from deltalake.exceptions import TableNotFoundError
 
+from smplatform.batch.prices.job import build_price_rows, write_prices
+from smplatform.ingest.prices import PriceTable
+
 pytestmark = [pytest.mark.spark_slow]
 
-FIXTURES = Path(__file__).parent / "fixtures" / "transfer_v1"
+FIXTURES = Path(__file__).parent / "fixtures" / "transfer_raw"
 KILL_TIMEOUT_S = 20
 JOB_TIMEOUT_S = 300
 POLL_INTERVAL_S = 0.5
@@ -35,7 +38,7 @@ POLL_INTERVAL_S = 0.5
 
 def _compact(raw: str) -> str:
     """1 file = 1 record: file-stream tách theo dòng nên payload phải 1 dòng
-    (đúng dạng compact JSON của một message Transfer v1)."""
+    (đúng dạng compact JSON của một bản ghi gốc Data API)."""
     return json.dumps(json.loads(raw), separators=(",", ":"))
 
 
@@ -128,6 +131,11 @@ def test_kill9_restart_recovers_exactly_once(tmp_path) -> None:
     quarantine = (tmp_path / "quarantine").as_posix()
     expected_keys, invalid_payload = _seed_synthetic_source(source_dir)
     assert len(expected_keys) == 4
+    prices_uri = (tmp_path / "prices_daily").as_posix()
+    write_prices(
+        build_price_rows(PriceTable({"ETH": {"2024-09-25": 2600.0}, "WBTC": {"2024-09-25": 6e4}})),
+        prices_uri,
+    )
 
     env = _job_env(Path(__file__).parents[1] / "src")
     base_args = [
@@ -137,6 +145,8 @@ def test_kill9_restart_recovers_exactly_once(tmp_path) -> None:
         source_dir.as_posix(),
         "--silver-uri",
         silver_uri,
+        "--prices-uri",
+        prices_uri,
         "--checkpoint-uri",
         checkpoint,
         "--quarantine-uri",

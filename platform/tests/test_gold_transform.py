@@ -17,15 +17,14 @@ giá:
 from __future__ import annotations
 
 import json
-from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from deltalake import DeltaTable
 
 from smplatform.batch.gold.job import run_gold_batch
-from smplatform.batch.silver.schema import classify, parse_json
 from smplatform.batch.silver.sink import write_batch
+from smplatform.rules.quality import PRICES_SCHEMA, classify, parse_raw
 from smplatform.rules.schema import load_config, load_registry
 
 REPO_ROOT = Path(__file__).parents[2]
@@ -35,35 +34,13 @@ EXPECTED_OUTPUTS = REPO_ROOT / "config" / "expected_outputs.json"
 SYNTHETIC_STREAM = REPO_ROOT / "config" / "synthetic_stream.jsonl"
 
 
-def _transfer_v1(row: dict) -> str:
-    """Bản ghi Data API → Transfer v1 như quality gate sinh ra (USDT giá 1.0)."""
-    amount = Decimal(row["amount_raw"]) / (Decimal(10) ** row["decimals"])
-    record = {
-        "schema_version": "v1",
-        "tx_hash": row["tx_hash"],
-        "log_index": row["log_index"],
-        "block_number": row["block_number"],
-        "block_time": row["block_time"],
-        "from_address": row["from_address"],
-        "to_address": row["to_address"],
-        "token_symbol": row["token_symbol"],
-        "token_address": row["token_address"],
-        "amount": str(amount),
-        "amount_raw": row["amount_raw"],
-        "price_usd": 1.0,
-        "value_usd": float(amount),
-        "source": "synthetic",
-    }
-    return json.dumps(record, separators=(",", ":"))
-
-
 def _key(row: dict) -> str:
     return f"{row['tx_hash']}:{row['log_index']}"
 
 
 @pytest.fixture(scope="module")
 def gold_env(spark, tmp_path_factory):
-    """Seed silver bằng đường làm sạch (classify → write_batch) rồi chạy gold batch."""
+    """Seed silver bằng đường kiểm tra + giá (parse_raw → classify → write_batch), chạy gold."""
     rows = [json.loads(line) for line in SYNTHETIC_STREAM.read_text(encoding="utf-8").splitlines()]
     expected = json.loads(EXPECTED_OUTPUTS.read_text(encoding="utf-8"))
     by_key = {_key(row): row for row in rows}
@@ -81,10 +58,13 @@ def gold_env(spark, tmp_path_factory):
             tagged.setdefault(key, []).append(by_key[_key(tag)])
     tmp = tmp_path_factory.mktemp("gold")
     silver_uri = str(tmp / "silver")
-    batch_df = parse_json(
-        spark.createDataFrame([(_transfer_v1(row),) for row in rows], "payload string")
+    batch_df = parse_raw(
+        spark.createDataFrame(
+            [(json.dumps(row, separators=(",", ":")),) for row in rows], "payload string"
+        )
     )
-    silver_df, quarantine_df = classify(batch_df)
+    # kịch bản synthetic chỉ dùng USDT ⇒ stablecoin = 1.0, không cần dòng trong bảng giá
+    silver_df, quarantine_df = classify(batch_df, spark.createDataFrame([], PRICES_SCHEMA))
     write_batch(spark, silver_df, quarantine_df, silver_uri, str(tmp / "quarantine"))
 
     gold_uri = str(tmp / "gold")

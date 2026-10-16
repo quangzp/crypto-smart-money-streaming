@@ -110,3 +110,13 @@ def test_amount_is_exact_decimal(spark, amount_raw, decimals, expected) -> None:
     raw.update(amount_raw=amount_raw, decimals=decimals)
     silver, _ = classify(_payloads(spark, [json.dumps(raw)]), _prices(spark))
     assert silver.first()["amount"] == Decimal(expected)
+
+
+def test_empty_payload_is_missing_fields_and_duplicates_survive_classify(spark) -> None:
+    """Payload rỗng không corrupt mà thiếu mọi field; classify giữ bản trùng (dedup ở sink)."""
+    raw = (FIXTURES / "valid" / "usdt_cex_dump.json").read_text(encoding="utf-8")
+    silver, quarantine = classify(_payloads(spark, ["", raw, raw]), _prices(spark))
+    assert silver.count() == 2
+    assert [(r["reason"], r["payload"]) for r in quarantine.collect()] == [
+        ("missing_required_field", "")
+    ]

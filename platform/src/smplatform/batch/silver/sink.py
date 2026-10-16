@@ -8,7 +8,8 @@ sau crash (checkpoint chưa commit) không sinh row trùng:
 - quarantine: MERGE ``quarantine_key = sha2(payload)`` — record hỏng phản chiếu
   payload gốc nên key ổn định qua replay.
 
-Cả hai bảng Delta, cùng một ``foreachBatch``; partition silver theo ``date``.
+Cả hai bảng Delta, cùng một ``foreachBatch``; partition silver theo ``date``. Kiểm tra + gắn giá
+dùng bộ luật chung ``rules.quality`` (bảng giá ``prices_daily`` đọc một lần khi job khởi động).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from collections.abc import Callable
 from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession
 
-from smplatform.batch.silver.schema import SILVER_SCHEMA, classify, parse_json
+from smplatform.rules.quality import SILVER_SCHEMA, classify, parse_raw
 
 
 def merge_insert(target: DeltaTable, batch: DataFrame, keys: str | list[str]) -> None:
@@ -59,11 +60,15 @@ def make_batch_writer(
     spark: SparkSession,
     silver_uri: str,
     quarantine_uri: str,
+    prices: DataFrame,
 ) -> Callable[[DataFrame, int], None]:
-    """Trả về hàm foreachBatch(batch_df, batch_id) cho writeStream."""
+    """Trả về hàm foreachBatch(batch_df, batch_id) cho writeStream.
+
+    ``prices``: bảng giá ngày (``PRICES_SCHEMA``) — đọc/cache một lần ở phía gọi.
+    """
 
     def _write(batch_df: DataFrame, batch_id: int) -> None:
-        silver_df, quarantine_df = classify(parse_json(batch_df))
+        silver_df, quarantine_df = classify(parse_raw(batch_df), prices)
         rows = silver_df.cache().count()
         quarantined = quarantine_df.cache().count()
         if rows or quarantined:
