@@ -67,20 +67,29 @@ $env:MINIO_ENDPOINT = "http://localhost:9000"      # kèm scheme (delta-rs); m�
 ```
 
 ```powershell
-# 3.3 Batch ingest — /v3/transfers tới head − N → raw zone + bronze (không Kafka)
+# 3.3 Batch ingest (landing) — /v3/transfers tới head − N → raw zone (không lọc, không Kafka)
 # --start-block chỉ cần ở lần chạy đầu của một --stream (sau đó con trỏ nằm trong Postgres).
 python -m smplatform.ingest.batch_ingest_cli --stream transfers_v3 --start-block 25706193 `
-  --api-base-url http://localhost:8000 --bronze-uri s3://bronze/transfers --raw-uri s3://raw `
+  --api-base-url http://localhost:8000 --raw-uri s3://raw `
   --confirmations 2 --range-blocks 1000          # bỏ --once ⇒ chạy liên tục mỗi --interval giây
 ```
 
 ```powershell
-# 3.4 Silver — đọc bronze tăng dần → làm sạch + dedup (checkpoint trên MinIO), trong container Java 17.
+# 3.3b Loader raw → bronze v2 — mỗi dải `done` được nạp một lần (bảng Postgres bronze_loads); giữ mọi bản ghi
+python -m smplatform.ingest.bronze_loader_cli --stream transfers_v3 `
+  --raw-uri s3://raw --bronze-uri s3://bronze/transfers --once
+
+# 3.3c Bảng giá ngày prices_daily (Binance, có cache) — silver join để tính value_usd; chạy lại khi sửa giá
+python -m smplatform.batch.prices.job --prices-uri s3://gold/prices_daily --days 90
+```
+
+```powershell
+# 3.4 Silver — đọc bronze v2 tăng dần → kiểm tra (rules/quality.py) + gắn giá + dedup (checkpoint trên MinIO), trong container Java 17.
 # Lần đầu Spark tải jar Delta + hadoop-aws từ Maven (~300MB) vào volume ivy-cache; các lần sau dùng lại.
 # Spark UI: http://localhost:4040 trong lúc job chạy.
 docker compose -f docker-compose.dev.yml --profile jobs run --rm --service-ports spark-job `
   -m smplatform.batch.silver.job --source-uri s3://bronze/transfers `
-  --silver-uri s3://silver/transfers --checkpoint-uri s3://silver/checkpoints/silver `
+  --prices-uri s3://gold/prices_daily --silver-uri s3://silver/transfers --checkpoint-uri s3://silver/checkpoints/silver `
   --quarantine-uri s3://silver/quarantine --available-now
 ```
 
@@ -103,11 +112,13 @@ python -m smplatform.batch.gold.publish --gold-uri s3://gold
 | Chặng | Kiểm tra | Kỳ vọng |
 |---|---|---|
 | Data API | `GET http://localhost:8000/v3/head` | `head_block` tăng theo speed (loop bật ⇒ vượt `max_block`, `replay_epoch` tăng) |
-| Batch ingest | log `lượt xong: {...} \| chốt tới N` · tùy chọn `INGEST_METRICS_PORT` + `curl /metrics` | `chốt tới` = `head − N`; `sm_ingest_backlog_blocks` về 0; `sm_ingest_rejected_total{reason}` |
+| Batch ingest | log `lượt xong: {...} \| chốt tới N` · tùy chọn `INGEST_METRICS_PORT` + `curl /metrics` | `chốt tới` = `head − N`; `sm_ingest_backlog_blocks` về 0; `sm_ingest_transfers_fetched_total` |
 | Con trỏ | `select status, count(*), max(to_block) from ingest_ranges where stream='transfers_v3' group by 1` | mọi dải `done`, `max(to_block)` = `head − N`; `attempts > 1` = dải làm lại |
 | Raw zone | MinIO console http://localhost:9001 → `raw/transfers_v3/{from}-{to}/page-NNNNN.json.gz` | 1 file/trang; fetch lại ghi đè cùng đường dẫn |
-| Bronze | MinIO console → `bronze/transfers` | có `_delta_log` + partition `date=`; có thể có row trùng khi dải làm lại |
-| Silver | log `[silver-sink] batch_id=… rows=… quarantined=…` · snippet §4.1 | số row = số `dedup_key` duy nhất của bronze; quarantine trống nếu bronze đã qua gate |
+| Loader → bronze | log `[bronze-loader] {'ranges': …, 'pages': …, 'rows': …}` · bảng `bronze_loads` | số dòng bronze = số transfer API trả về (kể cả bản hỏng); chạy lại → `rows: 0` |
+| Bronze | MinIO console → `bronze/transfers` | có `_delta_log` + partition `date=` (`unknown` nếu thiếu `block_time`); có thể có row trùng khi nạp lại |
+| Giá | log `[prices-daily] rows=… dates=… written=0/1` | `written = 0` khi chạy lại không đổi |
+| Silver | log `[silver-sink] batch_id=… rows=… quarantined=…` · snippet §4.1 | số row = số `dedup_key` duy nhất của bronze trừ bản hỏng/thiếu giá; quarantine = các bản hỏng kèm lý do (`select reason, count(*)`) |
 | Label registry | log `[label-registry] {'registry_current': …, 'registry_deposit': …, 'registry_written': 0/1}` | `registry_written = 0` khi chạy lại không đổi gì; synthetic ③: ví trung gian thành `Binance deposit` |
 | Gold | log `[gold-batch] alerts=… netflow=… netflow_by_token=… {suppressed…}` | synthetic: ① `alerts` CRITICAL (Jump → Binance, $5M) · ② `suppressed_same_entity=1` · ③ CRITICAL (Jump → Binance deposit) · ④ HIGH + `netflow` ±1.5M/−1.2M |
 | Kho phục vụ | `select signal_state, count(*) from alerts group by 1` (cũng `netflow`) | toàn `final`; publish lại không đổi dòng nào (`updated_at` giữ nguyên) |

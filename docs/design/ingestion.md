@@ -4,8 +4,10 @@
 > Hợp đồng biên giới: `boundary-contract.md` v2.0. Cập nhật: 2026-10-10.
 >
 > **2026-10-15:** poller REST v1 đã **gỡ**, thay bằng **batch ingest** `/v3/transfers` tới `head − N` →
-> raw zone + bronze, không Kafka (T3.0b — §3). **Listener real-time** (`WS /v3/stream` → gate → Kafka,
-> không raw — T3.0d) chưa làm (`architecture.md` §10.5). K8s dời về Phase 4 — các mục nhắc pod/PVC/`kubectl`
+> raw zone, không Kafka (T3.0b — §3). **2026-10-16 (T3.0g):** bỏ quality gate ở ingest — batch ingest
+> chỉ *landing* vào raw; bronze suy ra từ raw (loader), kiểm tra + giá làm ở silver (`rules/quality.py`).
+> **Listener real-time** (`WS /v3/stream` → Kafka, **chỉ chuyển tiếp**, không gate, không raw — T3.0d)
+> chưa làm (`architecture.md` §10.5). K8s dời về Phase 4 — các mục nhắc pod/PVC/`kubectl`
 > (D1, D3, §5, §6) áp dụng lại ở T4.0b, manifest tại commit `9dffb0f`.
 
 ## 1. Tổng quan đường dữ liệu
@@ -16,13 +18,15 @@ Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canon
                                           Mock Data API v3 (uvicorn :8000, host)
                                                               │ HTTP GET /v3/head · /v3/transfers (khoảng block, cursor)
                                                               ▼
-        Batch ingest: target = head − N → claim dải block (lease Postgres)
-          ├─ raw zone (gzip JSON, s3://raw/transfers_v3/…)  — audit + reprocess, ghi đè khi fetch lại
-          ├─ quality gate: Transfer v1 + join giá daily Binance → value_usd
-          │     ├─ hợp lệ ────────────► bronze (Delta/MinIO, partition date, append-only, có thể trùng)
-          │     ├─ contract creation ─► bronze (đếm lý do riêng)
-          │     └─ sai schema ────────► bỏ + log + metric lý do (gốc còn ở raw zone)
-          └─ complete dải SAU khi ghi bronze (at-least-once) — Kafka KHÔNG tham gia
+        Batch ingest (landing): target = head − N → claim dải block (lease Postgres)
+          ├─ raw zone (gzip JSON, s3://raw/transfers_v3/…)  — response gốc, ghi đè khi fetch lại
+          └─ complete dải SAU khi ghi xong mọi trang (at-least-once) — Kafka KHÔNG tham gia
+                          │ (dải `done` trong Postgres)
+                          ▼
+        Loader raw → bronze (bronze_loader.py, bảng bronze_loads)
+          └─ bronze v2: 1 dòng / transfer, payload JSON gốc + metadata trang nguồn — KHÔNG lọc, KHÔNG gắn giá
+                          ▼
+        Silver job (Spark): rules/quality.py (13 luật + join prices_daily) → silver | quarantine
 ```
 
 ## 2. Backfill (Bài 1)
@@ -53,7 +57,7 @@ của block dày hơn `limit`).
 - **Vòng đời một lượt** (`batch_ingest.py`, `BatchIngestWorker.run_once`): `/v3/head` → `target = head − N`
   (`BATCH_CONFIRMATIONS`, mặc định 2 — **không bao giờ đọc vượt**) → `claim` từng dải block (mặc định 1.000
   block) → với mỗi trang `/v3/transfers` (cursor khóa tổng, `limit` ≤ 5.000): lưu response gốc vào raw
-  zone → qua quality gate → gom bronze → `write_bronze` **một lần cho cả dải** → `complete`.
+  zone → hết trang của dải thì `complete`. Không lọc, không gắn giá, không ghi bronze (T3.0g).
 - **API client** (`api.py`): httpx + tenacity + **circuit breaker** (5 lỗi liên tiếp → mở, half-open sau 30s);
   kiểm `schema_version` theo endpoint. Nguồn chết giữa lượt → lượt lỗi, log + thử lại ở lượt sau.
 - **Con trỏ + lease** (`ranges.py`): Postgres `ingest_streams(stream, start_block)` + `ingest_ranges(stream,
@@ -62,14 +66,22 @@ của block dày hơn `limit`).
   `max(to_block)+1` dưới advisory lock → **nhiều worker song song an toàn** (chuẩn bị HPA, T3.5). Con trỏ đã
   chốt `committed_through()` = block lớn nhất sao cho mọi dải từ `start_block` đã `done` liên tục.
   `start_block` bất biến sau lần chạy đầu của một `--stream`. `InMemoryRangeStore` cho test.
-- **At-least-once:** `complete` SAU khi ghi bronze. Worker chết giữa chừng → lease hết hạn → dải được làm lại;
-  bronze **có thể trùng**, silver dedup theo `dedup_key`. (Kiểm thật: kill -9 giữa lượt → dải bị cắt được
-  làm lại, `attempts = 2`, bronze đủ khóa.)
-- **Quality gate** (`gate.py`): raw dict → Transfer v1 (`parse_transfer`, schema chặt). `amount = amount_raw /
-  10^decimals` (Decimal); `value_usd = amount × price_usd`. Contract creation (`to_address` null): hợp lệ
-  schema → **vẫn ghi bronze** (history đầy đủ), đếm lý do riêng. Bản sai schema: bỏ + log 1 dòng + metric
-  `sm_ingest_rejected_total{reason}` (label chỉ lấy loại lý do — `invalid` / `contract_creation`; chi tiết ở
-  log); bản gốc còn trong raw zone (chạy lại gate: T3.4). Không DLQ.
+- **At-least-once:** `complete` SAU khi ghi xong mọi trang raw của dải. Worker chết giữa chừng → lease hết hạn
+  → dải được làm lại và ghi đè cùng đường dẫn raw (không sinh bản trùng ở raw). (Kiểm thật: kill -9 giữa
+  lượt → dải bị cắt được làm lại, `attempts = 2`.)
+- **Không còn quality gate ở ingest** (chốt 2026-10-16, T3.0g): mọi bản ghi — kể cả bản hỏng và contract
+  creation — vào raw → bronze nguyên trạng. Kiểm tra chất lượng, `amount`, gắn giá và quarantine làm ở **silver**
+  bằng `rules/quality.py` (một bộ luật dùng chung với luồng Real-time). Hệ quả: không mất bản ghi (1.384 bản trước
+  đây bị gate bỏ nay nằm trong quarantine kèm lý do), sửa luật/giá chỉ cần dựng lại bronze/silver (không còn
+  công cụ "chạy lại gate").
+- **Loader raw → bronze** (`bronze_loader.py`, `bronze_loader_cli.py`): lấy các dải `done` trong `ingest_ranges`
+  chưa có trong bảng Postgres `bronze_loads(stream, from_block, to_block, pages, rows)`, đọc các trang raw của
+  dải, tách mảng `transfers` thành **bronze v2** — `payload` (JSON gốc của phần tử), cột typed best-effort
+  (`tx_hash`, `log_index`, `block_number`, `block_time`, null nếu sai kiểu), metadata `source_from_block`,
+  `source_to_block`, `source_page`, `record_index`, partition `date` (`unknown` nếu không có `block_time`). Trang
+  không parse được → một dòng `record_index = -1`, `payload` = nội dung trang. Ghi bronze **một lần cho mỗi dải**
+  rồi mới đánh dấu đã nạp (at-least-once; chết giữa chừng → bronze có thể trùng, silver dedup theo `dedup_key`).
+  Dựng lại bronze: `--bronze-uri` mới, hoặc xoá dòng `bronze_loads` của stream + bảng bronze rồi chạy lại.
 - **Raw zone** (`rawzone.py`): response gốc gzip, đường dẫn **deterministic**
   `transfers_v3/{from}-{to}/page-{n:05d}.json.gz` → fetch lại ghi đè cùng file (không sinh file thừa); root là
   thư mục local hoặc `s3://raw` (MinIO, qua `pyarrow.fs`, cùng biến `MINIO_*` với bronze).
@@ -79,21 +91,22 @@ của block dày hơn `limit`).
   (WBTC neo 1:1 BTC), USDC→`USDCUSDT`; USDT = $1 (quote USDT coi ≈ USD). Một request
   ≤1000 nến → 1 call/coin phủ đủ window. Cache JSON trên PVC — restart không refetch
   (tránh 429 rate limit theo IP; bỏ qua 429 lặp lại → Binance trả 418 ban IP). Fetch
-  fail → dùng cache cũ, **không crash ingestion** (value_usd=0, recompute được từ
-  amount_raw vì bronze immutable). Stablecoin USDT/USDC fallback $1; ETH/WBTC
+  fail → dùng cache cũ, **không crash** job giá (T3.0g: giá không còn gắn ở ingest mà ở silver
+  qua bảng `prices_daily`, `batch/prices/job.py`; thiếu giá ⇒ silver quarantine `missing_price`). Stablecoin USDT/USDC fallback $1; ETH/WBTC
   forward-fill ngày gần nhất; nến ngày hiện tại (chưa đóng) bị bỏ, không vào cache.
   Base đổi qua env `BINANCE_API_BASE`; `api.binance.com` trả 451 (chặn theo vùng) →
   tự chuyển sang mirror market data `data-api.binance.vision`. Retry backoff chỉ với
   lỗi transport/429/5xx — 418 không retry.
-- **Bronze** (`bronze.py` từ T1.6): append-only Delta trên MinIO `s3://bronze/transfers`, partition `date`
-  (UTC của block_time). Đọc lại bằng cả delta-rs lẫn Spark; là **nguồn của silver** (streaming.md).
+- **Bronze** (`bronze.py` từ T1.6, schema v2 từ T3.0g): append-only Delta trên MinIO `s3://bronze/transfers`,
+  partition `date` (UTC của block_time). Đọc lại bằng cả delta-rs lẫn Spark; là **nguồn của silver** (streaming.md).
 - **Kafka** (`sink.py`): `kafka-python` idempotent producer, `acks=all` — chỉ còn dùng cho **listener
   real-time** (T3.0d, luồng Real-time). Batch ingest không đụng Kafka.
-- **Metrics** (`metrics.py`): `sm_ingest_*` — `rejected_total{reason}`, `bronze_rows`, `pages`, `ranges_done`,
+- **Metrics** (`metrics.py`): `sm_ingest_*` — `transfers_fetched`, `pages`, `ranges_done`,
   `range_retries`, `api_errors{kind}`, `range_duration_seconds`, `head_block`, `committed_block`,
   `backlog_blocks` (= `head − N` − con trỏ: tín hiệu scale HPA). Bật HTTP `/metrics` bằng `INGEST_METRICS_PORT`.
 - **Cấu hình:** `API_BASE_URL`, `BATCH_CONFIRMATIONS`, `BATCH_RANGE_BLOCKS`, `BATCH_START_BLOCK`,
-  `BATCH_STREAM`, `BATCH_LEASE_SECONDS`, `BRONZE_URI`, `RAW_ZONE_URI`, `POSTGRES_DSN`, `MINIO_*`, `PRICE_SOURCE`.
+  `BATCH_STREAM`, `BATCH_LEASE_SECONDS`, `RAW_ZONE_URI`, `POSTGRES_DSN`, `MINIO_*` (loader thêm `BRONZE_URI`;
+  job giá `PRICES_URI`).
 
 > Các mục §4–§7 bên dưới là lịch sử T2.1 (poller v1 + backfill) — giữ nguyên làm bằng chứng quyết định.
 

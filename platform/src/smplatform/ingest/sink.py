@@ -2,8 +2,8 @@
 
 ``TransfersSink`` là Protocol để test thay bằng fake mà không cần broker.
 Kafka sink produce at-least-once: consumer dedup theo ``dedup_key`` ở tầng
-sink (AD2 foreachBatch idempotent). Bản ghi bị quality gate loại không đi qua
-sink — listener bỏ + log + metric (architecture.md §3, chốt 2026-10-14).
+sink (AD2 foreachBatch idempotent). Listener chỉ chuyển tiếp bản ghi gốc, không
+gate (architecture.md §3, chốt 2026-10-16): kiểm tra ở job stream (``rules/quality.py``).
 """
 
 from __future__ import annotations

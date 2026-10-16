@@ -1,6 +1,6 @@
-"""Raw zone — lưu response Data API thô (gzip JSON) trước khi qua gate.
+"""Raw zone — lưu response Data API thô (gzip JSON), bước landing của batch ingest.
 
-Mục đích: reprocess khi transform/gate đổi mà không phụ thuộc nguồn; audit
+Mục đích: dựng lại bronze khi loader/luật đổi mà không phụ thuộc nguồn; audit
 (mỗi file = 1 lần fetch). Root là thư mục local (dev/test) hoặc ``s3://raw`` (MinIO,
 cấu hình bằng cùng biến ``MINIO_*`` với bronze).
 

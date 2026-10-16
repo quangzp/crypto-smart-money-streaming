@@ -1,4 +1,4 @@
-"""Bronze layer — Delta Lake trên MinIO (AD3), partition theo ``date`` (T1.6).
+"""Bronze layer — Delta Lake trên MinIO (AD3), partition theo ``date`` (T1.6; schema v2 từ T3.0g).
 
 Ghi theo Delta protocol chuẩn nên cả delta-rs (đường util này) lẫn Spark (T2.3
 streaming, T2.4 batch) đọc được cùng một bảng. Bronze immutable: chỉ append,
@@ -18,30 +18,7 @@ import pyarrow as pa
 import pyarrow.dataset as pads
 from deltalake import DeltaTable, write_deltalake
 
-from smplatform.contracts.transfer import Transfer, parse_transfer
-
 BRONZE_PARTITION_COLUMN = "date"
-
-BRONZE_ARROW_SCHEMA = pa.schema(
-    [
-        ("schema_version", pa.string()),
-        ("tx_hash", pa.string()),
-        ("log_index", pa.int64()),
-        ("block_number", pa.int64()),
-        ("block_time", pa.int64()),
-        ("from_address", pa.string()),
-        ("to_address", pa.string()),
-        ("token_symbol", pa.string()),
-        ("token_address", pa.string()),
-        ("amount", pa.decimal128(38, 18)),
-        ("amount_raw", pa.string()),
-        ("price_usd", pa.float64()),
-        ("value_usd", pa.float64()),
-        ("source", pa.string()),
-        ("date", pa.string()),
-    ]
-)
-
 
 # Bronze v2 (2026-10-16): suy ra từ raw zone, 1 dòng / transfer, KHÔNG lọc — bản hỏng vẫn giữ để
 # silver đưa vào quarantine. ``payload`` = JSON của phần tử như Data API trả về; cột typed là
@@ -105,18 +82,6 @@ def _typed(fields: dict) -> dict:
     }
 
 
-def bronze_record(transfer: Transfer) -> dict[str, Any]:
-    """Transfer v1 → row bronze; ``date`` là ngày UTC suy ra từ ``block_time``."""
-    record = transfer.model_dump()
-    record["date"] = datetime.fromtimestamp(transfer.block_time, tz=UTC).date().isoformat()
-    return record
-
-
-def parse_records(raws: Iterable[str | bytes]) -> list[dict[str, Any]]:
-    """Parse + validate chuỗi JSON qua contract; row sai schema bị từ chối kèm lý do."""
-    return [bronze_record(parse_transfer(raw)) for raw in raws]
-
-
 def storage_options_from_env(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
     """delta-rs storage options cho MinIO/S3 từ env; None → local FS (dev/test)."""
     environ = os.environ if env is None else env
@@ -142,7 +107,7 @@ def write_bronze(
     *,
     storage_options: Mapping[str, str] | None = None,
     mode: str = "append",
-    schema: pa.Schema = BRONZE_ARROW_SCHEMA,
+    schema: pa.Schema = BRONZE_V2_SCHEMA,
 ) -> int:
     """Ghi rows vào bảng bronze, tự tạo bảng + partition lần đầu. Trả về số row."""
     rows = list(records)
@@ -176,6 +141,6 @@ def read_bronze(
     return dt.to_pyarrow_dataset().to_table(filter=expr).to_pylist()
 
 
-def bronze_sort_key(record: Mapping[str, Any]) -> tuple[int, int, str]:
-    """Thứ tự deterministic khi so sánh: (block_number, log_index, tx_hash)."""
-    return (record["block_number"], record["log_index"], record["tx_hash"])
+def bronze_sort_key(record: Mapping[str, Any]) -> tuple[int, int, int]:
+    """Thứ tự deterministic khi so sánh: (dải nguồn, trang, vị trí trong trang)."""
+    return (record["source_from_block"], record["source_page"], record["record_index"])

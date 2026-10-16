@@ -3,8 +3,8 @@
 
 Nguồn: giá đóng cửa nến 1d của Binance qua ``ingest/prices.py::fetch_daily_prices`` (có cache JSON).
 Bảng gồm mọi (token whitelist, ngày) trong khoảng có giá, mỗi ô = ``PriceTable.price`` của ngày đó
-— tức đã forward-fill, stablecoin thiếu ngày = 1.0, giống hệt cách quality gate cũ gắn giá. Token
-không có giá nào (``price = 0``) không có dòng ⇒ silver đưa bản ghi vào quarantine
+— tức đã forward-fill, stablecoin thiếu ngày = 1.0, giống hệt cách gate cũ (đã gỡ) gắn giá lúc
+ingest. Token không có giá nào (``price = 0``) không có dòng ⇒ silver đưa bản ghi vào quarantine
 ``missing_price``.
 
 Ghi đè nguyên khối (delta-rs, không cần JVM) và **chỉ ghi khi nội dung đổi**. Sửa giá ⇒ chạy lại job

@@ -104,6 +104,14 @@ Ghi bởi batch, đọc bởi **driver** của Spark Streaming lúc khởi độ
 - **Cấm stream-static join** với các bảng này (Delta đọc lại bảng tĩnh mỗi micro-batch).
 - Batch chết → stream dùng bản gần nhất; độ trễ nhãn 10–15 phút được đối soát (§2.3) sửa lại.
 
+### 1B.0. `prices_daily` — giá ngày, silver join để tính `value_usd` *(T3.0g — đã code 2026-10-16: `batch/prices/job.py`)*
+
+Bảng tham chiếu (token whitelist × ngày UTC): `token_symbol, date, price_usd`. Nguồn: giá đóng cửa nến 1d Binance
+(`ingest/prices.py`, có cache JSON); mỗi ô là `PriceTable.price` của ngày đó — đã forward-fill, stablecoin thiếu ngày =
+1.0. Token không có giá nào thì không có dòng ⇒ silver quarantine `missing_price`. Ghi đè nguyên khối (delta-rs) và
+**chỉ ghi khi nội dung đổi**; job silver đọc một lần khi khởi động. Sửa giá ⇒ chạy lại job giá rồi dựng lại silver.
+T4.6 sau này thêm giá theo phút/giờ cạnh bảng này (`g_prices`).
+
 ### 1B.1. `g_label_registry` — SCD2 theo event-time *(T3.3a — đã code 2026-10-15: `batch/registry/`)*
 
 Thay nguồn hiện tại (`config/seed_addresses.yaml`, 50 ví, `label_version = 1` cố định).
@@ -170,7 +178,7 @@ alert `provisional` (stream).
 ### 2.1. Thứ tự chạy mỗi chu kỳ
 
 ```
-silver ─► (1) label_registry (T3.3a) ─► (2) baseline (T3.3b) ─► (3) đối soát alerts/netflow (T3.3c)
+prices_daily ─► silver ─► (1) label_registry (T3.3a) ─► (2) baseline (T3.3b) ─► (3) đối soát alerts/netflow (T3.3c)
                                                                          │
 g_prices (T4.6) ─────────────────────────────────────────────────────────┴─► (4) alpha (T4.7, sau)
 ```
@@ -253,7 +261,7 @@ Nguồn sự thật: `config/expected_outputs.json` (T1.5). Test đọc trực t
 ## 5. Bố cục lưu trữ
 
 `s3://gold/` (MinIO, Delta): `alerts` (partition `date`) · `netflow` · `netflow_by_token` ·
-`label_registry` · `baseline` · *(sau)* `prices` · `alpha` · `threshold_sweep`. Đường dẫn
+`label_registry` · `prices_daily` · `baseline` · *(sau)* `prices` · `alpha` · `threshold_sweep`. Đường dẫn
 `label_registry`/`baseline`/`prices`/`alpha` chốt khi code T3.3a/T3.3b/T4.6/T4.7.
 
 ## 6. Quyết định

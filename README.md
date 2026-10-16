@@ -17,7 +17,7 @@ flowchart TB
     end
     subgraph S2["Platform (Bài 2) · docker compose local → Kubernetes (Phase 4)"]
         direction LR
-        LIS["Listener real-time<br/>quality gate → Kafka"] --> K["Kafka transfers.v1"]
+        LIS["Listener real-time<br/>chỉ chuyển tiếp → Kafka"] --> K["Kafka transfers.v1"]
         K --> SP["Spark Structured Streaming<br/>Alert + NetFlow (luồng Real-time)"]
         SP --> SV["Postgres + alerts.v1<br/>→ Streamlit / Telegram"]
         BI["Batch ingest (đã chốt)<br/>raw zone + bronze"] --> LH["Delta Lakehouse<br/>bronze → silver → gold"]
@@ -45,7 +45,7 @@ flowchart TB
 | Thành phần | Vai trò |
 |---|---|
 | `contracts/` | Schema pydantic `Transfer` v1 (nội bộ Platform) |
-| `ingest/` | **Batch ingest** (`/v3/transfers` tới `head − N` → quality gate → raw zone + bronze, con trỏ/lease Postgres — đã chạy). Đích còn lại: **listener real-time** (`WS /v3/stream` → Kafka — T3.0d) |
+| `ingest/` | **Batch ingest** (`/v3/transfers` tới `head − N` → raw zone, con trỏ/lease Postgres) + **loader raw → bronze** (bronze v2, không lọc) — đã chạy. Đích còn lại: **listener real-time** (`WS /v3/stream` → Kafka — T3.0d) |
 | `rules/` | Rule nghiệp vụ dùng chung cho 2 luồng: alert Whale-to-Exchange + severity, NetFlow cửa sổ trượt 10p/1p, config `gold.yaml`, label registry |
 | `realtime/` | Luồng Real-time (AD9, T3.1 — chưa có): Kafka → `rules` → Postgres `provisional` + `alerts.v1` |
 | `batch/` | Luồng Batching (AD9): `silver/` (làm sạch + dedup, exactly-once qua checkpoint + foreachBatch idempotent) → `registry/` (label registry v2: seed + nhãn tay + deposit address suy ra, SCD2 theo event-time) → `gold/` (`final` + GE validation); sau này alpha, benchmark tuning (AQE/CBO) |

@@ -36,15 +36,16 @@
 - [x] T3.0 (A) Mock REST v3 + replay epoch + `block_time` synthetic thật + một nguồn đáp án — 2026-10-15 · `f502e74`, `8015688`
 - [x] T3.0b (D) Batch ingest `/v3` → raw + bronze, con trỏ + lease Postgres — superset poller cũ (+3,503), kill -9 → dải làm lại — 2026-10-15 · `6a42ad7`, `8ee5fd7`, `1ed2281`
 - [x] T3.0e (B) Silver suy ra từ bronze — rebuild identical — 2026-10-15 · `c71ea68` (+ gold → Postgres `final` · `287e26d`, fix netflow · `1eda5d6`)
+- [x] T3.0g (D+B) Bỏ quality gate ở ingest: raw → bronze v2 → silver (kiểm tra + giá ở silver), `rules/quality.py` + `prices_daily` — 2026-10-16
 - [x] T3.0f (A) Synthetic ③ — ví trung gian không nhãn, 4 lần nhận + chuyển tiếp vào Binance trước khi quỹ chuyển $5M — 2026-10-15
 - [x] T3.3a (C) Label registry v2 (seed + nhãn tay + deposit address, SCD2, N=3/T=24h) — **1,269 alert thật** FUND_MM → CEX ≥ $1M (trước = 0); ③ synthetic = CRITICAL; chưa kiểm được "sample 20 deposit đúng sàn" (chưa có nguồn nhãn thật) — 2026-10-15
 - [ ] T3.3b (C) Baseline z-score
-- [ ] T3.4 (A) Late-arriving + chạy lại gate trên raw zone
+- [ ] T3.4 (A) Late-arriving + cảnh báo tỉ lệ quarantine (thu nhỏ sau T3.0g)
 
 ### Track B — Real-time
 
 - [ ] T3.0s (A) Kênh đẩy `WS /v3/stream` + test parity
-- [ ] T3.0d (B) Listener real-time `WS /v3/stream` → gate → Kafka
+- [ ] T3.0d (B) Listener real-time `WS /v3/stream` → Kafka (chỉ chuyển tiếp, không gate)
 - [ ] T3.7 (D) Đo độ trễ theo chặng + `docs/design/slo.md`
 - [ ] T3.1 (B) Alert Job → Postgres `provisional` + `alerts.v1` (code ở `smplatform/realtime/`)
 - [ ] T3.2 (B) NetFlow Job → Postgres `provisional`

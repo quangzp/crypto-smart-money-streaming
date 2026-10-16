@@ -22,10 +22,10 @@ flowchart TB
     end
     subgraph BAI2["BÀI 2 — Platform (owner B · C · D) · local → K8s"]
         direction LR
-        LIS["Listener real-time<br/>quality gate → Kafka"] --> K["Kafka transfers.v1 · 12 partitions"]
+        LIS["Listener real-time<br/>chỉ chuyển tiếp → Kafka"] --> K["Kafka transfers.v1 · 12 partitions"]
         K --> SP["Spark Structured Streaming<br/>Alert + NetFlow (luồng Real-time)"]
         SP --> SV["Postgres + alerts.v1<br/>→ Streamlit / Telegram"]
-        BI["Batch ingest (đã chốt)<br/>raw zone + bronze"] --> LH["Delta Lakehouse<br/>bronze → silver → gold"]
+        BI["Batch ingest (landing)<br/>raw → bronze → silver"] --> LH["Delta Lakehouse<br/>bronze → silver → gold"]
         LH --> SB["Spark Batch<br/>đối soát · nhãn · baseline · alpha"]
         SB --> SV
         SB -.->|"nhãn + baseline"| SP
@@ -49,11 +49,12 @@ flowchart LR
     end
 
     subgraph INGF["②a Thu thập REAL-TIME — không lưu raw"]
-        LIS["Listener real-time<br/>quality gate + gắn giá<br/>bản lỗi: bỏ + log + đếm<br/><i>Python · websockets · pydantic</i>"]
+        LIS["Listener real-time<br/>chỉ chuyển tiếp bản ghi gốc<br/>(kiểm tra + giá ở job stream)<br/><i>Python · websockets</i>"]
     end
 
     subgraph INGS["②b Thu thập BATCHING — có lưu raw"]
-        BI["Batch ingest<br/>khoảng block tới head − N (N=2)<br/>quality gate + gắn giá<br/>bản lỗi: bỏ + log + đếm<br/><i>Python · httpx · delta-rs</i>"]
+        BI["Batch ingest (landing)<br/>khoảng block tới head − N (N=2)<br/>ghi response gốc, không lọc<br/><i>Python · httpx</i>"]
+        BL["Loader raw → bronze<br/>1 dòng / transfer, không lọc<br/><i>Python · delta-rs</i>"]
         PI["⑥ Thu chuỗi giá<br/>theo phút/giờ<br/><i>Python job định kỳ</i>"]
     end
 
@@ -66,8 +67,8 @@ flowchart LR
     subgraph SLOW["③b Luồng BATCHING — định kỳ · final"]
         direction LR
         RAW[("RAW ZONE<br/>response gốc của API<br/><i>MinIO s3://raw</i>")]
-        BR[("🥉 BRONZE<br/>giao dịch đã qua gate<br/>append-only · có thể trùng<br/><i>Delta Lake · MinIO</i>")]
-        SLJ["Làm sạch<br/>kiểm tra + loại trùng<br/><i>Spark · đọc bronze tăng dần<br/>MERGE dedup_key</i>"]
+        BR[("🥉 BRONZE v2<br/>mọi bản ghi, kể cả hỏng<br/>append-only · có thể trùng<br/><i>Delta Lake · MinIO</i>")]
+        SLJ["Làm sạch<br/>kiểm tra + gắn giá + loại trùng<br/><i>Spark · đọc bronze tăng dần<br/>rules/quality.py · MERGE dedup_key</i>"]
         SL[("🥈 SILVER<br/>giao dịch sạch<br/>không trùng<br/><i>Delta Lake · MinIO</i>")]
         QR[("Quarantine<br/>bản ghi hỏng<br/><i>Delta Lake · MinIO</i>")]
         SB["Tính lại chính xác<br/><i>PySpark 3.5 batch<br/>Great Expectations</i>"]
@@ -98,18 +99,19 @@ flowchart LR
 
     %% Luồng REAL-TIME — đẩy, chưa chốt, không lưu raw
     WS -- "block mới (đẩy)" --> LIS
-    PRICE -- "giá theo ngày<br/>(tính value_usd)" --> LIS
-    LIS -- "hợp lệ" --> Q
+    PRICE -- "giá theo ngày<br/>(prices_daily)" --> SS
+    LIS -- "bản ghi gốc" --> Q
     Q -- "giao dịch mới<br/>mỗi micro-batch" --> SS
 
     %% Luồng BATCHING — kéo, đã chốt, thẳng vào lakehouse (không qua Kafka)
     API -- "khoảng block đã chốt" --> BI
-    PRICE -- "giá theo ngày" --> BI
     BI -- "response gốc" --> RAW
-    BI -- "hợp lệ" --> BR
+    RAW -- "tách thành dòng" --> BL
+    BL -- "mọi bản ghi" --> BR
+    PRICE -- "giá theo ngày<br/>(prices_daily)" --> SLJ
     BR -- "đọc tăng dần" --> SLJ
-    SLJ -- "hợp lệ" --> SL
-    SLJ -- "hỏng" --> QR
+    SLJ -- "hợp lệ + có giá" --> SL
+    SLJ -- "hỏng / thiếu giá" --> QR
     SL --> SB
 
     SB -- "tính lại" --> GF
@@ -140,10 +142,10 @@ flowchart LR
 Ghi chú (cập nhật 2026-10-14):
 - **Hai luồng thu thập độc lập (§10.5):** listener real-time (đẩy, chưa chốt) chỉ phục vụ luồng Real-time; batch ingest (kéo, đã chốt — `to_block = head − N`, `N` cấu hình qua `BATCH_CONFIRMATIONS`, mặc định 2) là **nguồn duy nhất** của lakehouse. Kafka `transfers.v1` chỉ thuộc luồng Real-time. Hai nguồn độc lập ⇒ đối soát `provisional` (websocket) vs `final` (dữ liệu đã chốt) là phép đo thật.
 - **Raw zone chỉ ở luồng Batching**, lưu response gốc của `/v3/transfers` lên MinIO `s3://raw/` (thay thư mục cục bộ/PVC của poller cũ). Luồng Real-time không lưu raw — dấu vết của những gì đã cảnh báo là bản `provisional` trong Postgres + Kafka retention.
-- **Medallion thật:** bronze do batch ingest ghi (đã qua gate, append-only, có thể trùng khi chạy lại một khoảng block — kể cả contract creation, nên bronze đủ lịch sử). **Silver suy ra từ bronze** (Spark đọc bronze tăng dần, kiểm tra + MERGE `dedup_key`, bản hỏng → quarantine) — dựng lại silver = xóa checkpoint, chạy lại trên bronze. Trước đây silver đọc thẳng Kafka (T2.3).
+- **Medallion thật (chốt 2026-10-16, T3.0g):** batch ingest chỉ *landing* vào raw zone. **Bronze suy ra từ raw** (loader `bronze_loader`, 1 dòng/transfer, giữ **mọi** bản ghi kể cả bản hỏng và contract creation, append-only, có thể trùng khi chạy lại một dải). **Silver suy ra từ bronze** (Spark đọc bronze tăng dần, áp `rules/quality.py` — kiểm tra + join bảng giá `prices_daily` → `value_usd` — rồi MERGE `dedup_key`; bản hỏng hoặc thiếu giá → quarantine kèm lý do). Dựng lại bronze = nạp lại từ raw; dựng lại silver = xóa checkpoint, chạy lại trên bronze; sửa giá = chạy lại job giá rồi dựng lại silver. Trước đây silver đọc thẳng Kafka (T2.3) và bronze chỉ giữ bản qua gate.
 - **Stream không ghi gold.** Gold chỉ chứa kết quả `final` do batch tạo + bảng tham chiếu + phân tích; bản `provisional` chỉ nằm ở kho phục vụ → ranh giới nhanh / chính xác rõ ràng.
 - **Stream chỉ đọc gold ở bảng tham chiếu** (nhãn + baseline): driver đọc lúc khởi động và làm mới định kỳ (10–15 phút hoặc khi version Delta đổi), broadcast xuống executor. **Không dùng stream-static join** (Delta đọc lại bảng tĩnh mỗi micro-batch).
-- **Bản ghi bị quality gate loại — bỏ qua ở cả hai luồng** (chốt 2026-10-14, cho đơn giản): không DLQ, không bảng lỗi; chỉ **log 1 dòng + metric `rejected_total{reason}`** làm bằng chứng chất lượng dữ liệu. Không mất gì: bản ghi gốc vẫn nằm trong raw zone của luồng Batching — sửa gate thì chạy lại gate trên raw zone (T3.4). Bảng `quarantine` của bước làm sạch silver giữ nguyên làm lớp chặn cuối.
+- **Không còn quality gate ở khâu thu thập** (chốt 2026-10-16, thay quyết định 2026-10-14 "gate bỏ bản lỗi"): cả listener real-time lẫn batch ingest đều **chỉ chuyển tiếp/ghi nguyên bản ghi gốc**. Kiểm tra chất lượng nằm ở **một bộ luật Spark duy nhất** (`rules/quality.py`): job silver (Batching) và job stream (Real-time) cùng dùng; bản hỏng/thiếu giá vào bảng `quarantine` kèm lý do (đo được, dựng lại được) thay vì bị bỏ + log. Không mất bản ghi nào.
 - **Batch không nằm trên luồng Real-time:** batch (ingest hoặc xử lý) chết → stream vẫn nhận dữ liệu từ websocket, dùng bản nhãn/baseline gần nhất; alert vẫn ra đúng SLO. Ngược lại websocket rớt → luồng Real-time hụt dữ liệu, luồng Batching vẫn đủ (bản `final` bắt lại các alert bị bỏ lỡ).
 - **⑥ = bài toán 3 (alpha)** — giữ trong kiến trúc, triển khai **sau khi bài 1 và 2 xong** (T4.6 thu chuỗi giá, T4.7 alpha + sweep + phản hồi ngưỡng).
 - **Checkpoint/state** của các stream trên MinIO. Scaling/HPA (AD7): xem mục Vận hành.
@@ -186,7 +188,7 @@ Nghiệp vụ không đổi (BUSINESS.md); dưới đây là **đường dữ li
 
 | # | Yêu cầu | Artifact |
 |---|---|---|
-| 1 | Data Ingestion | Bài 2: **2 luồng thu thập** — listener real-time (`WS /v3/stream` → Kafka) + batch ingest đã chốt (`/v3/transfers` → raw zone MinIO + bronze immutable = versioning); synthetic seed, quality gate (bản lỗi bỏ + metric theo lý do; chạy lại gate trên raw zone), late-arriving policy |
+| 1 | Data Ingestion | Bài 2: **2 luồng thu thập** — listener real-time (`WS /v3/stream` → Kafka) + batch ingest đã chốt (`/v3/transfers` → raw zone MinIO + bronze immutable = versioning); synthetic seed, kiểm tra chất lượng ở silver (`rules/quality.py` → quarantine theo lý do; dựng lại bronze/silver từ raw), late-arriving policy |
 | 2 | Spark batch | `spark-jobs/`: validation + alpha; doc benchmark trước/sau: partition tuning, broadcast join, cache, AQE, executor memory, `ANALYZE`→CBO |
 | 3 | Stream Processing | Structured Streaming: exactly-once (checkpoint + idempotent foreachBatch), event-time windowing, managed state, recovery drill |
 | 4 | Data Storage | Delta medallion, partition `date`, snappy vs zstd benchmark, hot/cold policy |
@@ -278,7 +280,7 @@ Nghiệp vụ thiết kế hình dạng tải để test hệ thống, map thẳ
 | Steady state | Chuyển nền đều | Baseline latency SLO |
 | Flash dump burst (10x / 2 phút) | Nhiều quỹ xả cùng lúc | HPA/KEDA batch ingest, dynamic allocation, backpressure `maxOffsetsPerTrigger` |
 | Late-data wave (trễ 15–40 phút) | Sự kiện trễ do pace Etherscan | Watermark, event-time windowing, reconciliation |
-| Poison records | Schema lỗi, trùng `tx_hash` | Quality gate (bỏ + metric lý do), dedup; chạy lại gate trên raw zone |
+| Poison records | Schema lỗi, trùng `tx_hash` | Quarantine ở silver (lý do + tỉ lệ theo dải), dedup; dựng lại bronze/silver từ raw |
 | Chaos drill | Kill executor/broker giữa burst | Exactly-once checkpoint, RTO < 2 min |
 | Nightly batch | Đối soát cuối ngày | Final rebuild, reliability % |
 
@@ -288,7 +290,7 @@ Sẽ tách thành `docs/design/load-profiles.md` khi triển khai (T3).
 
 | # | Bằng chứng cần có |
 |---|---|
-| 1 | Dup rate sau quality gate ≈ 0%; late-data % xử lý đúng event-time; số bản ghi bị loại theo lý do (metric) + chạy lại gate trên raw zone |
+| 1 | Dup rate sau silver ≈ 0%; late-data % xử lý đúng event-time; số bản ghi quarantine theo lý do + dựng lại bronze/silver từ raw |
 | 2 | Bảng benchmark AQE on/off, broadcast vs shuffle, zstd vs snappy |
 | 3 | Pod-kill drill: input count == output count; checkpoint restore time |
 | 4 | Kích thước/query time bronze→gold; hot/cold hit rate |
@@ -372,7 +374,7 @@ Hai kiểu nguồn có tính chất khác nhau nên được tách thành hai lu
 |---|---|---|
 | Kênh | `WS /v3/stream` (đẩy) | `GET /v3/transfers` (kéo) |
 | Dữ liệu | Block mới nhất, **chưa chốt** (production: có thể reorg, có thể rớt khi mất kết nối) | Khoảng block tới `head − N` — **đã chốt**; `N` = `BATCH_CONFIRMATIONS`, mặc định **2**, cấu hình được |
-| Thành phần Bài 2 | Listener (1 replica) → quality gate → Kafka `transfers.v1` | Batch ingest worker (song song theo dải block) → quality gate → raw zone + bronze |
+| Thành phần Bài 2 | Listener (1 replica) → Kafka `transfers.v1` (chỉ chuyển tiếp) | Batch ingest worker (song song theo dải block) → raw zone; loader raw → bronze (1 writer) |
 | Lưu raw | **Không** (ưu tiên độ trễ; dấu vết = `provisional` trong Postgres + Kafka retention) | **Có** — response gốc lên MinIO `s3://raw/` |
 | Kafka | Có | **Không** — ghi thẳng vào lakehouse |
 | Bản ghi lỗi | Bỏ + log + metric `rejected_total{reason}` | Bỏ + log + metric (bản gốc còn nguyên trong raw zone) |

@@ -149,7 +149,7 @@ Production: websocket của node **có thể rớt message** khi mất kết n�
 | Backfill CLI (Etherscan thật → SQLite, pace ≤5 req/s, retry, resume) | 1 |
 | Mock server Data API v3 (REST + **WS `/v3/stream`**) + virtual clock (1x/10x/100x, loop có replay epoch, seek) | 1 |
 | Synthetic scenario seeding (ground-truth), `block_time` theo §3.5 | 1 seed vào DB → Bài 2 test qua HTTP/WS |
-| **Listener real-time**: `/v3/stream` → quality gate → Kafka `transfers.v1` (không lưu raw) | 2 |
+| **Listener real-time**: `/v3/stream` → Kafka `transfers.v1` (chỉ chuyển tiếp, không gate, không lưu raw) | 2 |
 | **Batch ingest**: `/v3/transfers` tới `head − N` (N cấu hình, mặc định 2) → raw zone + bronze (thẳng vào lakehouse, không qua Kafka) | 2 |
 | Join giá → `value_usd`; label registry (gồm deposit address) | 2 |
 | Kafka topics, Transfer schema, Spark stream/batch, serving | 2 (nội bộ) |

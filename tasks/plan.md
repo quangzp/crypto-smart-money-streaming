@@ -14,12 +14,14 @@ tiếp xúc qua **Data API** (HTTP) theo `boundary-contract.md`:
 - **Bài 1 — Data Simulator** (owner A): backfill Etherscan thật → SQLite; mock Data API v3 (REST `/v3/*` + WS
   `/v3/stream`) với đồng hồ ảo (speed / seek / loop có replay epoch). Chạy trên host, không Docker/K8s.
 - **Bài 2 — Platform** (owner B/C/D): hai luồng **độc lập từ khâu thu thập** (AD9, `architecture.md` §3, §10.5):
-  - **Luồng Batching (`final`):** `GET /v3/transfers` tới `head − N` (đã chốt, N mặc định 2) → **batch ingest** →
-    raw zone (MinIO) + **bronze** — thẳng vào lakehouse, **không qua Kafka** → silver (suy ra từ bronze) → Spark batch
+  - **Luồng Batching (`final`):** `GET /v3/transfers` tới `head − N` (đã chốt, N mặc định 2) → **batch ingest**
+    (chỉ landing) → raw zone (MinIO) → **bronze** (suy ra từ raw, giữ mọi bản ghi) — thẳng vào lakehouse, **không qua
+    Kafka** → silver (suy ra từ bronze; **kiểm tra chất lượng + gắn giá ở đây**) → Spark batch
     (gold, đối soát, label registry, baseline) → gold Delta + `final` vào Postgres. Batch **nuôi stream** bằng bảng
     tham chiếu (nhãn + deposit address SCD2, baseline z-score) — không nằm trên đường cảnh báo (AD10).
-  - **Luồng Real-time (`provisional`, p95 ≤ 20–30s):** `WS /v3/stream` (đẩy, chưa chốt) → **listener real-time** (gate,
-    không lưu raw) → Kafka `transfers.v1` → Spark Structured Streaming (Alert + NetFlow) → Postgres + topic
+  - **Luồng Real-time (`provisional`, p95 ≤ 20–30s):** `WS /v3/stream` (đẩy, chưa chốt) → **listener real-time** (chỉ
+    chuyển tiếp, không lưu raw) → Kafka `transfers.v1` → Spark Structured Streaming (kiểm tra bằng chính bộ luật của
+    silver `rules/quality.py`, rồi Alert + NetFlow) → Postgres + topic
     `alerts.v1` → dispatcher → Streamlit / Telegram. Stream **không** ghi gold.
   - Hai luồng gặp nhau ở **kho phục vụ Postgres** (`final` ghi đè `provisional`, cấm hạ cấp) và **bảng tham chiếu**.
 - **Bài toán 3 (alpha):** giữ trong nghiệp vụ, làm **sau khi bài 1 + 2 xong** (T4.6, T4.7).
@@ -57,10 +59,12 @@ K8s → observability).
   (batch) hoặc `retracted`; MERGE **cấm hạ cấp** `final → provisional`. Reliability % = tỉ lệ provisional giữ nguyên
   khi thành final (mẫu số gồm cả retracted).
 - **AD9 — Tách luồng Real-time / luồng Batching, hai luồng thu thập độc lập:** listener `WS /v3/stream` → Kafka (không raw) ·
-  batch ingest `/v3/transfers` đã chốt → raw zone + bronze (không Kafka). Lakehouse và batch không bao giờ nằm trên
+  batch ingest `/v3/transfers` đã chốt → raw zone → bronze → silver (không Kafka). Lakehouse và batch không bao giờ nằm trên
   đường cảnh báo. Ngân sách độ trễ: thu thập ≤1s · Kafka <1s · stream ≤5s · sink ≤2s · UI ≤5s → p95 ≈ 15–20s; đo theo
-  chặng bằng mốc trong Kafka header (không lưu cột wall-clock vào gold — giữ determinism). Bản ghi bị gate loại: bỏ +
-  log + metric ở cả hai luồng (không DLQ).
+  chặng bằng mốc trong Kafka header (không lưu cột wall-clock vào gold — giữ determinism). **Không có quality gate ở khâu thu thập
+  (chốt 2026-10-16, T3.0g):** cả hai luồng chỉ chuyển tiếp/ghi nguyên bản ghi gốc; kiểm tra + gắn giá làm bằng một bộ
+  luật Spark duy nhất (`rules/quality.py`) ở silver (Batching) và job stream (Real-time); bản hỏng/thiếu giá →
+  quarantine kèm lý do.
 - **AD10 — Label registry tách khỏi seed list; batch nuôi stream:** seed list = ví Bài 1 backfill; registry = toàn bộ
   ví CEX/FUND trong eth-labels + **deposit address suy ra bởi batch** (nhận từ ngoài rồi chuyển tiếp vào hot wallet CEX
   ≥ N lần), Delta **SCD2** (`label_version`, `valid_from/valid_to`, `confidence`); batch còn tính **baseline z-score**
@@ -131,8 +135,8 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
     (dedup_key khác, event-time tăng); synthetic `block_time` cùng thang data thật; chỉ còn 1 file `expected_outputs.json`.
   - Kết quả ✅ 2026-10-15: đạt toàn bộ AC; thử trên `simulator.db` thật (block 1,461 bản ghi, 655 cặp trùng `(block, log_index)`).
 - **T3.0b (D, M): Batch ingest.** *(phụ thuộc T3.0)* Worker kéo `/v3/transfers` tới `head − N` (`BATCH_CONFIRMATIONS`,
-  mặc định 2) → quality gate + giá daily → raw zone (`s3://raw/`) + bronze (gồm cả contract creation); bản gate loại →
-  bỏ + log + `rejected_total{reason}`. Con trỏ đã chốt + bảng lease theo dải block trong Postgres (sẵn nhiều worker cho
+  mặc định 2) → raw zone (`s3://raw/`), **không lọc, không gắn giá** (từ T3.0g; bản đầu có quality gate + bronze, đã
+  gỡ). Con trỏ đã chốt + bảng lease theo dải block trong Postgres (sẵn nhiều worker cho
   HPA). Không dùng Kafka.
   - AC: không mất/trùng so với ingest cũ trên cùng window (đếm `dedup_key`); kill worker giữa chừng → chạy lại đủ row
     (bronze có thể trùng, silver dedup); raw zone giữ đủ response; không bao giờ đọc vượt `head − N`; thời gian 1 lượt
@@ -145,6 +149,21 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
   - AC: silver = bronze đã dedup (đếm `dedup_key` duy nhất khớp); xóa checkpoint + chạy lại → silver dựng lại identical
     từ bronze (không cần Kafka).
   - Kết quả ✅ 2026-10-15: đạt; gold + publish `final` vào Postgres chạy được trên cùng luồng (nền cho T3.3c).
+- **T3.0g (D+B, M): Bỏ quality gate ở ingest — raw → bronze → silver (kiểm tra + giá ở silver).** *(phụ thuộc
+  T3.0b, T3.0e; chốt 2026-10-16)* Batch ingest chỉ landing; loader raw → bronze v2 (1 dòng/transfer, `payload` JSON
+  gốc, không lọc); bộ luật dùng chung `rules/quality.py` (13 luật + `missing_price`); bảng giá `prices_daily`
+  (`batch/prices/job.py`) silver join để tính `value_usd`; gỡ `gate.py`. Sáu bước, mỗi bước một commit.
+  - AC: bronze v2 = mọi bản ghi API trả về (không lọc); silver có cùng tập `dedup_key` và `value_usd` như silver cũ;
+    bản trước đây bị gate bỏ nằm trong quarantine kèm lý do; dựng lại bronze từ raw và silver từ bronze identical;
+    sửa giá + dựng lại silver cập nhật `value_usd` (bản `missing_price` vào lại silver); 1,269 alert thật vẫn ra.
+  - Kết quả ✅ 2026-10-16 (toàn bộ dữ liệu, Docker Postgres + MinIO, raw zone cũ): bronze v2 = **806,534** (= mọi bản ghi
+    API, không trùng); silver = **805,150**, cùng tập `dedup_key` và `value_usd`/`price_usd`/`amount` identical với silver
+    cũ; quarantine = **1,384** (1,184 `amount_must_be_positive`, 200 `token_address_mismatch`); gold 1,272 alert +
+    netflow 593,391 + by_token 924,962 như trước, publish lại không đổi dòng nào; registry 2,584 nhãn. Sửa giá + dựng lại
+    silver và rebuild identical được kiểm bằng test (`test_silver_from_bronze.py`). Lưu ý dev Windows: loader nạp hàng
+    trăm dải liền có thể cạn cổng socket (`os error 10048`) — chạy lại, loader tiếp tục từ dải còn thiếu.
+  - Hệ quả: giải G3 (sửa giá) và G2 (một writer Delta) trong `fault-tolerance.md`; T3.4 thu nhỏ (không còn công cụ
+    "chạy lại gate"); listener (T3.0d) không gate, job stream (T3.1/T3.2) dùng lại `rules/quality.py`.
 - **T3.0f (A, S): Synthetic ③ — lịch sử ví trung gian.** *(tách từ T3.0; phục vụ T3.3a và AC ③ của T3.1)* Thêm lịch sử
   ví trung gian X chuyển tiếp vào hot wallet CEX ≥ N lần trong T giờ, để heuristic deposit gán X = CEX (`gold.md` §4).
   - AC: chạy lại seeding vẫn byte-identical theo tham số trong `config/expected_outputs.json`; đáp án ③ ghi rõ kỳ vọng
@@ -165,12 +184,12 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
 - **T3.3b (C, M): Baseline z-score (WS4).** *(phụ thuộc T3.3a)* Batch tính median/MAD per entity × giờ-trong-ngày (30–90
   ngày) → bảng Delta → stream broadcast; `z_score` điền vào alert, severity theo AD8(2).
   - AC: `z_score` non-null với entity có đủ lịch sử; benchmark broadcast vs shuffle join (dùng chung bảng số T3.3d).
-- **T3.4 (A, S): Late-arriving + chạy lại gate trên raw zone.** *(phụ thuộc T3.0b)* Chính sách late data (watermark /
+- **T3.4 (A, S): Late-arriving + cảnh báo tỉ lệ quarantine.** *(phụ thuộc T3.0g)* Chính sách late data (watermark /
   dedup cửa sổ — ingest theo block nên event đến đúng thứ tự, chính sách chủ yếu cho "late-data wave"; late quá
-  watermark → chỉ batch T3.3c bắt lại). Tool đọc raw zone theo khoảng block → chạy lại quality gate → ghi bronze (dùng
-  khi sửa gate hoặc giá) + báo cáo số bản ghi bị loại theo lý do.
-  - AC: metric `rejected_total{reason}` khớp số bản ghi lỗi của fixture; tool chạy lại gate cho một khoảng block →
-    bronze idempotent (chạy 2 lần không sinh trùng ở silver).
+  watermark → chỉ batch T3.3c bắt lại). Cảnh báo khi tỉ lệ quarantine theo dải/lý do vượt ngưỡng (thay G4; phần
+  "chạy lại gate" đã bỏ vì dựng lại bronze/silver từ raw đã là công cụ đó — T3.0g).
+  - AC: tỉ lệ quarantine theo lý do khớp số bản ghi lỗi của fixture; vượt ngưỡng → cảnh báo; late-data wave xử lý đúng
+    event-time.
 
 #### Track B — Real-time (`provisional`)
 
@@ -179,21 +198,21 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
   1.000 message; failure injection `4503` (mô phỏng mất websocket — RCA T4.3).
   - AC: test **parity** — gộp message đẩy == `/v3/transfers` cùng khoảng (kể cả qua ranh giới replay epoch); resume
     không mất block; ở 100x client theo kịp hoặc bị đóng `4429` đúng spec.
-- **T3.0d (B, M): Listener real-time.** *(phụ thuộc T3.0s)* `WS /v3/stream` → quality gate + giá daily → Kafka
-  `transfers.v1` (key `from_address`); bản gate loại (kể cả contract creation) → bỏ + log + metric; không lưu raw; resume
-  `from_block = complete_through_block + 1` khi mất kết nối; metric độ trễ nhận (cho T3.7). Tái dùng `gate.py`,
-  `prices.py`, `sink.py`.
-  - AC: rớt kết nối giữa burst → resume không mất block, trùng được dedup; listener chết không ảnh hưởng bronze; contract
-    creation không vào Kafka nhưng đếm tách lý do `rejected_total{reason="contract_creation"}`.
-  - Phương án lùi nếu T3.0s trễ: listener tạm kéo `/v3/transfers` chu kỳ ngắn (≤ 2s, không raw) với cùng code gate →
-    Kafka; đổi sang websocket khi T3.0s xong.
+- **T3.0d (B, M): Listener real-time.** *(phụ thuộc T3.0s)* `WS /v3/stream` → Kafka
+  `transfers.v1` (key `from_address`) **chỉ chuyển tiếp bản ghi gốc** (không gate, không giá — job stream kiểm tra bằng
+  `rules/quality.py`, T3.0g); không lưu raw; resume `from_block = complete_through_block + 1` khi mất kết nối; metric
+  độ trễ nhận (cho T3.7). Tái dùng `sink.py`.
+  - AC: rớt kết nối giữa burst → resume không mất block, trùng được dedup; listener chết không ảnh hưởng bronze; bản ghi
+    (kể cả hỏng / contract creation) vào Kafka nguyên trạng — phân loại ở job stream.
+  - Phương án lùi nếu T3.0s trễ: listener tạm kéo `/v3/transfers` chu kỳ ngắn (≤ 2s, không raw) → Kafka (cùng
+    định dạng bản ghi gốc); đổi sang websocket khi T3.0s xong.
 - **T3.7 (D, S): Đo độ trễ theo chặng + `docs/design/slo.md`.** *(phụ thuộc T3.0d)* Mốc thời gian theo chặng (block được
   đẩy / listener nhận → Kafka header; stream xử lý; Postgres ghi; dispatcher gửi); SLO = thời gian thực từ lúc event
   xuất hiện ở API tới người dùng. Local: stream ghi mẫu vào bảng Postgres `latency_samples` (serving, không phải gold) +
   script p50/p95 theo chặng; expose cùng số đo dạng Prometheus histogram (bật bằng env) để T4.8 chỉ cần scrape.
   - AC: script in p50/p95 từng chặng; có số đo baseline trước T3.1 và sau T3.1.
 - **T3.1 (B, M): Alert Job (Problem 1).** *(phụ thuộc T3.0d; dùng registry T3.3a, tạm seed YAML nếu chưa có)* Spark
-  Structured Streaming đọc thẳng Kafka; enrich bằng label registry nạp lại định kỳ + broadcast; rule `FUND_MM → CEX ≥
+  Structured Streaming đọc thẳng Kafka; kiểm tra + gắn giá bằng `rules/quality.py` (cùng bộ luật silver); enrich bằng label registry nạp lại định kỳ + broadcast; rule `FUND_MM → CEX ≥
   $1M`, loại nội bộ cùng entity (tái dùng `rules/transform.py`; code ở `smplatform/realtime/`); dedup có watermark; sink
   Postgres upsert `alert_id` (`provisional`, qua `serve/store.py`) + topic `alerts.v1`. Không ghi gold.
   - Nạp bảng tham chiếu: driver đọc nhãn + baseline lúc khởi động, giữ bản broadcast trong bộ nhớ, làm mới khi quá
@@ -320,7 +339,7 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Heuristic deposit (N=3/T=24h, tạm chọn) chưa được kiểm độ chính xác: 2,534 ví deposit lệch nhiều về Kraken (1,501) / Bitget (946); 1,269 alert thật, 819 từ Wintermute — có thể lẫn dòng tiền vận hành của market maker | High | Có eth-labels thì đối chiếu + sample tay 20 ví; hiệu chỉnh N/T; reliability % (T3.3c); cột `confidence` |
-| Thứ tự "hoàn thành từng luồng" dồn Track B vào cuối Phase 3 → CP2 (cần cả hai luồng) bị trễ | High | Track B tái dùng `rules/`, `gate.py`, `prices.py`, `sink.py`, `serve/store.py` đã có; T3.0s (A) không đụng code batch nên có thể bắt đầu sớm nếu A rảnh; listener có phương án lùi kéo REST ≤ 2s; mốc tuần cần team chốt lại |
+| Thứ tự "hoàn thành từng luồng" dồn Track B vào cuối Phase 3 → CP2 (cần cả hai luồng) bị trễ | High | Track B tái dùng `rules/` (gồm `quality.py`), `prices_daily`, `sink.py`, `serve/store.py` đã có; T3.0s (A) không đụng code batch nên có thể bắt đầu sớm nếu A rảnh; listener có phương án lùi kéo REST ≤ 2s; mốc tuần cần team chốt lại |
 | Heuristic deposit address gán nhầm → alert sai | Med | Ngưỡng ≥ N lần chuyển tiếp trong T giờ + cột `confidence`; sample tay; reliability % (T3.3c) phát hiện |
 | Owner C ôm T3.3a–d | Med | Cân nhắc chuyển T3.3c cho B sau T3.1, hoặc T3.3d benchmark sang tuần 7 |
 | K8s dồn về tuần 7–8 → lỗi tích hợp phát hiện muộn, D quá tải | High | CP1 đã chạy trên kind; manifest giữ ở `9dffb0f`; Phase 4 chỉ đổi cấu hình; Dockerfile + CI build image giữ liên tục; T3.6 chia A+D, T4.0b chia B+D |

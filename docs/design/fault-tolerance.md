@@ -34,16 +34,16 @@
 | Mock Data API chết / chậm | retry + circuit breaker; `run_forever` sống tiếp | ✅ | G9 |
 | WS rớt / bị đóng `4429` / `4503` | resume `from_block = complete_through_block + 1` | ⚠️ | G5 |
 | Nguồn rewind (loop/seek lùi) | `reset_watermark` + dedup phía sau | ✅ | — |
-| Nguồn đổi schema (thêm field) | gate `extra=forbid` → bỏ + metric | ❌ loại 100% mà hệ thống vẫn "xanh" | G4 |
-| Binance down / thiếu giá | cache, forward-fill, không có → `value_usd = 0` | ❌ alert bị bỏ lỡ im lặng | G3 |
+| Nguồn đổi schema (thêm field) | silver luật `unexpected_field` → quarantine (không mất) | ⚠️ vẫn cần cảnh báo tỉ lệ quarantine | G4 |
+| Binance down / thiếu giá | cache, forward-fill; không có giá → silver quarantine `missing_price` (không còn `value_usd = 0`) | ✅ bắt lại được: sửa bảng giá + dựng lại silver | G3 (đã giải) |
 | Kafka không nhận được message khi produce | — | ❌ mất dữ liệu ở Kafka | G1 |
 | Stream dừng lâu hơn Kafka retention | `failOnDataLoss=true` | ⚠️ query chết, chưa có quyết định | G15 |
 | Reset checkpoint / alert job khởi động lần đầu | `startingOffsets=earliest` | ❌ phát lại cả retention → spam Telegram | G7 |
-| Nhiều batch ingest worker cùng ghi bronze | lease + HPA (dự kiến) | ❌ commit Delta đè nhau | G2 |
-| Sửa gate / giá rồi chạy lại trên raw zone | T3.4 ghi lại bronze | ❌ silver insert-only không cập nhật row cũ | G3 |
+| Nhiều batch ingest worker song song | worker chỉ ghi raw (đường dẫn riêng theo dải); loader raw → bronze là writer Delta duy nhất | ✅ không còn commit Delta đè nhau | G2 (đã giải) |
+| Sửa luật / giá | dựng lại bronze (từ raw) / silver (từ bronze + `prices_daily`) | ✅ identical, đã kiểm | G3 (đã giải) |
 | Đọc bảng nhãn / baseline lỗi | giữ bản broadcast cũ | ⚠️ không biết bảng đã cũ bao lâu | G12 |
 | Reorg (production) | `head − N` (N=2), trạng thái `retracted` | ⚠️ mock không mô phỏng reorg — chưa từng test | — |
-| Gate loại bản ghi lẻ | bỏ + log + `rejected_total{reason}`; gốc còn trong raw zone (chỉ luồng Batching) | ✅ | G4 (ngưỡng) |
+| Bản ghi lẻ hỏng | silver → quarantine kèm lý do (gốc còn ở bronze + raw) | ✅ | G4 (ngưỡng) |
 
 ## 3. Ma trận service bị kill (crash, SIGKILL, OOM, evict)
 
@@ -96,11 +96,14 @@ sau khi một service chết rồi sống lại** (hay bị quên nhất).
   **at-most-once**. Tài liệu ghi "idempotent producer" nhưng code không đặt `enable_idempotence`.
   *Sửa (áp cho listener T3.0d):* `flush()` + kiểm tra kết quả gửi rồi mới tiến con trỏ; bật
   idempotence; cấu hình `retries` / `delivery_timeout_ms`.
-- **G2. Ghi Delta đồng thời trên MinIO.** `AWS_S3_ALLOW_UNSAFE_RENAME=true` (`ingest/bronze.py`) chỉ
-  an toàn với **một** writer; HPA nhiều batch ingest worker ⇒ commit đè nhau ⇒ mất bronze.
+- **G2. Ghi Delta đồng thời trên MinIO — đã giải (2026-10-16).** `AWS_S3_ALLOW_UNSAFE_RENAME=true` (`ingest/bronze.py`) chỉ
+  an toàn với **một** writer. Batch ingest nay chỉ ghi raw (file riêng theo dải) và loader raw → bronze là
+  writer Delta duy nhất; phần dưới giữ làm lịch sử vấn đề.
   *Sửa:* conditional put (`AWS_CONDITIONAL_PUT=etag`, MinIO hỗ trợ), hoặc worker ghi raw/staging +
   một tiến trình duy nhất commit bronze.
-- **G3. Không sửa lại được `value_usd`.** Thiếu giá ⇒ `value_usd = 0` (`ingest/prices.py`) ⇒ alert
+- **G3. Không sửa lại được `value_usd` — đã giải (2026-10-16, T3.0g).** Giá không còn gắn cứng ở ingest: silver
+  join bảng `prices_daily`, thiếu giá ⇒ quarantine `missing_price`, sửa giá = chạy lại job giá + dựng lại silver.
+  Phần mô tả dưới giữ làm lịch sử. Vấn đề ban đầu: thiếu giá ⇒ `value_usd = 0` (`ingest/prices.py`) ⇒ alert
   biến mất im lặng; giá chỉ lấy **lúc khởi động** (`poller_cli.py`); silver MERGE insert-only
   (`batch/silver/sink.py`) nên chạy lại gate/giá không cập nhật row cũ.
   *Sửa:* tính `value_usd` ở silver/gold từ bảng giá riêng (không gắn cứng vào bronze); metric

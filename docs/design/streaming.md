@@ -29,17 +29,17 @@ Kafka transfers.v1 (key=address, 12 partitions)          SyntheticSource (test/d
                       + checkpointLocation (exactly-once = checkpoint + idempotent sink)
 ```
 
-- **Nguồn:** `delta` — **bronze** đọc tăng dần (AD9: silver suy ra từ bronze, không đọc Kafka) hoặc
+- **Nguồn:** `delta` — **bronze v2** đọc tăng dần (AD9: silver suy ra từ bronze, không đọc Kafka) hoặc
   `synthetic` — file-stream đọc thư mục JSON, 1 record/file, `maxFilesPerTrigger=1` (dùng cho test kill -9).
-  Cả hai trả cột `payload` (JSON Transfer v1) để pipeline phía sau như nhau. Bronze → payload bằng
-  `to_json(struct(14 field), ignoreNullFields=false)` (`amount` cast string). Dựng lại silver = xóa
+  Cả hai trả cột `payload` = JSON **bản ghi gốc Data API v3** (10 field) — bronze v2 giữ nguyên chuỗi này nên
+  không phải dựng lại; Kafka `transfers.v1` của luồng Real-time cũng mang đúng dạng này. Dựng lại silver = xóa
   checkpoint + silver rồi chạy lại trên bronze (test `test_silver_from_bronze.py`: kết quả identical).
-- **DQ ở stream là structural** (đầy đủ field, pattern, whitelist, giá trị).
-  Hợp đồng sâu (extra=forbid, kiểu Decimal string) đã chặn ở quality gate của
-  ingest (T3.0b) — silver tự vệ trước record hỏng, không crash query.
-- **`unexpected_field`:** `from_json` bỏ qua field thừa (khác pydantic
-  `extra=forbid`) → kiểm bằng số key top-level = 14. Trùng hợp lệ của contract
-  vì payload dựng từ bronze luôn đủ 14 key (`ignoreNullFields=false`).
+- **Kiểm tra + giá ở silver (T3.0g)** — `rules/quality.py` (`parse_raw` + `classify`), **một bộ luật duy nhất** dùng
+  chung với job stream Real-time: 13 luật cấu trúc theo thứ tự ưu tiên (JSON/schema, thiếu field, `unexpected_field`,
+  token whitelist, pattern hash/địa chỉ, `amount_raw` số, `decimals` 0..18, `amount > 0`, `token_address` khớp ETH)
+  rồi join bảng giá `prices_daily` (đọc một lần khi job khởi động) → `value_usd`. Không có giá ⇒ quarantine
+  `missing_price` (không còn `value_usd = 0`). Silver tự vệ trước record hỏng, không crash query.
+- **`unexpected_field`:** `from_json` bỏ qua field thừa → kiểm bằng số key top-level = 10 của bản ghi gốc.
 - **Priority reason:** rule đầu danh sách thắng (`_reject_reason` dựng case
   ngược danh sách).
 
