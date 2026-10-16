@@ -1,0 +1,12 @@
+{
+  "tx_hash": "0x3f0c5d2b7e6a4d8c1b2a3d4e5f60718293a4b5c6d7e8f90a9e1a8c8f9c9f1f5f",
+  "log_index": 0,
+  "block_number": 20999999,
+  "block_time": 1727299500,
+  "from_address": "0x28c6c06298d514db089934071355e5743bf21d60",
+  "to_address": "0xdbf49727bb2b0d8fa6bf8f4e14ba6db1434a71ec",
+  "token_symbol": "ETH",
+  "token_address": null,
+  "amount_raw": "2500000000000000000",
+  "decimals": 18
+}
