@@ -12,3 +12,9 @@ registry:
   # Giá trị tạm chọn (2026-10-15) để luồng chạy được; hiệu chỉnh khi có eth-labels + sample tay.
   deposit_min_forwards: 3       # N
   deposit_window_hours: 24      # T
+baseline:
+  # Ngưỡng động z-score (T3.3b, gold.md §1B.2): median/MAD tổng USD FUND_MM -> CEX theo giờ-trong-ngày
+  # per entity, tính trên baseline.window_days ngày gần nhất. Entity-giờ có ít hơn min_sample_days ngày
+  # dữ liệu ⇒ không phát z_score (null ⇒ severity chỉ theo băng tuyệt đối). Giá trị tạm chọn 2026-10-16.
+  window_days: 60
+  min_sample_days: 7

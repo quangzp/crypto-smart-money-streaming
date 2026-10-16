@@ -11,6 +11,7 @@ Ngưỡng nghiệp vụ đọc từ ``config/gold.yaml`` (AD8-2) — không hard
 
 Bảng tham chiếu ``g_label_registry`` (AD10, T3.3a — ``gold.md`` §1B.1): SCD2 theo event-time,
 nguồn = seed list (tạm thay eth-labels tới phase K8s) + nhãn tay + deposit address suy ra.
+``g_baseline`` (T3.3b — §1B.2): median/MAD theo (entity, giờ-trong-ngày) để tính ``z_score``.
 """
 
 from __future__ import annotations
@@ -56,6 +57,18 @@ G_LABEL_REGISTRY_SCHEMA = StructType(
         StructField("valid_from_ts", LongType(), False),
         StructField("valid_to_ts", LongType(), True),
         StructField("is_current", BooleanType(), False),
+    ]
+)
+
+G_BASELINE_SCHEMA = StructType(
+    [
+        StructField("entity_key", StringType(), False),
+        StructField("hour_of_day", LongType(), False),
+        StructField("median_usd", DoubleType(), False),
+        StructField("mad_usd", DoubleType(), False),
+        StructField("sample_days", LongType(), False),
+        StructField("window_days", LongType(), False),
+        StructField("computed_through_ts", LongType(), False),
     ]
 )
 
@@ -136,6 +149,8 @@ class GoldConfig:
     netflow_step_minutes: int
     deposit_min_forwards: int
     deposit_window_hours: int
+    baseline_window_days: int = 60
+    baseline_min_sample_days: int = 7
 
     @property
     def deposit_window_seconds(self) -> int:
@@ -162,6 +177,8 @@ def load_config(path: str | Path | None = None) -> GoldConfig:
         netflow_step_minutes=int(doc["netflow"]["step_minutes"]),
         deposit_min_forwards=int(doc["registry"]["deposit_min_forwards"]),
         deposit_window_hours=int(doc["registry"]["deposit_window_hours"]),
+        baseline_window_days=int(doc.get("baseline", {}).get("window_days", 60)),
+        baseline_min_sample_days=int(doc.get("baseline", {}).get("min_sample_days", 7)),
     )
 
 

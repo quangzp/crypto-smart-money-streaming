@@ -53,7 +53,7 @@ Grain: 1 row = 1 transfer khớp rule. Rule (BUSINESS §3.2):
 | token_symbol, amount, amount_raw, price_usd, value_usd | | detail BUSINESS §3.3 |
 | threshold_usd | double | snapshot ngưỡng lúc tính (audit sweep) |
 | severity | string | `HIGH` / `CRITICAL` — AD8(2): CRITICAL = `value_usd ≥ absolute_critical_usd (5,000,000) ∨ z_score ≥ 3` |
-| z_score | double nullable | từ `g_baseline` (§1B.2); null khi entity chưa đủ lịch sử ⇒ severity chỉ theo băng tuyệt đối. *(T2.4 hiện luôn null)* |
+| z_score | double nullable | từ `g_baseline` (§1B.2); null khi entity chưa đủ lịch sử ⇒ severity chỉ theo băng tuyệt đối |
 | detection_rule | string | `static_threshold` / `adaptive_zscore` — rule nào quyết định severity |
 | signal_state | string | `final` / `retracted` (§2.3). *(T2.4 hiện chỉ ghi `final`)* |
 | retract_reason | string nullable | *(chưa code — T3.3c)* `label_changed` / `price_revised` / `below_threshold` / `not_cex_destination` / `same_entity` — null khi `final` |
@@ -148,17 +148,28 @@ Nguồn đích: toàn bộ ví đã gán nhãn trong eth-labels (tái dùng logi
 - **Tra nhãn**: stream dùng bản `is_current`; batch đối soát dùng **as-of join** theo `block_time`
   — giao dịch được gán nhãn có hiệu lực **tại thời điểm xảy ra**.
 
-### 1B.2. `g_baseline` — ngưỡng động z-score *(chưa code — T3.3b)*
+### 1B.2. `g_baseline` — ngưỡng động z-score *(T3.3b — đã code 2026-10-16: `batch/baseline/`, `rules/baseline.py`)*
 
 | cột | ghi chú |
 |---|---|
-| entity_key, hour_of_day | PK; giờ UTC 0–23 |
-| median_usd, mad_usd | median / MAD giá trị nạp sàn theo giờ, cửa sổ lịch sử `window_days` |
-| sample_days | số ngày có dữ liệu — dưới ngưỡng tối thiểu ⇒ không phát z-score (null) |
-| window_days, computed_through_ts | cửa sổ tính (30–90 ngày) + event-time cuối cùng đã tính |
+| entity_key, hour_of_day | PK; entity = phía FUND_MM gửi; giờ UTC 0–23 |
+| median_usd, mad_usd | median / MAD của **tổng USD FUND_MM → CEX trong một giờ**, tính trên các ngày có dữ liệu ở giờ đó |
+| sample_days | số ngày có dữ liệu — dưới `baseline.min_sample_days` (mặc định 7) ⇒ không phát z-score (null) |
+| window_days, computed_through_ts | cửa sổ tính (`baseline.window_days`, mặc định 60) + `block_time` lớn nhất của silver (event-time, không dùng đồng hồ máy) |
 
 `z = (value_usd − median_usd) / (1.4826 · mad_usd)`; điền vào `g_alerts.z_score` (batch) và
-alert `provisional` (stream).
+alert `provisional` (stream — cùng hàm `rules.baseline.apply_z_score`). `z_score` null khi không có
+baseline cho (entity, giờ), khi `sample_days` thiếu, hoặc khi `mad_usd = 0` (không đo được phân tán).
+
+Quyết định thiết kế (2026-10-16):
+- **Dân số = transfer FUND_MM → CEX khác entity** (đúng tập mà rule alert xét, mọi cỡ giá trị), gộp **tổng theo
+  từng (ngày, giờ)** rồi lấy median/MAD qua các ngày. So một giao dịch với *tổng giờ* điển hình là phép so thận trọng
+  (giá trị một giao dịch ≤ tổng giờ của nó), tránh để vô số giao dịch nhỏ kéo median xuống làm mọi alert ≥ $1M có z khổng lồ.
+- **Median/MAD chính xác** (`percentile`), không xấp xỉ; ghi nguyên khối và chỉ ghi khi nội dung đổi.
+- **Z chỉ nâng severity** (AD8-2: `CRITICAL = value ≥ $5M ∨ z ≥ 3`) — không hạ alert nào xuống; alert không đủ lịch sử giữ băng tuyệt đối.
+- **Giới hạn đã biết:** baseline *hiện hành* áp cho mọi alert của lần chạy (chưa as-of theo thời điểm alert; ô ngày-giờ của
+  chính alert nằm trong dân số). Chạy lại sau khi có thêm dữ liệu có thể đổi `z_score`/severity của alert cũ — thuộc phạm vi
+  đối soát as-of T3.3c.
 
 ## 1C. Phân tích — bài toán 3 *(chưa code — Phase 4, làm sau khi bài 1 + 2 xong)*
 
@@ -199,7 +210,7 @@ silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
   chưa chốt vs dữ liệu đã chốt, trễ, nhãn đổi, giá sửa) — nền tảng để reliability % có nghĩa.
 - **Window grid**: event tại τ góp vào mọi `start` trên lưới 60s với
   `start ∈ (τ−600s, τ]` ⇒ đúng 10 window/event (test: `test_netflow_event_joins_exactly_the_windows_that_contain_it`).
-- **Severity**: `z_score` null cho tới khi có `g_baseline` ⇒ chỉ băng tuyệt đối.
+- **Severity**: `z_score` từ `g_baseline` (§1B.2); null (chưa đủ lịch sử / MAD = 0) ⇒ chỉ băng tuyệt đối.
 
 ### 2.3. Đối soát và rút lại (T3.3c)
 
@@ -232,7 +243,7 @@ scale skeleton là đủ, giữ pipeline không cần JVM khi validate):
 - `g_label_registry` *(T3.3a)*: `address` unique trong `is_current`; khoảng
   `[valid_from_ts, valid_to_ts)` của cùng address không chồng nhau; `entity_type` ∈ enum;
   `label_source` ∈ enum; `confidence ∈ [0, 1]`.
-- `g_baseline` *(T3.3b)*: `mad_usd ≥ 0`; `hour_of_day ∈ [0, 23]`; PK unique.
+- `g_baseline` *(T3.3b — `baseline_suite`)*: `mad_usd ≥ 0`, `median_usd ≥ 0`, `sample_days ≥ 1`; `hour_of_day ∈ [0, 23]`; PK unique.
 - AC T2.4 "GE bắt được fixture lỗi": suite trả `success=False` khi bơm row phá
   rule (severity lạ, value dưới ngưỡng, netflow lệch) — `tests/test_gold_validation.py`.
 

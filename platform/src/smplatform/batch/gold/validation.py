@@ -10,6 +10,7 @@ Suite (chi tiết: docs/design/gold.md §3):
   from ≠ to entity, severity + signal_state trong enum.
 - g_netflow: key non-null + unique, netflow == inflow − outflow, window_minutes.
 - g_netflow_by_token: như g_netflow + token trong whitelist.
+- g_baseline (T3.3b): PK (entity_key, hour_of_day) unique, giờ 0–23, median/MAD ≥ 0, ngày ≥ 1.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import great_expectations.expectations as gxe
 SUITE_ALERTS = "g_alerts_suite"
 SUITE_NETFLOW = "g_netflow_suite"
 SUITE_NETFLOW_BY_TOKEN = "g_netflow_by_token_suite"
+SUITE_BASELINE = "g_baseline_suite"
 
 _ENTITY_TYPES = ("FUND_MM", "CEX", "OTHER")
 _SEVERITIES = ("HIGH", "CRITICAL")
@@ -90,6 +92,19 @@ def netflow_suite(by_token: bool) -> gx.ExpectationSuite:
     return _suite(name, expectations)
 
 
+def baseline_suite() -> gx.ExpectationSuite:
+    return _suite(
+        SUITE_BASELINE,
+        _key_expectations(["entity_key", "hour_of_day"])
+        + [
+            gxe.ExpectColumnValuesToBeBetween(column="hour_of_day", min_value=0, max_value=23),
+            gxe.ExpectColumnValuesToBeBetween(column="median_usd", min_value=0),
+            gxe.ExpectColumnValuesToBeBetween(column="mad_usd", min_value=0),
+            gxe.ExpectColumnValuesToBeBetween(column="sample_days", min_value=1),
+        ],
+    )
+
+
 def run_suite(pandas_df, expectations: list, suite_name: str):
     """Chạy 1 list expectation trên DataFrame pandas → result (`.success`, `.results`).
 
@@ -109,16 +124,24 @@ def run_suite(pandas_df, expectations: list, suite_name: str):
     return validation.run(batch_parameters={"dataframe": pandas_df})
 
 
-def validate_gold_tables(alerts_df, netflow_df, netflow_by_token_df) -> dict[str, object]:
-    """Validate cả 3 bảng gold → dict {table: result}. Lỗi ⇒ success=False."""
+def validate_gold_tables(
+    alerts_df, netflow_df, netflow_by_token_df, baseline_df=None
+) -> dict[str, object]:
+    """Validate các bảng gold → dict {table: result}. Lỗi ⇒ success=False.
+
+    ``baseline_df`` (T3.3b) tùy chọn: có thì thêm kết quả ``g_baseline``.
+    """
     netflow_df = netflow_df.copy()
     netflow_df["netflow_delta"] = netflow_df["inflow_usd"] - netflow_df["outflow_usd"]
     by_token_df = netflow_by_token_df.copy()
     by_token_df["netflow_delta"] = by_token_df["inflow_usd"] - by_token_df["outflow_usd"]
-    return {
+    results = {
         "g_alerts": run_suite(alerts_df, alert_suite(), SUITE_ALERTS),
         "g_netflow": run_suite(netflow_df, netflow_suite(by_token=False), SUITE_NETFLOW),
         "g_netflow_by_token": run_suite(
             by_token_df, netflow_suite(by_token=True), SUITE_NETFLOW_BY_TOKEN
         ),
     }
+    if baseline_df is not None:
+        results["g_baseline"] = run_suite(baseline_df, baseline_suite(), SUITE_BASELINE)
+    return results

@@ -115,3 +115,44 @@ def test_by_token_suite_catches_unknown_token():
         pd.DataFrame([bad]),
     )
     assert results["g_netflow_by_token"].success is False
+
+
+def _baseline_row(**overrides) -> dict:
+    row = {
+        "entity_key": "Jump Trading",
+        "hour_of_day": 10,
+        "median_usd": 1_200_000.0,
+        "mad_usd": 300_000.0,
+        "sample_days": 12,
+        "window_days": 60,
+        "computed_through_ts": 240_000_000,
+    }
+    row.update(overrides)
+    return row
+
+
+def _validate_with_baseline(rows: list[dict]):
+    return validate_gold_tables(
+        pd.DataFrame([_alert_row()]),
+        pd.DataFrame([_netflow_row()]),
+        pd.DataFrame([_netflow_token_row()]),
+        pd.DataFrame(rows),
+    )["g_baseline"]
+
+
+def test_baseline_suite_passes_on_valid_rows():
+    assert _validate_with_baseline([_baseline_row(), _baseline_row(hour_of_day=11)]).success
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [_baseline_row(), _baseline_row()],  # trùng PK (entity, giờ)
+        [_baseline_row(hour_of_day=24)],  # giờ ngoài 0–23
+        [_baseline_row(mad_usd=-1.0)],  # MAD âm
+        [_baseline_row(sample_days=0)],  # không có ngày nào
+    ],
+    ids=["duplicate_key", "bad_hour", "negative_mad", "zero_sample_days"],
+)
+def test_baseline_suite_catches_broken_rows(rows):
+    assert _validate_with_baseline(rows).success is False

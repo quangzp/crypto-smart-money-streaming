@@ -9,6 +9,7 @@ Chạy lại nhiều lần không sinh trùng (Delta MERGE). Bước đầu: là
 Đầu ra gold:
 
 - ``<gold-uri>/label_registry``   — g_label_registry (SCD2, ghi nguyên khối khi đổi)
+- ``<gold-uri>/baseline``         — g_baseline (median/MAD per entity × giờ)
 - ``<gold-uri>/alerts``           — g_alerts (partition date)
 - ``<gold-uri>/netflow``          — g_netflow
 - ``<gold-uri>/netflow_by_token`` — g_netflow_by_token
@@ -23,6 +24,7 @@ import os
 import sys
 
 from delta.tables import DeltaTable
+from pyspark.sql import functions as F
 
 from smplatform.rules.schema import (
     G_ALERTS_SCHEMA,
@@ -79,6 +81,7 @@ def run_gold_batch(
 
     ``registry_path`` = seed list (``config/seed_addresses.yaml``) — nguồn nhãn gốc của registry.
     """
+    from smplatform.batch.baseline.job import refresh_baseline
     from smplatform.batch.registry.job import refresh_registry
     from smplatform.rules.transform import (
         build_alerts,
@@ -94,8 +97,9 @@ def run_gold_batch(
         spark, silver_df, gold_uri, config, registry_path, manual_labels_path
     )
     enriched = enrich(silver_df, registry)
+    baseline, baseline_stats = refresh_baseline(spark, enriched, gold_uri, config)
 
-    alerts, suppressed = build_alerts(enriched, config)
+    alerts, suppressed = build_alerts(enriched, config, baseline)
     alerts_uri = to_spark_uri(f"{gold_uri.rstrip('/')}/alerts")
     netflow_uri = to_spark_uri(f"{gold_uri.rstrip('/')}/netflow")
     by_token_uri = to_spark_uri(f"{gold_uri.rstrip('/')}/netflow_by_token")
@@ -121,8 +125,9 @@ def run_gold_batch(
         by_token_uri,
         ["entity_key", "token_symbol", "window_start_ts"],
     )
+    alerts_with_z = alerts.filter(F.col("z_score").isNotNull()).count()
     print(
-        f"[gold-batch] alerts={alerts_count} netflow={netflow_count} "
+        f"[gold-batch] alerts={alerts_count} alerts_with_z={alerts_with_z} netflow={netflow_count} "
         f"netflow_by_token={by_token_count} {suppressed.as_dict()}",
         flush=True,
     )
@@ -130,8 +135,10 @@ def run_gold_batch(
         "alerts": alerts_count,
         "netflow": netflow_count,
         "netflow_by_token": by_token_count,
+        "alerts_with_z": alerts_with_z,
         **suppressed.as_dict(),
         **registry_stats,
+        **baseline_stats,
     }
 
 

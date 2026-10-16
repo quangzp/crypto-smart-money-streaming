@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
+from smplatform.rules.baseline import apply_z_score
 from smplatform.rules.schema import (
     G_ALERTS_SCHEMA,
     G_NETFLOW_BY_TOKEN_SCHEMA,
@@ -127,11 +128,15 @@ def _severity(value_usd: Column, z_score: Column, config: GoldConfig) -> Column:
     return F.when(is_critical, F.lit("CRITICAL")).otherwise(F.lit("HIGH"))
 
 
-def build_alerts(enriched_df: DataFrame, config: GoldConfig) -> tuple[DataFrame, SuppressedStats]:
+def build_alerts(
+    enriched_df: DataFrame, config: GoldConfig, baseline: DataFrame | None = None
+) -> tuple[DataFrame, SuppressedStats]:
     """Enriched silver → (g_alerts DataFrame theo G_ALERTS_SCHEMA, stats bị loại).
 
     Candidate = FUND_MM && value ≥ threshold; loại same-entity rồi loại đích
-    không phải CEX; phần còn lại là alert (BUSINESS §3.2).
+    không phải CEX; phần còn lại là alert (BUSINESS §3.2). ``baseline`` = ``g_baseline`` (T3.3b):
+    điền ``z_score``; ``None`` hoặc entity-giờ chưa đủ lịch sử ⇒ ``z_score`` null ⇒ severity
+    chỉ theo băng tuyệt đối.
     """
     value = F.col("value_usd")
     candidates = enriched_df.filter(
@@ -142,8 +147,7 @@ def build_alerts(enriched_df: DataFrame, config: GoldConfig) -> tuple[DataFrame,
         (F.col("from_entity_key") != F.col("to_entity_key"))
         & (F.col("to_entity_type") == F.lit("CEX"))
     )
-    # z_score chưa có baseline (WS4, adaptive) — cột sẵn sàng, null ⇒ băng tuyệt đối
-    triggered = triggered.withColumn("z_score", F.lit(None).cast("double"))
+    triggered = apply_z_score(triggered, baseline, config)
     z_score = F.col("z_score")
     severity = _severity(value, z_score, config)
     alerts = (
