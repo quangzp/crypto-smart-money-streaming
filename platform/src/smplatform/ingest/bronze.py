@@ -8,6 +8,7 @@ streaming, T2.4 batch) đọc được cùng một bảng. Bronze immutable: ch�
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
@@ -40,6 +41,68 @@ BRONZE_ARROW_SCHEMA = pa.schema(
         ("date", pa.string()),
     ]
 )
+
+
+# Bronze v2 (2026-10-16): suy ra từ raw zone, 1 dòng / transfer, KHÔNG lọc — bản hỏng vẫn giữ để
+# silver đưa vào quarantine. ``payload`` = JSON của phần tử như Data API trả về; cột typed là
+# best-effort (null nếu kiểu sai) để partition/tra cứu; metadata trỏ về trang raw nguồn.
+BRONZE_V2_SCHEMA = pa.schema(
+    [
+        ("payload", pa.string()),
+        ("tx_hash", pa.string()),
+        ("log_index", pa.int64()),
+        ("block_number", pa.int64()),
+        ("block_time", pa.int64()),
+        ("source_from_block", pa.int64()),
+        ("source_to_block", pa.int64()),
+        ("source_page", pa.int32()),
+        ("record_index", pa.int32()),
+        ("date", pa.string()),
+    ]
+)
+UNKNOWN_DATE = "unknown"
+
+
+def _int_or_none(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def bronze_rows_from_page(page_text: str, from_block: int, to_block: int, page: int) -> list[dict]:
+    """Một trang raw (JSON envelope ``/v3/transfers``) → các dòng bronze v2, không kiểm tra gì.
+
+    Trang không parse được hoặc thiếu mảng ``transfers`` ⇒ một dòng với ``payload`` = nội dung
+    trang (``record_index = -1``) để silver đưa vào quarantine — không mất dấu vết.
+    """
+    meta = {"source_from_block": from_block, "source_to_block": to_block, "source_page": page}
+    try:
+        envelope = json.loads(page_text)
+        transfers = envelope.get("transfers") if isinstance(envelope, dict) else None
+    except ValueError:
+        transfers = None
+    if not isinstance(transfers, list):
+        return [{**_typed({}), **meta, "payload": page_text, "record_index": -1}]
+    rows = []
+    for index, element in enumerate(transfers):
+        fields = element if isinstance(element, dict) else {}
+        payload = json.dumps(element, separators=(",", ":"), ensure_ascii=False)
+        rows.append({**_typed(fields), **meta, "payload": payload, "record_index": index})
+    return rows
+
+
+def _typed(fields: dict) -> dict:
+    tx_hash = fields.get("tx_hash")
+    block_time = _int_or_none(fields.get("block_time"))
+    return {
+        "tx_hash": tx_hash if isinstance(tx_hash, str) else None,
+        "log_index": _int_or_none(fields.get("log_index")),
+        "block_number": _int_or_none(fields.get("block_number")),
+        "block_time": block_time,
+        "date": (
+            datetime.fromtimestamp(block_time, tz=UTC).date().isoformat()
+            if block_time is not None and block_time >= 0
+            else UNKNOWN_DATE
+        ),
+    }
 
 
 def bronze_record(transfer: Transfer) -> dict[str, Any]:
@@ -79,12 +142,13 @@ def write_bronze(
     *,
     storage_options: Mapping[str, str] | None = None,
     mode: str = "append",
+    schema: pa.Schema = BRONZE_ARROW_SCHEMA,
 ) -> int:
     """Ghi rows vào bảng bronze, tự tạo bảng + partition lần đầu. Trả về số row."""
     rows = list(records)
     if not rows:
         return 0
-    table = pa.Table.from_pylist(rows, schema=BRONZE_ARROW_SCHEMA)
+    table = pa.Table.from_pylist(rows, schema=schema)
     write_deltalake(
         base_uri,
         table,

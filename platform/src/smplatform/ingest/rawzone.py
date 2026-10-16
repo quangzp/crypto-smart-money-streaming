@@ -64,6 +64,15 @@ class RawZone:
             Path(path).write_bytes(data)
         return path
 
+    def read_page_text(self, path: str) -> str:
+        """Nội dung trang (đã giải nén) dạng văn bản — giữ được cả trang JSON hỏng."""
+        if self._fs is not None:
+            with self._fs.open_input_stream(path) as src:
+                data = src.read()
+        else:
+            data = Path(path).read_bytes()
+        return gzip.decompress(data).decode("utf-8", errors="replace")
+
     def read_page(self, path: str) -> dict:
         if self._fs is not None:
             with self._fs.open_input_stream(path) as src:
