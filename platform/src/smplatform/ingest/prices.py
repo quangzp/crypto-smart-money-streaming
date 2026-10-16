@@ -75,6 +75,10 @@ class PriceTable:
     def value(self, symbol: str, block_time: int, amount: Decimal) -> float:
         return float(amount) * self.price(symbol, block_time)
 
+    def dates(self) -> list[str]:
+        """Mọi ngày (ISO) có giá ở ít nhất một token, tăng dần."""
+        return sorted({d for series in self._prices.values() for d in series})
+
 
 def load_cache(path: str | Path = DEFAULT_CACHE) -> dict[str, dict[str, float]]:
     file = Path(path)
