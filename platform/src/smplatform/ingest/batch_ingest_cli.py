@@ -1,4 +1,4 @@
-"""CLI Batch ingest — luồng Batching (T3.0b).
+"""CLI Batch ingest (landing → raw zone) — luồng Batching (T3.0b).
 
 Chạy (host, local — MinIO + Postgres từ ``docker-compose.dev.yml``):
     python -m smplatform.ingest.batch_ingest_cli --start-block 26181379 --once
@@ -6,8 +6,8 @@ Chạy (host, local — MinIO + Postgres từ ``docker-compose.dev.yml``):
 Cấu hình qua CLI hoặc env (12-factor): ``API_BASE_URL``, ``BATCH_CONFIRMATIONS`` (N, mặc
 định 2), ``BATCH_RANGE_BLOCKS`` (kích thước dải, mặc định 1000), ``BATCH_STREAM`` (tên
 luồng con trỏ), ``BATCH_START_BLOCK`` (chỉ dùng lần đầu — sau đó con trỏ nằm trong
-Postgres), ``BATCH_LEASE_SECONDS``, ``BRONZE_URI``, ``RAW_ZONE_URI``, ``POSTGRES_DSN``,
-``MINIO_*``, ``INGEST_METRICS_PORT``, ``PRICE_SOURCE``.
+Postgres), ``BATCH_LEASE_SECONDS``, ``RAW_ZONE_URI``, ``POSTGRES_DSN``,
+``MINIO_*``, ``INGEST_METRICS_PORT``.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ import time
 from smplatform.ingest.api import DataApiClient
 from smplatform.ingest.batch_ingest import BatchIngestWorker
 from smplatform.ingest.metrics import IngestMetrics, start_metrics_server
-from smplatform.ingest.prices import PriceTable, fetch_daily_prices
 from smplatform.ingest.ranges import PostgresRangeStore
 from smplatform.ingest.rawzone import RawZone
 from smplatform.postgres import connect
@@ -40,7 +39,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--api-base-url", default=os.environ.get("API_BASE_URL", "http://localhost:8000")
     )
-    parser.add_argument("--bronze-uri", default=os.environ.get("BRONZE_URI", "data/bronze"))
     parser.add_argument("--raw-uri", default=os.environ.get("RAW_ZONE_URI", "data/raw"))
     parser.add_argument(
         "--start-block",
@@ -64,13 +62,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--range-blocks", type=int, default=_env_int("BATCH_RANGE_BLOCKS", 1000))
     parser.add_argument("--lease-seconds", type=float, default=_env_int("BATCH_LEASE_SECONDS", 300))
     parser.add_argument("--page-limit", type=int, default=5000)
-    parser.add_argument(
-        "--prices",
-        choices=("binance", "none"),
-        default=os.environ.get("PRICE_SOURCE", "binance"),
-        help="'none' → mọi giá 0 (chỉ dùng cho dev offline)",
-    )
-    parser.add_argument("--price-days", type=int, default=90)
     parser.add_argument("--interval", type=float, default=5.0, help="giây giữa hai lượt")
     parser.add_argument("--once", action="store_true", help="chạy tới hết việc rồi thoát")
     args = parser.parse_args(argv)
@@ -106,13 +97,10 @@ def main(argv: list[str] | None = None) -> int:
         range_blocks=args.range_blocks,
         lease_seconds=args.lease_seconds,
     )
-    prices = fetch_daily_prices(days=args.price_days) if args.prices == "binance" else PriceTable()
     worker = BatchIngestWorker(
         api=DataApiClient(base_url=args.api_base_url, page_size=args.page_limit),
         store=store,
-        prices=prices,
         raw_zone=RawZone(args.raw_uri),
-        bronze_uri=args.bronze_uri,
         confirmations=args.confirmations,
         metrics=metrics,
         page_limit=args.page_limit,

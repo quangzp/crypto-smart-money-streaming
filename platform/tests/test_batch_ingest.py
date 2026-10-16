@@ -1,10 +1,9 @@
-"""Batch ingest (T3.0b) — không cần mạng/Docker: FakeApi mô phỏng ``/v3`` (cursor khóa tổng,
-trang nhỏ), ``InMemoryRangeStore`` + ``PriceTable`` + raw zone/bronze trên thư mục tạm.
+"""Batch ingest — landing-only (T3.0b, T3.0g) — không cần mạng/Docker: FakeApi mô phỏng ``/v3``
+(cursor khóa tổng, trang nhỏ), ``InMemoryRangeStore`` + raw zone trên thư mục tạm.
 
-AC T3.0b được kiểm: không đọc vượt ``head − N``; kill giữa chừng → chạy lại đủ row (bronze
-có thể trùng, dedup_key đủ); raw zone giữ đủ response (1 file/trang, chạy lại ghi đè);
-contract creation vào bronze và đếm lý do riêng; bản sai schema bỏ + đếm; số lần gọi API
-không phụ thuộc số ví (chỉ phụ thuộc số dải/trang).
+AC được kiểm: không đọc vượt ``head − N``; kill giữa chừng → chạy lại đủ row (raw ghi đè cùng
+đường dẫn); raw zone giữ đủ response (1 file/trang) kể cả bản hỏng — ingest không lọc; số lần
+gọi API không phụ thuộc số ví (chỉ phụ thuộc số dải/trang).
 """
 
 from __future__ import annotations
@@ -13,9 +12,7 @@ import pytest
 from prometheus_client import generate_latest
 
 from smplatform.ingest.batch_ingest import BatchIngestWorker
-from smplatform.ingest.bronze import read_bronze
 from smplatform.ingest.metrics import IngestMetrics
-from smplatform.ingest.prices import PriceTable
 from smplatform.ingest.ranges import InMemoryRangeStore
 from smplatform.ingest.rawzone import RawZone
 
@@ -92,27 +89,29 @@ def _keys(records: list[dict]) -> set[tuple[str, int]]:
     return {(r["tx_hash"], r["log_index"]) for r in records}
 
 
+def raw_transfers(raw: RawZone, store) -> list[dict]:
+    """Mọi transfer đang nằm trong raw zone của các dải đã khai báo trong store."""
+    out: list[dict] = []
+    for from_block, entry in sorted(store.ranges.items()):
+        for path in raw.list_pages(from_block, entry["to_block"]):
+            out.extend(raw.read_page(path)["transfers"])
+    return out
+
+
 @pytest.fixture()
 def env(tmp_path):
-    return {
-        "raw": RawZone(tmp_path / "raw"),
-        "bronze": str(tmp_path / "bronze"),
-        "metrics": IngestMetrics(),
-    }
+    return {"raw": RawZone(tmp_path / "raw"), "metrics": IngestMetrics()}
 
 
 def _worker(api, env, store=None, **kwargs) -> BatchIngestWorker:
     return BatchIngestWorker(
         api=api,
         store=store or InMemoryRangeStore(start_block=START, range_blocks=4),
-        prices=PriceTable(),
         raw_zone=env["raw"],
-        bronze_uri=env["bronze"],
         confirmations=kwargs.pop("confirmations", 2),
         metrics=env["metrics"],
         owner="test",
         page_limit=kwargs.pop("page_limit", 3),
-        storage_options=None,
         **kwargs,
     )
 
@@ -123,20 +122,20 @@ def test_never_reads_beyond_head_minus_n(env) -> None:
     stats = worker.run_once()
     assert stats.target_block == 1007  # head − N, N = 2
     assert max(to for _, to, _ in api.calls) <= 1007
-    bronze = read_bronze(env["bronze"])
-    assert max(r["block_number"] for r in bronze) <= 1007
+    assert max(r["block_number"] for r in raw_transfers(env["raw"], worker.store)) <= 1007
     assert worker.store.committed_through() == 1007
     assert worker.run_once().ranges == 0, "hết việc tới target ⇒ không claim thêm"
 
 
-def test_every_dedup_key_lands_in_bronze_across_pages(env) -> None:
+def test_every_dedup_key_lands_in_raw_across_pages(env) -> None:
     api = FakeApi(head=1010, rows=_dataset())
-    stats = _worker(api, env).run_once()  # target 1008
+    worker = _worker(api, env)
+    stats = worker.run_once()  # target 1008
     expected = {(r["tx_hash"], r["log_index"]) for r in _dataset() if r["block_number"] <= 1008}
-    bronze = read_bronze(env["bronze"])
-    assert _keys(bronze) == expected
-    assert len(bronze) == len(expected), "cursor khóa tổng: không trùng trong cùng một lượt"
-    assert stats.bronze_rows == len(expected)
+    landed = raw_transfers(env["raw"], worker.store)
+    assert _keys(landed) == expected
+    assert len(landed) == len(expected), "cursor khóa tổng: không trùng trong cùng một lượt"
+    assert stats.transfers_fetched == len(expected)
     assert stats.pages > stats.ranges, "block dày > page_limit phải qua nhiều trang"
 
 
@@ -167,7 +166,7 @@ def test_crash_before_complete_replays_range_and_loses_nothing(env) -> None:
     def flaky_complete(claimed, rows, pages):
         calls["n"] += 1
         if calls["n"] == 1:
-            raise RuntimeError("kill -9 sau khi ghi bronze, trước complete")
+            raise RuntimeError("kill -9 sau khi ghi raw, trước complete")
         real_complete(claimed, rows, pages)
 
     store.complete = flaky_complete
@@ -175,14 +174,14 @@ def test_crash_before_complete_replays_range_and_loses_nothing(env) -> None:
         _worker(api, env, store=store).run_once()
     clock["t"] += 120  # lease hết hạn
     _worker(api, env, store=store).run_once()
-    bronze = read_bronze(env["bronze"])
+    landed = raw_transfers(env["raw"], store)
     expected = {(r["tx_hash"], r["log_index"]) for r in _dataset() if r["block_number"] <= 1007}
-    assert _keys(bronze) == expected, "không mất row nào"
-    assert len(bronze) > len(expected), "dải làm lại ⇒ bronze có thể trùng (silver dedup)"
+    assert _keys(landed) == expected, "không mất row nào"
+    assert len(landed) == len(expected), "dải làm lại ghi đè cùng trang raw — không sinh bản trùng"
     assert store.committed_through() == 1007
 
 
-def test_api_drop_mid_range_writes_no_partial_then_recovers(env) -> None:
+def test_api_drop_mid_range_keeps_range_open_then_recovers(env) -> None:
     clock = {"t": 0.0}
     store = InMemoryRangeStore(START, 8, lease_seconds=60, clock=lambda: clock["t"])
     api = FakeApi(head=1009, rows=_dataset(), fail_on_call=2)
@@ -194,27 +193,23 @@ def test_api_drop_mid_range_writes_no_partial_then_recovers(env) -> None:
     assert store.committed_through() == 1007
 
 
-def test_contract_creation_goes_to_bronze_with_own_reason(env) -> None:
-    rows = _dataset() + [_raw(900, 1002, to_address=None)]
-    api = FakeApi(head=1009, rows=rows)
-    stats = _worker(api, env).run_once()
-    bronze = read_bronze(env["bronze"])
-    created = [r for r in bronze if r["to_address"] is None]
-    assert len(created) == 1 and created[0]["tx_hash"] == "0x" + f"{900:064x}"
-    assert stats.contract_creation == 1 and stats.rejected == 0
+def test_ingest_lands_bad_records_untouched(env) -> None:
+    """Không còn gate: bản hỏng/contract creation vào raw nguyên trạng, silver mới phân loại."""
+    bad = [
+        _raw(900, 1002, to_address=None),
+        _raw(901, 1002, amount_raw="not-a-number"),
+        _raw(902, 1002, extra_field="x"),
+    ]
+    api = FakeApi(head=1009, rows=_dataset() + bad)
+    worker = _worker(api, env)
+    stats = worker.run_once()
+    landed = {r["tx_hash"]: r for r in raw_transfers(env["raw"], worker.store)}
+    for record in bad:
+        assert landed[record["tx_hash"]] == record
+    expected = len([r for r in _dataset() + bad if r["block_number"] <= 1007])
+    assert stats.transfers_fetched == expected
     text = generate_latest(env["metrics"].registry).decode()
-    assert 'sm_ingest_rejected_total{reason="contract_creation"} 1.0' in text
-
-
-def test_invalid_record_dropped_and_counted_by_reason(env) -> None:
-    rows = _dataset() + [_raw(901, 1002, amount_raw="not-a-number")]
-    api = FakeApi(head=1009, rows=rows)
-    stats = _worker(api, env).run_once()
-    bronze = read_bronze(env["bronze"])
-    assert "0x" + f"{901:064x}" not in {r["tx_hash"] for r in bronze}
-    assert stats.rejected == 1
-    text = generate_latest(env["metrics"].registry).decode()
-    assert 'sm_ingest_rejected_total{reason="invalid"} 1.0' in text
+    assert f"sm_ingest_transfers_fetched_total {float(expected)}" in text
 
 
 def test_api_calls_depend_on_ranges_not_on_addresses(env) -> None:
@@ -223,7 +218,7 @@ def test_api_calls_depend_on_ranges_not_on_addresses(env) -> None:
     # 10 vs 10 dòng nhưng địa chỉ from khác biệt nhiều: số lần gọi như nhau (theo khoảng block)
     many.rows = [dict(r, from_address="0x" + f"{i + 1:040x}") for i, r in enumerate(many.rows)]
     _worker(few, env).run_once()
-    other_env = {**env, "bronze": env["bronze"] + "2", "raw": RawZone(str(env["raw"].root) + "2")}
+    other_env = {**env, "raw": RawZone(str(env["raw"].root) + "2")}
     _worker(many, other_env).run_once()
     assert [c[:2] for c in few.calls] == [c[:2] for c in many.calls]
 

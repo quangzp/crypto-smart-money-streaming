@@ -1,19 +1,25 @@
-"""Đường ``s3://`` thật: raw zone (pyarrow.fs) + bronze (delta-rs) + batch ingest end-to-end
+"""Đường ``s3://`` thật: raw zone (pyarrow.fs) + bronze v2 (delta-rs) + batch ingest → raw → bronze
 trên MinIO của ``docker-compose.dev.yml``. Skip khi không có MinIO (``MINIO_ENDPOINT`` hoặc
 ``localhost:9000``) — CI chạy phần còn lại của test bằng thư mục local."""
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import uuid
 
 import pytest
-from test_batch_ingest import START, FakeApi, _dataset, _keys, _raw
+from test_batch_ingest import START, FakeApi, _dataset, _raw
 
 from smplatform.ingest.batch_ingest import BatchIngestWorker
-from smplatform.ingest.bronze import read_bronze, storage_options_from_env, write_bronze
-from smplatform.ingest.prices import PriceTable
+from smplatform.ingest.bronze import (
+    BRONZE_V2_SCHEMA,
+    bronze_rows_from_page,
+    read_bronze,
+    storage_options_from_env,
+    write_bronze,
+)
 from smplatform.ingest.ranges import InMemoryRangeStore
 from smplatform.ingest.rawzone import RawZone
 
@@ -44,16 +50,14 @@ def test_raw_zone_roundtrip_on_s3(minio) -> None:
     assert raw.list_pages(1000, 1009) == [path]
 
 
-def test_bronze_roundtrip_on_s3(minio) -> None:
-    from smplatform.ingest.bronze import bronze_record
-    from smplatform.ingest.gate import gate
-
-    result = gate(_raw(1, START), PriceTable())
+def test_bronze_v2_roundtrip_on_s3(minio) -> None:
     uri = f"s3://bronze/{minio}"
     options = storage_options_from_env()
-    assert write_bronze([bronze_record(result.transfer)], uri, storage_options=options) == 1
-    rows = read_bronze(uri, storage_options=options)
-    assert [r["tx_hash"] for r in rows] == [result.transfer.tx_hash]
+    page = json.dumps({"transfers": [_raw(1, START), _raw(2, START, amount_raw="x")]})
+    rows = bronze_rows_from_page(page, 1000, 1009, 0)
+    assert write_bronze(rows, uri, storage_options=options, schema=BRONZE_V2_SCHEMA) == 2
+    back = read_bronze(uri, storage_options=options)
+    assert sorted(r["record_index"] for r in back) == [0, 1], "bản hỏng vẫn vào bronze"
 
 
 def test_batch_ingest_end_to_end_on_s3(minio) -> None:
@@ -62,17 +66,24 @@ def test_batch_ingest_end_to_end_on_s3(minio) -> None:
     worker = BatchIngestWorker(
         api=FakeApi(head=1009, rows=_dataset()),
         store=InMemoryRangeStore(start_block=START, range_blocks=4),
-        prices=PriceTable(),
         raw_zone=raw,
-        bronze_uri=bronze_uri,
         confirmations=2,
         owner="test",
         page_limit=3,
     )
     stats = worker.run_once()
+    rows = []
+    for from_block, entry in sorted(worker.store.ranges.items()):
+        to_block = entry["to_block"]
+        for page, path in enumerate(raw.list_pages(from_block, to_block)):
+            rows += bronze_rows_from_page(raw.read_page_text(path), from_block, to_block, page)
+    options = storage_options_from_env()
+    written = write_bronze(rows, bronze_uri, storage_options=options, schema=BRONZE_V2_SCHEMA)
+    assert written == stats.transfers_fetched
     expected = {(r["tx_hash"], r["log_index"]) for r in _dataset() if r["block_number"] <= 1007}
-    assert _keys(read_bronze(bronze_uri, storage_options=storage_options_from_env())) == expected
-    total_files = sum(
-        len(raw.list_pages(f, entry["to_block"])) for f, entry in worker.store.ranges.items()
-    )
-    assert total_files == stats.pages
+    landed = {
+        (t["tx_hash"], t["log_index"])
+        for r in read_bronze(bronze_uri, storage_options=options)
+        for t in [json.loads(r["payload"])]
+    }
+    assert landed == expected

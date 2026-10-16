@@ -1,17 +1,15 @@
-"""Batch ingest — luồng Batching (AD9, T3.0b): ``/v3/transfers`` tới ``head − N`` →
-raw zone + bronze. **Không** dùng Kafka.
+"""Batch ingest — luồng Batching (AD9, T3.0b): ``/v3/transfers`` tới ``head − N`` → raw zone.
+**Không** dùng Kafka, **không** kiểm tra chất lượng (quyết định 2026-10-16).
 
 Mỗi lượt (``run_once``): ``target = head − N`` (``BATCH_CONFIRMATIONS``, mặc định 2 —
 không bao giờ đọc vượt ``target``) → ``claim`` từng dải block từ ``RangeStore`` → với mỗi
-trang: lưu response gốc vào raw zone, qua quality gate (join giá daily) → gom bronze →
-``write_bronze`` một lần cho cả dải → ``complete``.
+trang: lưu response gốc vào raw zone → ``complete`` khi hết trang của dải.
 
-- Bản gate chấp nhận **và contract creation** (``to_address`` null — hợp lệ schema, ngoài
-  nghiệp vụ) vào bronze (history đầy đủ); contract creation đếm lý do riêng.
-- Bản sai schema: bỏ + log 1 dòng + ``rejected_total{reason}`` (bản gốc còn trong raw
-  zone — sửa gate thì chạy lại, T3.4).
-- At-least-once: ``complete`` SAU khi ghi bronze; chết giữa dải → lease hết hạn → dải
-  được làm lại, bronze có thể trùng, silver dedup theo ``dedup_key``.
+Đây là bước *landing*: không lọc, không gắn giá, không ghi bronze. Bronze được suy ra từ raw
+bởi loader (``bronze_loader``); kiểm tra + giá + quarantine làm ở silver (``rules/quality.py``).
+
+- At-least-once: ``complete`` SAU khi ghi xong mọi trang của dải; chết giữa dải → lease hết
+  hạn → dải được làm lại, ghi đè cùng đường dẫn raw (idempotent).
 """
 
 from __future__ import annotations
@@ -22,18 +20,12 @@ import socket
 import time
 from dataclasses import dataclass
 
-from smplatform.contracts.transfer import Transfer
 from smplatform.ingest.api import DataApiClient
-from smplatform.ingest.bronze import bronze_record, storage_options_from_env, write_bronze
-from smplatform.ingest.gate import REASON_CONTRACT_CREATION, gate
 from smplatform.ingest.metrics import IngestMetrics
 from smplatform.ingest.ranges import Range, RangeStore
 from smplatform.ingest.rawzone import RawZone
 
 logger = logging.getLogger(__name__)
-
-# bound bộ nhớ khi một dải rất dày: ghi bronze từng đợt (vẫn một lần ``complete`` cuối dải)
-FLUSH_ROWS = 100_000
 
 
 @dataclass
@@ -42,10 +34,7 @@ class IngestStats:
     target_block: int = 0
     ranges: int = 0
     pages: int = 0
-    seen: int = 0
-    bronze_rows: int = 0
-    contract_creation: int = 0
-    rejected: int = 0
+    transfers_fetched: int = 0
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -56,28 +45,18 @@ class BatchIngestWorker:
         self,
         api: DataApiClient,
         store: RangeStore,
-        prices,
         raw_zone: RawZone,
-        bronze_uri: str,
         confirmations: int = 2,
-        source: str = "rpc",
         owner: str | None = None,
         metrics: IngestMetrics | None = None,
-        storage_options: dict[str, str] | None = None,
         page_limit: int = 5000,
     ) -> None:
         self.api = api
         self.store = store
-        self.prices = prices
         self.raw_zone = raw_zone
-        self.bronze_uri = bronze_uri
         self.confirmations = confirmations
-        self.source = source
         self.owner = owner or f"{socket.gethostname()}:{os.getpid()}"
         self.metrics = metrics
-        self.storage_options = (
-            storage_options if storage_options is not None else storage_options_from_env()
-        )
         self.page_limit = page_limit
 
     def run_once(self) -> IngestStats:
@@ -105,8 +84,7 @@ class BatchIngestWorker:
             )
             if self.metrics is not None:
                 self.metrics.range_retries.inc()
-        pending: list[dict] = []
-        written = 0
+        fetched = 0
         pages = 0
         cursor: str | None = None
         while True:
@@ -115,53 +93,25 @@ class BatchIngestWorker:
             )
             self.raw_zone.save_page(response, claimed.from_block, claimed.to_block, pages)
             pages += 1
+            count = len(response.get("transfers") or [])
+            fetched += count
             if self.metrics is not None:
                 self.metrics.pages.inc()
-            for raw in response.get("transfers") or []:
-                stats.seen += 1
-                record = self._gate_one(raw, stats)
-                if record is not None:
-                    pending.append(record)
-            if len(pending) >= FLUSH_ROWS:
-                written += self._flush(pending)
-                pending = []
+                self.metrics.transfers_fetched.inc(count)
             cursor = response.get("next_cursor")
             if cursor is None:
                 break
-        written += self._flush(pending)
-        self.store.complete(claimed, rows=written, pages=pages)
+        self.store.complete(claimed, rows=fetched, pages=pages)
         stats.ranges += 1
         stats.pages += pages
-        stats.bronze_rows += written
+        stats.transfers_fetched += fetched
         if self.metrics is not None:
             self.metrics.ranges_done.inc()
             self.metrics.range_duration.observe(time.monotonic() - started)
         logger.info(
-            "dải [%s, %s] xong: %s trang, %s bronze row",
+            "dải [%s, %s] xong: %s trang, %s transfer",
             claimed.from_block,
             claimed.to_block,
             pages,
-            written,
+            fetched,
         )
-
-    def _gate_one(self, raw: dict, stats: IngestStats) -> dict | None:
-        result = gate(raw, self.prices, self.source)
-        if result.accepted and result.transfer is not None:
-            return bronze_record(result.transfer)
-        reason = result.reason or "unknown"
-        key = f"{raw.get('tx_hash')}:{raw.get('log_index')}"
-        if self.metrics is not None:
-            self.metrics.observe_rejected(reason)
-        if reason == REASON_CONTRACT_CREATION:
-            # hợp lệ schema, ngoài nghiệp vụ ⇒ bronze (history), KHÔNG rơi vào nhánh bỏ
-            stats.contract_creation += 1
-            logger.info("gate: %s là %s — ghi bronze", key, reason)
-            return bronze_record(Transfer.model_validate_json(result.raw_json))
-        stats.rejected += 1
-        logger.warning("gate bỏ %s (%s)", key, reason)
-        return None
-
-    def _flush(self, records: list[dict]) -> int:
-        if not records:
-            return 0
-        return write_bronze(records, self.bronze_uri, storage_options=self.storage_options)
