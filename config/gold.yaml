@@ -18,3 +18,9 @@ baseline:
   # dữ liệu ⇒ không phát z_score (null ⇒ severity chỉ theo băng tuyệt đối). Giá trị tạm chọn 2026-10-16.
   window_days: 60
   min_sample_days: 7
+quality:
+  # Giám sát silver (T3.4, fault-tolerance.md G4): cảnh báo, không dừng job (gốc còn ở bronze + raw).
+  quarantine_max_ratio: 0.05         # tổng quarantine / (silver + quarantine) của một micro-batch
+  quarantine_reason_max_ratio: 0.02  # riêng một lý do (vd. unexpected_field = nguồn đổi schema)
+  quarantine_min_records: 100        # batch nhỏ hơn bỏ qua (nhiễu)
+  late_allowed_hours: 24             # block_time cũ hơn max đã có ở silver quá mức này = dữ liệu muộn

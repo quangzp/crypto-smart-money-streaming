@@ -111,6 +111,8 @@ sau khi một service chết rồi sống lại** (hay bị quên nhất).
 - **G4. Bỏ DLQ nhưng không có ngưỡng dừng.** Tỉ lệ loại > X% trong cửa sổ (dấu hiệu nguồn đổi schema)
   ⇒ batch ingest **dừng, không tiến con trỏ**; listener phát cảnh báo vận hành (luồng Real-time không có
   raw ⇒ bỏ là mất vĩnh viễn). Metric `rejected_ratio` + ngưỡng cảnh báo.
+  *Đã làm ở silver (T3.4, 2026-10-17):* cảnh báo (không dừng) khi tỉ lệ quarantine tổng/theo lý do vượt ngưỡng
+  (`rules/quarantine_monitor.py`, `config/gold.yaml` mục `quality`); dừng ingest + listener vẫn thuộc T3.0d.
 
 ### P1 — dừng hệ thống, gửi trùng, không khôi phục được
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.streaming import StreamingQuery
@@ -29,6 +30,8 @@ from pyspark.sql.streaming import StreamingQuery
 from smplatform.batch.silver.sink import make_batch_writer
 from smplatform.batch.silver.source import DELTA_FORMAT, SYNTHETIC_FORMAT, StreamSourceConfig
 from smplatform.rules.quality import PRICES_SCHEMA
+from smplatform.rules.quarantine_monitor import QuarantineThresholds
+from smplatform.rules.schema import DEFAULT_CONFIG_PATH, load_config
 from smplatform.spark import build_spark_session, to_spark_uri
 
 DEFAULT_SILVER_URI = "data/silver/transfers"
@@ -61,6 +64,7 @@ def run_stream_job(
     prices_uri: str = DEFAULT_PRICES_URI,
     trigger_interval: str | None = None,
     available_now: bool = False,
+    thresholds: QuarantineThresholds | None = None,
 ) -> StreamingQuery:
     """Dựng và chạy streaming query; trả về StreamingQuery đã start."""
     from smplatform.batch.silver.source import build_source
@@ -70,6 +74,7 @@ def run_stream_job(
         to_spark_uri(silver_uri),
         to_spark_uri(quarantine_uri),
         load_prices(spark, prices_uri),
+        thresholds,
     )
     query = (
         build_source(spark, source)
@@ -134,6 +139,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=os.environ.get("STREAM_AVAILABLE_NOW", "").lower() in ("1", "true"),
     )
+    parser.add_argument(
+        "--config",
+        default=os.environ.get("GOLD_CONFIG"),
+        help="config/gold.yaml — ngưỡng giám sát quarantine + dữ liệu muộn (mục quality)",
+    )
     return parser
 
 
@@ -143,6 +153,13 @@ def main(argv: list[str] | None = None) -> int:
         format=args.source_format,
         uri=args.source_uri,
         max_files_per_trigger=args.max_files_per_trigger,
+    )
+    # giám sát chỉ cảnh báo: thiếu config/gold.yaml (chạy ngoài repo root) ⇒ dùng ngưỡng mặc định
+    config_path = Path(args.config or DEFAULT_CONFIG_PATH)
+    thresholds = (
+        load_config(config_path).quarantine_thresholds
+        if config_path.exists()
+        else QuarantineThresholds()
     )
     spark = build_spark_session("sm-stream-silver")
     try:
@@ -155,6 +172,7 @@ def main(argv: list[str] | None = None) -> int:
             prices_uri=args.prices_uri,
             trigger_interval=args.trigger_interval,
             available_now=args.available_now,
+            thresholds=thresholds,
         )
     finally:
         spark.stop()

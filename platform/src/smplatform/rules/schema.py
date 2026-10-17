@@ -32,6 +32,8 @@ from pyspark.sql.types import (
     StructType,
 )
 
+from smplatform.rules.quarantine_monitor import QuarantineThresholds
+
 DEFAULT_CONFIG_PATH = "config/gold.yaml"
 DEFAULT_SEED_PATH = "config/seed_addresses.yaml"
 DEFAULT_MANUAL_LABELS_PATH = "config/manual_labels.yaml"
@@ -151,6 +153,19 @@ class GoldConfig:
     deposit_window_hours: int
     baseline_window_days: int = 60
     baseline_min_sample_days: int = 7
+    quarantine_max_ratio: float = 0.05
+    quarantine_reason_max_ratio: float = 0.02
+    quarantine_min_records: int = 100
+    late_allowed_hours: int = 24
+
+    @property
+    def quarantine_thresholds(self) -> QuarantineThresholds:
+        return QuarantineThresholds(
+            max_ratio=self.quarantine_max_ratio,
+            max_reason_ratio=self.quarantine_reason_max_ratio,
+            min_records=self.quarantine_min_records,
+            allowed_lateness_seconds=self.late_allowed_hours * 3600,
+        )
 
     @property
     def deposit_window_seconds(self) -> int:
@@ -169,6 +184,7 @@ def load_config(path: str | Path | None = None) -> GoldConfig:
     """Đọc ``config/gold.yaml``; thiếu file → lỗi (cấm ngưỡng ngầm hard-code)."""
     config_path = Path(path or os.environ.get("GOLD_CONFIG", DEFAULT_CONFIG_PATH))
     doc = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    quality = doc.get("quality", {})
     return GoldConfig(
         alerts_threshold_usd=float(doc["alerts"]["threshold_usd"]),
         absolute_critical_usd=float(doc["alerts"]["absolute_critical_usd"]),
@@ -179,6 +195,10 @@ def load_config(path: str | Path | None = None) -> GoldConfig:
         deposit_window_hours=int(doc["registry"]["deposit_window_hours"]),
         baseline_window_days=int(doc.get("baseline", {}).get("window_days", 60)),
         baseline_min_sample_days=int(doc.get("baseline", {}).get("min_sample_days", 7)),
+        quarantine_max_ratio=float(quality.get("quarantine_max_ratio", 0.05)),
+        quarantine_reason_max_ratio=float(quality.get("quarantine_reason_max_ratio", 0.02)),
+        quarantine_min_records=int(quality.get("quarantine_min_records", 100)),
+        late_allowed_hours=int(quality.get("late_allowed_hours", 24)),
     )
 
 

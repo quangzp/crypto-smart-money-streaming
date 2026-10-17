@@ -7,7 +7,8 @@
 ## Đang làm / tiếp theo
 
 - **Thứ tự Phase 3 (chốt 2026-10-15):** Track A (Batching) → Track B (Real-time) → Track C (nối hai luồng).
-- **Tiếp theo:** T3.3b → T3.4 (Track A).
+- **Quyết định test dữ liệu thật (2026-10-17):** từng task KHÔNG chạy trên dữ liệu thật khi xong (đủ code + test/synthetic). Kế hoạch test dữ liệu thật cho mọi task làm một lần sau khi xong toàn bộ luồng, trước khi tích hợp K8s (Phase 4).
+- **Tiếp theo:** Track A đã xong phần code (T3.3b, T3.4); sang Track B (T3.0s → T3.0d → T3.1).
 
 ## Phase 1 — Nền tảng chung ✅
 
@@ -39,8 +40,8 @@
 - [x] T3.0g (D+B) Bỏ quality gate ở ingest: raw → bronze v2 → silver (kiểm tra + giá ở silver), `rules/quality.py` + `prices_daily` — 2026-10-16
 - [x] T3.0f (A) Synthetic ③ — ví trung gian không nhãn, 4 lần nhận + chuyển tiếp vào Binance trước khi quỹ chuyển $5M — 2026-10-15
 - [x] T3.3a (C) Label registry v2 (seed + nhãn tay + deposit address, SCD2, N=3/T=24h) — **1,269 alert thật** FUND_MM → CEX ≥ $1M (trước = 0); ③ synthetic = CRITICAL; chưa kiểm được "sample 20 deposit đúng sàn" (chưa có nguồn nhãn thật) — 2026-10-15
-- [ ] T3.3b (C) Baseline z-score
-- [ ] T3.4 (A) Late-arriving + cảnh báo tỉ lệ quarantine (thu nhỏ sau T3.0g)
+- [x] T3.3b (C) Baseline z-score (g_baseline median/MAD per entity x gio, z_score vao g_alerts, GE suite) — chạy dữ liệu thật hoãn tới bước test toàn luồng — 2026-10-17 · `946e628`
+- [x] T3.4 (A) Late-arriving + cảnh báo tỉ lệ quarantine — `rules/quarantine_monitor.py` + `report_batch` ở silver sink, ngưỡng `config/gold.yaml` mục `quality`; chạy dữ liệu thật hoãn tới bước test toàn luồng — 2026-10-17
 
 ### Track B — Real-time
 

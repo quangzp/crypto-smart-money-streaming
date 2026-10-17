@@ -190,6 +190,10 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
   "chạy lại gate" đã bỏ vì dựng lại bronze/silver từ raw đã là công cụ đó — T3.0g).
   - AC: tỉ lệ quarantine theo lý do khớp số bản ghi lỗi của fixture; vượt ngưỡng → cảnh báo; late-data wave xử lý đúng
     event-time.
+  - Kết quả ✅ 2026-10-17 (code + test, chưa chạy dữ liệu thật — hoãn tới test toàn luồng): `rules/quarantine_monitor.py`
+    (ngưỡng tổng + theo lý do, bỏ qua batch < `min_records`); `report_batch` ở silver sink in `[quarantine-alert]` và
+    `[late-data]` (số bản muộn + ngày event-time bị chạm), **không dừng job**; ngưỡng ở `config/gold.yaml` mục `quality`.
+    Silver không dùng watermark: MERGE `dedup_key` + `date` từ `block_time` ⇒ bản muộn vào đúng partition event-time.
 
 #### Track B — Real-time (`provisional`)
 
