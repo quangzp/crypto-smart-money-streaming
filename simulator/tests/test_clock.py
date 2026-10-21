@@ -26,7 +26,10 @@ def test_head_clamped_at_max_without_loop() -> None:
 
 def test_loop_wraps_to_window_start() -> None:
     clock = VirtualClock(min_block=0, max_block=10, speed=1000.0, loop=True, start_block=10)
-    seen = {clock.head() for _ in range(50)}
+    seen = set()
+    for _ in range(50):
+        time.sleep(0.001)
+        seen.add(clock.head())
     assert any(block < 5 for block in seen), "loop phải quay về đầu cửa sổ"
 
 

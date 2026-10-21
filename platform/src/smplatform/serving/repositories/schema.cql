@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS smart_money.alerts (
     ts           timestamp,
     tx_hash      text,
     log_index    int,
-    token        text,
+    "token"        text,
     from_address text,
     from_entity  text,
     to_address   text,
@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS smart_money.wallet_transfers (
     counterparty        text,
     counterparty_entity text,
     counterparty_type   text,
-    token               text,
+    "token"               text,
     amount              double,
     value_usd           double,
     PRIMARY KEY ((address, month), ts, tx_hash, log_index)

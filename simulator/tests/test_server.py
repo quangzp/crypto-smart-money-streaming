@@ -91,3 +91,35 @@ def test_head_moves_at_configured_speed(
     assert before == 100
     assert after > before
     assert after <= 105
+
+
+def test_pagination_walks_every_row_once(data_client: TestClient) -> None:
+    keys: list[tuple[str, int]] = []
+    cursor = 0
+    while cursor is not None:
+        page = data_client.get(
+            "/v1/transfers", params={"address": ADDRESS_A, "from_block": cursor, "limit": 2}
+        ).json()
+        keys += [(t["tx_hash"], t["log_index"]) for t in page["transfers"]]
+        cursor = page["next_cursor"]
+    assert len(keys) == len(set(keys)) == 6
+
+
+def test_seed_file_fallback(tmp_path, monkeypatch) -> None:
+    from simulator.server.app import seed_file_addresses
+
+    seeds = tmp_path / "seeds.yaml"
+    seeds.write_text('addresses:\n  - address: "0xAB"\n', encoding="utf-8")
+    monkeypatch.setenv("SIM_SEED_FILE", str(seeds))
+    assert seed_file_addresses() == {"0xab"}
+
+
+def test_start_block_env(monkeypatch) -> None:
+    from simulator.server.app import start_block
+
+    monkeypatch.setenv("SIM_START_AT", "-10")
+    assert start_block(100, 200) == 190
+    monkeypatch.setenv("SIM_START_AT", "5")
+    assert start_block(100, 200) == 100
+    monkeypatch.setenv("SIM_START_AT", "max")
+    assert start_block(100, 200) == 200

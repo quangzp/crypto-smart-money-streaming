@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DB="${DB:-$ROOT/simulator/real.db}"
+DB="${DB:-$( [ -f "$ROOT/simulator/real.db" ] && echo "$ROOT/simulator/real.db" || echo "$ROOT/real.db" )}"
 WORK="${WORK:-$HOME/.cache/smart-money}"
 PY="${PYTHON:-python3}"
-export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 17 2>/dev/null || echo /opt/homebrew/opt/openjdk@17)}"
+if [ -z "${JAVA_HOME:-}" ]; then
+    if [ -x /usr/libexec/java_home ]; then JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+    elif command -v java >/dev/null; then JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
+    else JAVA_HOME=/opt/homebrew/opt/openjdk@17; fi
+fi
+export JAVA_HOME
 export PYSPARK_PYTHON="$PY" PYSPARK_DRIVER_PYTHON="$PY"
 export PYSPARK_SUBMIT_ARGS="--master local[${CORES:-4}] --driver-memory ${DRIVER_MEMORY:-6g} \
   --packages io.delta:delta-spark_2.12:3.3.2,io.graphframes:graphframes-spark3_2.12:0.9.3 \

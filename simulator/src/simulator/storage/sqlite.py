@@ -146,7 +146,7 @@ def upsert_transfers(conn: sqlite3.Connection, rows: list[dict]) -> int:
     before = conn.total_changes
     conn.executemany(
         """
-        INSERT OR IGNORE INTO transfers (
+        INSERT INTO transfers (
             tx_hash, log_index, block_number, block_time,
             from_address, to_address, token_symbol, token_address,
             amount_raw, decimals
@@ -155,6 +155,7 @@ def upsert_transfers(conn: sqlite3.Connection, rows: list[dict]) -> int:
             :from_address, :to_address, :token_symbol, :token_address,
             :amount_raw, :decimals
         )
+        ON CONFLICT(tx_hash, log_index) DO NOTHING
         """,
         rows,
     )

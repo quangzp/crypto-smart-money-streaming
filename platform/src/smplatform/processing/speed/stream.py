@@ -5,6 +5,7 @@ import os
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
+from pyspark.sql.streaming import StreamingQueryListener
 
 from smplatform.processing.common.io import spark_session, to_metric_points, write_cassandra
 from smplatform.processing.common.labels import enrich, labels_with_deposits
@@ -15,6 +16,7 @@ from smplatform.processing.common.settings import CHECKPOINTS, KAFKA, LAKE
 log = logging.getLogger("stream")
 SINK = os.environ.get("SINK", "cassandra")
 WATERMARK = os.environ.get("WATERMARK", "2 hours")
+NETFLOW_WATERMARK = os.environ.get("NETFLOW_WATERMARK", "30 minutes")
 MAX_OFFSETS = os.environ.get("MAX_OFFSETS_PER_TRIGGER", "20000")
 TRIGGER = os.environ.get("TRIGGER", "15 seconds")
 
@@ -77,9 +79,17 @@ def start(spark: SparkSession) -> list:
         ).start(f"{LAKE}/bronze/transfers")
     )
 
-    clean = enrich(
-        transfers.withWatermark("ts", WATERMARK).dropDuplicates(["tx_hash", "log_index"]), labels
-    )
+    # Một nhánh chỉ được đặt watermark một lần (Spark 3.5 cấm định nghĩa lại từ lô thứ 2),
+    # nên netflow 10 phút — cần watermark ngắn hơn — dựng từ nhánh riêng.
+    def deduped(watermark: str) -> DataFrame:
+        return enrich(
+            transfers.withWatermark("ts", watermark).dropDuplicatesWithinWatermark(
+                ["tx_hash", "log_index"]
+            ),
+            labels,
+        )
+
+    clean = deduped(WATERMARK)
 
     def write_alerts(batch: DataFrame, batch_id: int) -> None:
         a = batch.where(alert_rule()).select(
@@ -105,8 +115,7 @@ def start(spark: SparkSession) -> list:
 
     legs = flow_legs(clean)
     hourly = (
-        legs.withWatermark("ts", WATERMARK)
-        .groupBy(F.window("ts", "1 hour"), "metric", "entity")
+        legs.groupBy(F.window("ts", "1 hour"), "metric", "entity")
         .agg(F.sum("v").alias("value"))
         .select("metric", "entity", F.col("window.start").alias("ts"), "value")
     )
@@ -122,8 +131,8 @@ def start(spark: SparkSession) -> list:
     )
 
     sliding = (
-        legs.where(F.col("metric") == "exchange_netflow")
-        .withWatermark("ts", "30 minutes")
+        flow_legs(deduped(NETFLOW_WATERMARK))
+        .where(F.col("metric") == "exchange_netflow")
         .groupBy(F.window("ts", "10 minutes", "1 minute"), "entity")
         .agg(F.sum("v").alias("value"))
         .select(
@@ -213,10 +222,38 @@ def start(spark: SparkSession) -> list:
     return queries
 
 
+class LagListener(StreamingQueryListener):
+    """Log mỗi micro-batch: số bản ghi đọc vào và consumer lag (offset Kafka chưa đọc)."""
+
+    def onQueryStarted(self, event) -> None:
+        pass
+
+    def onQueryProgress(self, event) -> None:
+        p = event.progress
+        lag = [int(s.metrics.get("maxOffsetsBehindLatest", 0)) for s in p.sources if s.metrics]
+        log.info(
+            "query=%s batch=%d rows=%d rows/s=%.0f lag=%s",
+            p.name,
+            p.batchId,
+            p.numInputRows,
+            p.processedRowsPerSecond or 0,
+            max(lag) if lag else "-",
+        )
+
+    def onQueryIdle(self, event) -> None:
+        pass
+
+    def onQueryTerminated(self, event) -> None:
+        if event.exception:
+            log.error("query %s dừng: %s", event.id, event.exception)
+
+
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     spark = spark_session("smart-money-stream")
     spark.conf.set("spark.sql.shuffle.partitions", os.environ.get("SHUFFLE_PARTITIONS", "12"))
+    if os.environ.get("SOURCE") != "files":
+        spark.streams.addListener(LagListener())
     queries = start(spark)
     log.info("đã khởi động %d query: %s", len(queries), [x.name for x in queries])
     if os.environ.get("AVAILABLE_NOW") == "1":

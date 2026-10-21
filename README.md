@@ -89,15 +89,42 @@ flowchart TB
 ```bash
 # Bài 1 — Simulator (không cần Docker)
 ETHERSCAN_API_KEY=... python -m simulator.backfill.cli --addresses config/seed_addresses.yaml
-uvicorn simulator.server.app:data_app --port 8000     # data plane
-uvicorn simulator.server.app:control_app --port 8001  # control plane (clock)
+python -m simulator.server   # data plane :8000 + control plane :8001, chung 1 virtual clock
 
 # Bài 2 — Platform (dev stack không cần K8s)
-docker compose --profile platform up -d   # Kafka 4.0 · MinIO · Postgres 17
+docker compose -f docker-compose.dev.yml --profile platform up -d   # Kafka 4.0 · MinIO · Postgres 17
 
 # Test
 pytest
 ```
+
+### Streaming thật trên laptop (Kafka)
+
+`scripts/local-pipeline.sh` chỉ chạy batch từ file `.json.gz`. `scripts/local-streaming.sh` dựng đủ chuỗi real-time:
+
+```
+real.db → simulator (100 block/s) → poller ─┬→ Kafka transfers.v1 (12 partition) ─→ Spark Streaming (15s/lô) → Cassandra + Delta → dashboard
+          Binance → market-poller ──────────┼→ Kafka market.v1                    ↗
+                                            └→ Kafka transfers.v1.dlq
+```
+
+```bash
+uv pip install --python .venv/bin/python -e 'platform[ingest,serve,spark]' -e simulator
+scripts/local-streaming.sh up       # Kafka + Cassandra + Redis (docker) và 5 tiến trình host
+scripts/local-streaming.sh status   # head simulator, bản ghi trên topic, lag từng query Spark, số dòng Cassandra
+scripts/local-streaming.sh logs stream
+scripts/local-streaming.sh down     # dừng, giữ dữ liệu · reset = xoá volume + checkpoint, phát lại từ đầu
+```
+
+Dashboard: http://localhost:8088 (đọc Cassandra, số tự cập nhật). Biến môi trường: `SPEED` (block/giây, mặc định 100), `START_AT` (`min` | `max` | số block | `-N`), `PORT`, `CORES`, `DRIVER_MEMORY` (mặc định 2g), `TRIGGER`. Cần khoảng 4–5 GB RAM: Kafka 1 GB, Cassandra 1,5 GB, Spark 2 GB.
+
+| Thành phần | Địa chỉ | Ghi chú |
+|---|---|---|
+| Kafka | `localhost:9092` (host) · `kafka:29092` (trong compose) | KRaft 1 node, topic giống `infra/k8s/base/jobs/kafka-topics.yaml`, RF=1 |
+| Cassandra | `localhost:9042` | DC `dc1`, keyspace `smart_money` RF=1, schema từ `schema.cql` |
+| Redis | `localhost:6380` | cursor poller → restart poller không đẩy lại lịch sử |
+| Simulator | `:8000` data · `:8001` control | `POST /control/speed {"speed": 500}` để tua nhanh |
+| Poller metrics | `:9108/metrics` | `poller_lag_blocks`, `poller_records_total` |
 
 Cluster K8s đầy đủ: `./scripts/cluster-up.sh` (kind) → Helm install qua `infra/helm/`.
 

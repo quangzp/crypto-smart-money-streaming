@@ -4,6 +4,9 @@ import datetime as dt
 import os
 from collections.abc import Iterable
 
+# Replay dữ liệu cũ (simulator) có thể nằm cách đồng hồ hệ thống vài tháng.
+LATEST_LOOKBACK_MONTHS = int(os.environ.get("LATEST_LOOKBACK_MONTHS", "12"))
+
 
 def partition_bucket(interval: str, ts: int) -> str:
     d = dt.datetime.fromtimestamp(ts, dt.UTC)
@@ -172,7 +175,7 @@ class CassandraRepository:
 
     def latest_ts(self, metric: str = "exchange_netflow") -> int | None:
         now = int(dt.datetime.now(dt.UTC).timestamp())
-        for months_back in range(3):
+        for months_back in range(LATEST_LOOKBACK_MONTHS):
             b = partition_bucket("1h", now - months_back * 31 * 86400)
             row = self._s.execute(self._q_latest, (metric, b)).one()
             if row:
