@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 source "$(dirname "$0")/lib.sh"
 drill_start "giết 1/2 Hive Metastore"
-probe() { kx kafka-controller-0 -c kafka -- timeout 3 bash -c 'exec 3<>/dev/tcp/hive-metastore/9083'; }
+probe() { kx kafka-controller-0 -c kafka -- env -u JMX_PORT timeout 3 bash -c 'exec 3<>/dev/tcp/hive-metastore/9083'; }
 probe || die "precheck: hive-metastore:9083 không trả lời"
 victim="$(kubectl get pods -n "$NS" -l app.kubernetes.io/name=hive-metastore -o jsonpath='{.items[0].metadata.name}')"
 mark_t0

@@ -6,7 +6,7 @@ APP="drill-eo-$RUN"
 drill_start "giết driver Spark Streaming — kiểm không mất/không trùng ($N bản ghi)"
 
 step "ghi $N bản ghi id duy nhất vào infra.drill.eo.v1 (key=$RUN)"
-kx kafka-controller-0 -c kafka -- bash -c "seq 1 $N | sed 's/^/$RUN:/' | kafka-console-producer.sh --bootstrap-server localhost:9092 \
+kx kafka-controller-0 -c kafka -- env -u JMX_PORT bash -c "seq 1 $N | sed 's/^/$RUN:/' | kafka-console-producer.sh --bootstrap-server localhost:9092 \
     --topic infra.drill.eo.v1 --property parse.key=true --property key.separator=: --producer-property acks=all >/dev/null"
 
 kubectl create configmap spark-drill -n "$NS" --from-file="$ROOT/infra/k8s/drills/spark_exactly_once.py" --dry-run=client -o yaml | kubectl apply -f - >/dev/null

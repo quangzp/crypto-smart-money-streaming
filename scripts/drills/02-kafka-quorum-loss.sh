@@ -4,7 +4,7 @@ TOPIC=infra.drill.v1
 drill_start "mất 2/3 broker — kiểm hành vi CP (từ chối ghi)"
 
 probe() {
-    kx kafka-controller-0 -c kafka -- bash -c "echo probe-\$(date +%s%N) | kafka-console-producer.sh --bootstrap-server localhost:9092 \
+    kx kafka-controller-0 -c kafka -- env -u JMX_PORT bash -c "echo probe-\$(date +%s%N) | kafka-console-producer.sh --bootstrap-server localhost:9092 \
         --topic $TOPIC --producer-property acks=all --producer-property delivery.timeout.ms=8000 \
         --producer-property request.timeout.ms=4000 --producer-property linger.ms=0 2>&1 | grep -qiE 'error|exception' && exit 1 || exit 0"
 }

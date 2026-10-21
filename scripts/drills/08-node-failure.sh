@@ -31,7 +31,7 @@ wait_until 180 "node $node NotReady" bash -c "kubectl get node $node --no-header
 sleep 20
 
 checks=0
-kx "$K" -c kafka -- bash -c "echo node-drill | kafka-console-producer.sh --bootstrap-server localhost:9092 --topic infra.drill.v1 --producer-property acks=all --producer-property delivery.timeout.ms=30000 2>&1 | grep -qiE 'error|exception' && exit 1 || exit 0" \
+kx "$K" -c kafka -- env -u JMX_PORT bash -c "echo node-drill | kafka-console-producer.sh --bootstrap-server localhost:9092 --topic infra.drill.v1 --producer-property acks=all --producer-property delivery.timeout.ms=30000 2>&1 | grep -qiE 'error|exception' && exit 1 || exit 0" \
     && { note "Kafka ghi acks=all OK"; checks=$((checks+1)); } || note "Kafka ghi LỖI"
 mcsh "$M" "mc cat d/$P/n.bin | md5sum | cut -d' ' -f1 | diff -q - /tmp/n.md5 >/dev/null && echo ok | timeout 30 mc pipe d/$P/during >/dev/null" \
     && { note "MinIO đọc (checksum khớp) + ghi OK với 3/4 drive"; checks=$((checks+1)); } || note "MinIO đọc/ghi LỖI"

@@ -18,7 +18,7 @@ offsets_sum() {
     mcx minio-0 cat "l/$CK/offsets/$1" 2>/dev/null | sed -n 3p | grep -oE '"[0-9]+":[0-9]+' | awk -F: '{s+=$2} END {print s+0}'
 }
 kafka_end() {
-    kx kafka-controller-0 -c kafka -- kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic transfers.v1 --time -1 2>/dev/null \
+    kx kafka-controller-0 -c kafka -- env -u JMX_PORT kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic transfers.v1 --time -1 2>/dev/null \
         | awk -F: '{s+=$3} END {print s+0}'
 }
 caught_up() { local b; b="$(last_batch)"; [ -n "$b" ] && [ "$(offsets_sum "$b")" -ge "$1" ]; }

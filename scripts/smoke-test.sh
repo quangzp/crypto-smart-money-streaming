@@ -8,13 +8,13 @@ fail() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; FAILS=$((FAILS + 1)); }
 kx() { kubectl exec -n "$NS" "$@" 2>/dev/null; }
 
 step "Kafka — 3 broker, RF=3, ISR đủ, produce/consume"
-desc="$(kx kafka-controller-0 -c kafka -- kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic transfers.v1)"
+desc="$(kx kafka-controller-0 -c kafka -- env -u JMX_PORT kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic transfers.v1)"
 parts="$(echo "$desc" | grep -c 'Partition:')"
 full_isr="$(echo "$desc" | grep 'Partition:' | awk -F'Isr: ' '{print $2}' | awk -F, 'NF==3' | wc -l | tr -d ' ')"
 [ "$parts" = 12 ] && [ "$full_isr" = 12 ] && pass "transfers.v1: 12 partition, ISR=3 cho cả 12" || fail "transfers.v1 partitions=$parts full_isr=$full_isr"
 msg="smoke-$(date +%s)"
-kx kafka-controller-1 -c kafka -- bash -c "echo $msg | kafka-console-producer.sh --bootstrap-server localhost:9092 --topic infra.smoke.v1 --producer-property acks=all" \
-    && kx kafka-controller-2 -c kafka -- kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic infra.smoke.v1 --from-beginning --timeout-ms 20000 | grep -q "$msg" \
+kx kafka-controller-1 -c kafka -- env -u JMX_PORT bash -c "echo $msg | kafka-console-producer.sh --bootstrap-server localhost:9092 --topic infra.smoke.v1 --producer-property acks=all" \
+    && kx kafka-controller-2 -c kafka -- env -u JMX_PORT kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic infra.smoke.v1 --from-beginning --timeout-ms 20000 | grep -q "$msg" \
     && pass "produce (broker 1, acks=all) → consume (broker 2)" || fail "Kafka produce/consume"
 
 step "MinIO — lakehouse distributed 4 node (EC:2), versioning, quyền tối thiểu"
@@ -73,7 +73,7 @@ state="$(kubectl get sparkapplication smart-money-stream -n "$NS" -o jsonpath='{
 [ "$state" = RUNNING ] && pass "SparkApplication smart-money-stream RUNNING" || fail "stream state=${state:-?}"
 rows="$(kx cassandra-0 -c cassandra -- cqlsh -u cassandra -p "$cpw" -e "SELECT count(*) FROM smart_money.metric_points;" | awk 'NR==4 {print $1}')"
 [ "${rows:-0}" -gt 0 ] && pass "Cassandra metric_points: $rows điểm" || warn "metric_points chưa có dữ liệu (stream mới chạy?)"
-produced="$(kx kafka-controller-0 -c kafka -- kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic transfers.v1 --time -1 | awk -F: '{s+=$3} END {print s+0}')"
+produced="$(kx kafka-controller-0 -c kafka -- env -u JMX_PORT kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic transfers.v1 --time -1 | awk -F: '{s+=$3} END {print s+0}')"
 [ "${produced:-0}" -gt 0 ] && pass "transfers.v1: $produced bản ghi từ poller" || fail "transfers.v1 trống — xem log poller"
 
 if [ "${SKIP_SPARK:-0}" != 1 ]; then
