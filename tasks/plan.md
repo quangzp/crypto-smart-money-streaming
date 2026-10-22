@@ -125,6 +125,9 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
 > **Thứ tự thực hiện (chốt 2026-10-15): hoàn thành từng luồng** — **Track A** (Batching) → **Track B** (Real-time) →
 > **Track C** (nối hai luồng + kiểm chứng toàn hệ). Trong mỗi track, task xếp theo thứ tự phụ thuộc. Tiêu chí
 > CP2 không đổi (cần cả hai luồng).
+>
+> **Chia nhánh (2026-10-22):** nhánh `feature/architect` chỉ làm phần batch (Track A, phần batch của Track C, Bài
+> toán 3); Track B (Real-time) làm ở nhánh khác.
 
 #### Track A — Batching (`final`)
 

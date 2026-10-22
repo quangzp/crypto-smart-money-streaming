@@ -31,6 +31,7 @@
 | 2026-10-16 | **Đính chính CP1:** "2 alert thật" là synthetic ①④ còn vai trò cũ Alameda → Binance (seed v1) | phát hiện khi lần chạy toàn bộ dữ liệu cho 0 alert thật vào hot wallet; chi tiết §4 (CP1) |
 | 2026-10-16 | **Bỏ quality gate ở khâu thu thập (T3.0g)**: batch ingest chỉ landing → raw; bronze v2 suy ra từ raw (loader, giữ mọi bản ghi); kiểm tra + gắn giá + quarantine ở silver bằng `rules/quality.py`; bảng giá `prices_daily` (`batch/prices/job.py`). Real-time: listener chỉ chuyển tiếp, job stream dùng chính bộ luật Spark của silver (team đã chốt). Thay quyết định 2026-10-14 "gate bỏ + log + metric" | bản bị gate bỏ là mất dấu vết trong bronze và sửa giá không cập nhật được silver (G3); gate Python và luật Spark là hai bộ luật phải giữ đồng bộ. Hệ quả: gỡ `ingest/gate.py`; thiếu giá ⇒ `missing_price` (không còn `value_usd = 0`); T3.4 thu nhỏ (không còn "chạy lại gate") |
 | 2026-10-15 | Tái cấu trúc `plan.md` / `todo.md` theo track + tách task gộp hai luồng (bảng §2) | plan cũ xếp theo tuần, lẫn 2 luồng, nhiều lớp 🔶/🔷/gạch ngang |
+| 2026-10-22 | **Chia nhánh:** `feature/architect` chỉ code phần batch (Track A, phần batch của Track C: T3.3c, T3.3d; Bài toán 3: T4.6, T4.7); Track B (Real-time) làm ở nhánh khác | quyết định của người điều phối; tiêu chí CP2 không đổi — nối hai luồng khi nhánh Real-time merge |
 
 ## 2. Đổi ID task trong đợt tái cấu trúc 2026-10-15
 
