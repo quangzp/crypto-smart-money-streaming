@@ -55,8 +55,8 @@ Grain: 1 row = 1 transfer khớp rule. Rule (BUSINESS §3.2):
 | severity | string | `HIGH` / `CRITICAL` — AD8(2): CRITICAL = `value_usd ≥ absolute_critical_usd (5,000,000) ∨ z_score ≥ 3` |
 | z_score | double nullable | từ `g_baseline` (§1B.2); null khi entity chưa đủ lịch sử ⇒ severity chỉ theo băng tuyệt đối |
 | detection_rule | string | `static_threshold` / `adaptive_zscore` — rule nào quyết định severity |
-| signal_state | string | `final` / `retracted` (§2.3). *(T2.4 hiện chỉ ghi `final`)* |
-| retract_reason | string nullable | *(chưa code — T3.3c)* `label_changed` / `price_revised` / `below_threshold` / `not_cex_destination` / `same_entity` — null khi `final` |
+| signal_state | string | `final` / `retracted` (§2.3) |
+| retract_reason | string nullable | *(T3.3c)* `source_missing` / `label_changed` / `same_entity` / `not_cex_destination` / `price_revised` / `below_threshold` — null khi `final` (§2.3) |
 | from_label_version, to_label_version | long | *(chưa code — T3.3c)* version SCD2 của nhãn hai phía **tại `block_time`**. T2.4 hiện có một cột `label_version` (chỉ phía from) |
 | source_silver_version | long | *(chưa code — T3.3c)* version Delta của silver dùng để tính |
 
@@ -73,7 +73,7 @@ Grain: `(entity_key, window_start_ts)`. Cửa sổ trượt Δt=10p, bước 1p
 | window_start_ts, window_minutes | long PK, int (10) |
 | inflow_usd, outflow_usd, netflow_usd | `netflow = inflow − outflow` (exact, GE check) |
 | tx_in_count, tx_out_count | đếm transfer |
-| signal_state, retract_reason | như `g_alerts`; cửa sổ bị rút khi đối soát không còn giao dịch nào thuộc entity |
+| signal_state, retract_reason | như `g_alerts`; cửa sổ bị rút khi đối soát không còn giao dịch nào thuộc entity ⇒ `no_transactions` |
 | source_silver_version | như `g_alerts` *(chưa code)* |
 
 Event nội bộ (from và to cùng entity_key) góp **cả hai chiều** → tự triệt tiêu
@@ -212,20 +212,43 @@ silver Delta ──join g_label_registry (broadcast, 2 phía)──► enriched
   `start ∈ (τ−600s, τ]` ⇒ đúng 10 window/event (test: `test_netflow_event_joins_exactly_the_windows_that_contain_it`).
 - **Severity**: `z_score` từ `g_baseline` (§1B.2); null (chưa đủ lịch sử / MAD = 0) ⇒ chỉ băng tuyệt đối.
 
-### 2.3. Đối soát và rút lại (T3.3c)
+### 2.3. Đối soát và rút lại (T3.3c — đã code 2026-10-22)
+
+Chu kỳ: silver → gold job → publish → reconcile. Code: `batch/gold/retract.py` (Spark, trong gold
+job), `serve/store.py` (quy tắc ghi Postgres), `batch/gold/reconcile.py` (Postgres, không cần JVM).
 
 - **Ghi:** Delta MERGE upsert theo khóa (`alert_id`; `(entity_key, window_start_ts)`;
   `(entity_key, token_symbol, window_start_ts)`). Batch là **writer duy nhất** của gold ⇒
-  `whenMatchedUpdateAll` an toàn.
-- **Rút lại bằng trạng thái, không xóa:** batch so kết quả mới với gold hiện có — row có ở lần trước
-  nhưng không còn trong kết quả mới ⇒ cập nhật `signal_state = 'retracted'` + `retract_reason`;
-  row giữ lại để đếm được (reliability %, audit). Row `retracted` xuất hiện lại ở lần sau ⇒ về `final`.
-- **Đẩy sang Postgres:** MERGE `final` / `retracted` vào kho phục vụ; Postgres áp quy tắc
-  **cấm hạ cấp** (`final`/`retracted` không bị `provisional` của stream ghi đè — AD8 cập nhật).
-- **Reliability %** = alert `provisional` giữ nguyên khi thành `final` / tổng alert `provisional`
-  (mẫu số gồm cả `retracted`) — Success Metric #4 (≥ 95%). Báo kèm **recall của luồng Real-time** =
-  alert `final` đã có bản `provisional` / tổng alert `final` — đo phần luồng Real-time bỏ lỡ (websocket
-  rớt, nhãn trễ); alert `final` không có `provisional` vẫn được đẩy sang Postgres.
+  `whenMatchedUpdateAll` an toàn. Bảng gold tạo trước T3.3c được thêm cột `retract_reason` tự động
+  (append 0 dòng `mergeSchema`).
+- **Rút lại bằng trạng thái, không xóa:** batch so kết quả mới với gold hiện có — row `final` có ở lần
+  trước nhưng không còn trong kết quả mới ⇒ giữ giá trị cũ, `signal_state = 'retracted'` +
+  `retract_reason`; row giữ lại để đếm được (reliability %, audit). Row `retracted` xuất hiện lại ở lần
+  sau ⇒ về `final` (lý do null). Row đã `retracted` mà vẫn vắng: không đụng (giữ lý do lần đầu).
+  - Lý do alert — xét giao dịch trong dữ liệu mới (enrich as-of) theo thứ tự rule:
+    `source_missing` (không còn trong silver) → `label_changed` (phía gửi không còn FUND_MM) →
+    `same_entity` → `not_cex_destination` → `price_revised` (dưới ngưỡng vì giá đổi) →
+    `below_threshold` (giá không đổi — ngưỡng trong config đổi).
+  - Lý do cửa sổ netflow: `no_transactions`.
+- **Đẩy sang Postgres:** publish MERGE `final` / `retracted` vào kho phục vụ. **Cấm hạ cấp:**
+  `provisional` chỉ ghi đè `provisional`; `final` ⇄ `retracted` ghi đè nhau tự do (đối soát lại).
+  `alerts.provisional_severity` (chỉ ở Postgres) giữ severity của bản `provisional` cuối cùng khi batch
+  ghi đè — null ⇔ luồng Real-time chưa từng phát alert đó.
+- **Provisional mồ côi** (reconcile): còn `provisional` dù dữ liệu đã chốt tới `through_ts` (`block_time`
+  lớn nhất của silver) ⇒ batch không ra kết quả đó ⇒ `retracted`. Alert: `source_missing` nếu giao dịch
+  không có trong silver (websocket thấy bản chưa chốt), ngược lại `rule_not_met` (lý do chỉ có ở Postgres —
+  không phân biệt được nhãn/giá/ngưỡng khi không tính lại rule). Cửa sổ netflow đã đóng
+  (`start + W ≤ through_ts`) ⇒ `no_transactions`. Chưa chốt tới ⇒ giữ `provisional` tới lượt sau. Gold
+  tính sau đó có bản `final` ⇒ publish đưa về `final` (tự sửa khi silver tiến giữa gold và reconcile).
+- **Reliability %** = alert `provisional` thành `final` **cùng severity** / alert `provisional` đã đối
+  soát (`final` + `retracted`; chưa chốt không tính) — Success Metric #4 (≥ 95%). Báo kèm **recall của
+  luồng Real-time** = alert `final` có bản `provisional` / alert `final` có `block_time` từ alert
+  `provisional` đầu tiên (trước đó luồng Real-time chưa chạy) — đo phần luồng Real-time bỏ lỡ (websocket
+  rớt, nhãn trễ); alert `final` không có `provisional` vẫn được đẩy sang Postgres. Mỗi lượt ghi một dòng
+  `reconcile_runs` (số đếm + hai tỉ lệ; null khi mẫu số = 0).
+- **Giới hạn:** `provisional` tới sau khi batch đã chốt dòng đó bị chặn ghi nên không được ghi nhận là đã
+  có bản `provisional` (recall thấp hơn thực tế một chút); reliability chỉ cho alert (netflow chỉ đối
+  soát trạng thái). Bản `provisional` hiện là dữ liệu giả lập trong test — luồng Real-time làm ở nhánh khác.
 
 ## 3. GE validation suite (`batch/gold/validation.py`, chạy trong CI)
 
@@ -234,8 +257,8 @@ scale skeleton là đủ, giữ pipeline không cần JVM khi validate):
 
 - `g_alerts`: key non-null + unique; `from_entity_type='FUND_MM'`;
   `to_entity_type='CEX'`; `value_usd ≥ threshold_usd`; `from_entity_key ≠ to_entity_key`;
-  `severity ∈ {HIGH, CRITICAL}`; `signal_state ∈ {final, retracted}` *(T2.4 hiện cho phép
-  `{provisional, final}` — đổi ở T3.3c)*; `retract_reason` non-null ⇔ `retracted`.
+  `severity ∈ {HIGH, CRITICAL}`; `signal_state ∈ {final, retracted}`; `retract_reason` non-null ⇔
+  `retracted`, giá trị trong enum §2.3 (T3.3c — cũng áp cho hai bảng netflow).
 - `g_netflow`: key non-null + unique; `netflow_usd == inflow_usd − outflow_usd`
   (cột phái sinh `netflow_delta` rồi ExpectColumnPairValuesToBeEqual);
   `window_minutes = 10`.

@@ -245,3 +245,154 @@ def test_netflow_event_joins_exactly_the_windows_that_contain_it(spark, ts):
         assert start % step == 0
         assert start <= ts < start + window, f"cửa sổ {start} không chứa ts={ts}"
         assert row["outflow_usd"] == 100.0 and row["tx_out_count"] == 1
+
+
+# --- T3.3c: rút lại trong gold (đổi trạng thái, không xóa) ---------------------------------
+
+
+def test_gold_retracts_alert_when_threshold_rises_and_restores_it(spark, gold_env, tmp_path):
+    """Chạy gold → nâng ngưỡng lên $2M ⇒ alert $1.5M của ④ thành ``retracted`` /
+    ``below_threshold`` (dòng vẫn còn) → hạ ngưỡng lại ⇒ về ``final``, lý do null."""
+    import yaml
+
+    silver_uri = str(Path(gold_env["gold_uri"]).parent / "silver")
+    gold_uri = str(tmp_path / "gold")
+    raised = tmp_path / "gold_raised.yaml"
+    doc = yaml.safe_load(GOLD_CONFIG.read_text(encoding="utf-8"))
+    doc["alerts"]["threshold_usd"] = 2_000_000
+    raised.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    partial_id = _key(gold_env["scenario_rows"][("mixed_flow", 3)])
+
+    def run(config):
+        stats = run_gold_batch(
+            spark, silver_uri, gold_uri, registry_path=str(SEED_PATH), config_path=str(config)
+        )
+        rows = {r["alert_id"]: r for r in _rows(str(Path(gold_uri) / "alerts"))}
+        return stats, rows
+
+    stats, rows = run(GOLD_CONFIG)
+    assert stats["alerts_retracted"] == 0 and rows[partial_id]["signal_state"] == "final"
+
+    stats, rows = run(raised)
+    assert stats["alerts"] == 2 and stats["alerts_retracted"] == 1
+    assert len(rows) == 3, "rút lại không xóa dòng"
+    retracted = rows[partial_id]
+    assert (retracted["signal_state"], retracted["retract_reason"]) == (
+        "retracted",
+        "below_threshold",
+    )
+    assert retracted["threshold_usd"] == 1_000_000.0, "giữ giá trị lúc còn là alert"
+    assert {r["signal_state"] for i, r in rows.items() if i != partial_id} == {"final"}
+
+    stats, rows = run(raised)
+    assert stats["alerts_retracted"] == 0, "đã retracted thì lượt sau không đếm lại"
+
+    stats, rows = run(GOLD_CONFIG)
+    assert (rows[partial_id]["signal_state"], rows[partial_id]["retract_reason"]) == ("final", None)
+    assert stats["netflow_retracted"] == 0 and stats["netflow_by_token_retracted"] == 0
+
+
+def _prev_alert(alert_id: str, price_usd: float = 1.0):
+    from smplatform.rules.schema import G_ALERTS_SCHEMA
+
+    tx_hash, log_index = alert_id.split(":")
+    row = {f.name: None for f in G_ALERTS_SCHEMA.fields}
+    row.update(
+        alert_id=alert_id,
+        tx_hash=tx_hash,
+        log_index=int(log_index),
+        price_usd=price_usd,
+        severity="HIGH",
+        signal_state="final",
+    )
+    return row
+
+
+def test_retract_alerts_assigns_reason_from_current_data(spark):
+    """Lý do theo thứ tự rule xét, dựa trên giao dịch trong dữ liệu mới (đã enrich)."""
+    from pyspark.sql.types import StructType
+
+    from smplatform.batch.gold.retract import retract_alerts
+    from smplatform.rules.schema import G_ALERTS_SCHEMA
+
+    nullable = StructType([f.__class__(f.name, f.dataType, True) for f in G_ALERTS_SCHEMA.fields])
+    ids = ["0xgone:0", "0xlabel:0", "0xsame:0", "0xnotcex:0", "0xprice:0", "0xthr:0", "0xkept:0"]
+    previous = spark.createDataFrame(
+        [_prev_alert(i) for i in ids] + [{**_prev_alert("0xold:0"), "signal_state": "retracted"}],
+        nullable,
+    )
+    alerts = spark.createDataFrame([_prev_alert("0xkept:0")], nullable)
+    enriched = spark.createDataFrame(
+        [
+            ("0xlabel", 0, "OTHER", "X", "CEX", "Binance", 1.0),
+            ("0xsame", 0, "FUND_MM", "Jump", "CEX", "Jump", 1.0),
+            ("0xnotcex", 0, "FUND_MM", "Jump", None, None, 1.0),
+            ("0xprice", 0, "FUND_MM", "Jump", "CEX", "Binance", 0.5),
+            ("0xthr", 0, "FUND_MM", "Jump", "CEX", "Binance", 1.0),
+            ("0xkept", 0, "FUND_MM", "Jump", "CEX", "Binance", 1.0),
+            ("0xold", 0, "FUND_MM", "Jump", "CEX", "Binance", 1.0),
+        ],
+        "tx_hash string, log_index long, from_entity_type string, from_entity_key string,"
+        " to_entity_type string, to_entity_key string, price_usd double",
+    )
+    out = {
+        r["alert_id"]: (r["signal_state"], r["retract_reason"])
+        for r in retract_alerts(previous, alerts, enriched).collect()
+    }
+    assert out == {
+        "0xgone:0": ("retracted", "source_missing"),
+        "0xlabel:0": ("retracted", "label_changed"),
+        "0xsame:0": ("retracted", "same_entity"),
+        "0xnotcex:0": ("retracted", "not_cex_destination"),
+        "0xprice:0": ("retracted", "price_revised"),
+        "0xthr:0": ("retracted", "below_threshold"),
+    }, "0xkept còn trong kết quả mới; 0xold đã retracted từ trước ⇒ không đụng"
+
+
+def test_retract_windows_marks_missing_windows(spark):
+    from smplatform.batch.gold.retract import retract_windows
+
+    schema = (
+        "entity_key string, window_start_ts long, netflow_usd double, signal_state string,"
+        " retract_reason string"
+    )
+    previous = spark.createDataFrame(
+        [("Jump", 60, 1.0, "final", None), ("Jump", 120, 2.0, "final", None)], schema
+    )
+    windows = spark.createDataFrame([("Jump", 60, 5.0, "final", None)], schema)
+    out = [
+        r.asDict()
+        for r in retract_windows(previous, windows, ["entity_key", "window_start_ts"]).collect()
+    ]
+    assert out == [
+        {
+            "entity_key": "Jump",
+            "window_start_ts": 120,
+            "netflow_usd": 2.0,
+            "signal_state": "retracted",
+            "retract_reason": "no_transactions",
+        }
+    ]
+
+
+def test_write_gold_adds_columns_to_tables_created_before_t33c(spark, tmp_path):
+    """Bảng gold cũ chưa có ``retract_reason`` ⇒ ``write_gold`` thêm cột rồi MERGE được."""
+    from smplatform.batch.gold.job import write_gold
+
+    uri = str(tmp_path / "netflow")
+    spark.createDataFrame(
+        [("Jump", 60, "final")], "entity_key string, window_start_ts long, signal_state string"
+    ).write.format("delta").save(uri)
+    new = spark.createDataFrame(
+        [("Jump", 60, "retracted", "no_transactions")],
+        "entity_key string, window_start_ts long, signal_state string, retract_reason string",
+    )
+    write_gold(spark, new, uri, ["entity_key", "window_start_ts"])
+    assert _rows(uri) == [
+        {
+            "entity_key": "Jump",
+            "window_start_ts": 60,
+            "signal_state": "retracted",
+            "retract_reason": "no_transactions",
+        }
+    ]

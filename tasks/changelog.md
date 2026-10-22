@@ -31,6 +31,7 @@
 | 2026-10-16 | **Đính chính CP1:** "2 alert thật" là synthetic ①④ còn vai trò cũ Alameda → Binance (seed v1) | phát hiện khi lần chạy toàn bộ dữ liệu cho 0 alert thật vào hot wallet; chi tiết §4 (CP1) |
 | 2026-10-16 | **Bỏ quality gate ở khâu thu thập (T3.0g)**: batch ingest chỉ landing → raw; bronze v2 suy ra từ raw (loader, giữ mọi bản ghi); kiểm tra + gắn giá + quarantine ở silver bằng `rules/quality.py`; bảng giá `prices_daily` (`batch/prices/job.py`). Real-time: listener chỉ chuyển tiếp, job stream dùng chính bộ luật Spark của silver (team đã chốt). Thay quyết định 2026-10-14 "gate bỏ + log + metric" | bản bị gate bỏ là mất dấu vết trong bronze và sửa giá không cập nhật được silver (G3); gate Python và luật Spark là hai bộ luật phải giữ đồng bộ. Hệ quả: gỡ `ingest/gate.py`; thiếu giá ⇒ `missing_price` (không còn `value_usd = 0`); T3.4 thu nhỏ (không còn "chạy lại gate") |
 | 2026-10-15 | Tái cấu trúc `plan.md` / `todo.md` theo track + tách task gộp hai luồng (bảng §2) | plan cũ xếp theo tuần, lẫn 2 luồng, nhiều lớp 🔶/🔷/gạch ngang |
+| 2026-10-22 | **T3.3c — quy tắc đối soát:** `provisional` chỉ ghi đè `provisional` (thay "chỉ chặn ghi đè `final`" — nay chặn cả `retracted`); `final` ⇄ `retracted` ghi đè nhau. "Giữ nguyên" trong reliability % = thành `final` cùng severity; mẫu số chỉ gồm alert đã chốt. Lý do rút thêm `source_missing` (gold + Postgres), `no_transactions` (netflow), `rule_not_met` (provisional mồ côi, chỉ Postgres). Recall tính từ alert `provisional` đầu tiên | `retracted` cũng là kết quả đã chốt của batch; severity là thứ người nhận cảnh báo thấy; dữ liệu lịch sử trước khi luồng Real-time chạy không phải "bỏ lỡ" (`gold.md` §2.3) |
 | 2026-10-22 | **Chia nhánh:** `feature/architect` chỉ code phần batch (Track A, phần batch của Track C: T3.3c, T3.3d; Bài toán 3: T4.6, T4.7); Track B (Real-time) làm ở nhánh khác | quyết định của người điều phối; tiêu chí CP2 không đổi — nối hai luồng khi nhánh Real-time merge |
 
 ## 2. Đổi ID task trong đợt tái cấu trúc 2026-10-15
@@ -112,3 +113,12 @@
 - **Spark trong container** (✅ 2026-10-15) — `platform/Dockerfile.spark` (python:3.12-slim-bookworm + OpenJDK 17.0.20.1,
   pyspark 3.5.9, 1.07GB, build 1m11s); lần đầu Ivy tải 6 jar (Delta 3.2.1, hadoop-aws 3.3.4, aws-java-sdk-bundle 1.12.262 —
   ~282MB) vào volume `ivy-cache`; silver 805,150 dòng `s3a` 5m44s (gồm tải jar), gold + registry ~2 phút.
+- **T3.3c phần batch** (✅ 2026-10-22, code + test — `provisional` giả lập, chưa chạy dữ liệu thật) —
+  `batch/gold/retract.py` (lý do theo thứ tự rule: `source_missing` → `label_changed` → `same_entity` →
+  `not_cex_destination` → `price_revised` → `below_threshold`; netflow `no_transactions`), gold job MERGE
+  kết quả mới ∪ dòng rút lại, bảng gold cũ tự thêm cột `retract_reason`; `serve/store.py` (guard mới +
+  `provisional_severity` + `reconcile_runs`, `ALTER … ADD COLUMN IF NOT EXISTS` cho bảng cũ);
+  `batch/gold/reconcile.py` (CLI, delta-rs — không cần JVM); GE: `signal_state ∈ {final, retracted}`,
+  `retract_reason` ⇔ `retracted`. Test: gold synthetic nâng ngưỡng $2M ⇒ alert $1.5M của ④ `retracted` /
+  `below_threshold`, hạ lại ⇒ `final`; Postgres giả lập A–G ⇒ reliability 25%, recall 66.67%, chạy lại
+  không đổi dòng nào, stream ghi muộn không đè `final`/`retracted`.

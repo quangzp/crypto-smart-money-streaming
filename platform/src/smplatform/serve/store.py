@@ -4,9 +4,15 @@ Ba bảng cùng cột với gold Delta (``smplatform.rules.schema``) + ``updated
 ``alerts`` (khóa ``alert_id``), ``netflow`` (``entity_key, window_start_ts``),
 ``netflow_by_token`` (``entity_key, token_symbol, window_start_ts``).
 
-**Cấm hạ cấp:** ghi đè một dòng ``final`` bằng ``provisional`` bị từ chối ở chính câu
-``ON CONFLICT … WHERE`` — luồng Real-time ghi muộn hơn batch cũng không phá được kết quả đã
-chốt (AD8 cập nhật, T3.3c). Cột trong DDL khớp ``rules.schema`` (test giữ cho không lệch).
+**Cấm hạ cấp:** ``provisional`` chỉ được ghi đè ``provisional`` — dòng đã ``final`` hay
+``retracted`` (do batch chốt) không bị luồng Real-time ghi muộn hơn phá, ở chính câu
+``ON CONFLICT … WHERE`` (AD8 cập nhật, T3.3c). Hai trạng thái của batch ghi đè nhau tự do
+(đối soát lại: ``final ⇄ retracted``). Cột trong DDL khớp ``rules.schema`` (test giữ cho không
+lệch).
+
+``alerts.provisional_severity`` (T3.3c, ngoài gold): severity của bản ``provisional`` cuối cùng,
+giữ lại khi batch ghi đè — null ⇔ luồng Real-time chưa từng phát alert đó. Là nền của
+reliability % (``batch.gold.reconcile``); kết quả mỗi lượt đối soát nằm ở ``reconcile_runs``.
 """
 
 from __future__ import annotations
@@ -39,7 +45,9 @@ CREATE TABLE IF NOT EXISTS alerts (
     z_score           DOUBLE PRECISION,
     detection_rule    TEXT             NOT NULL,
     signal_state      TEXT             NOT NULL,
+    retract_reason    TEXT,
     label_version     BIGINT           NOT NULL,
+    provisional_severity TEXT,
     updated_at        TIMESTAMPTZ      NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS alerts_block_time_idx ON alerts (block_time DESC);
@@ -55,6 +63,7 @@ CREATE TABLE IF NOT EXISTS netflow (
     tx_in_count      BIGINT           NOT NULL,
     tx_out_count     BIGINT           NOT NULL,
     signal_state     TEXT             NOT NULL,
+    retract_reason   TEXT,
     updated_at       TIMESTAMPTZ      NOT NULL DEFAULT now(),
     PRIMARY KEY (entity_key, window_start_ts)
 );
@@ -71,8 +80,32 @@ CREATE TABLE IF NOT EXISTS netflow_by_token (
     tx_in_count      BIGINT           NOT NULL,
     tx_out_count     BIGINT           NOT NULL,
     signal_state     TEXT             NOT NULL,
+    retract_reason   TEXT,
     updated_at       TIMESTAMPTZ      NOT NULL DEFAULT now(),
     PRIMARY KEY (entity_key, token_symbol, window_start_ts)
+);
+
+-- nâng cấp bảng tạo trước T3.3c
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS retract_reason TEXT;
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS provisional_severity TEXT;
+ALTER TABLE netflow ADD COLUMN IF NOT EXISTS retract_reason TEXT;
+ALTER TABLE netflow_by_token ADD COLUMN IF NOT EXISTS retract_reason TEXT;
+
+CREATE TABLE IF NOT EXISTS reconcile_runs (
+    run_id                  BIGSERIAL PRIMARY KEY,
+    through_ts              BIGINT           NOT NULL,
+    retracted_alerts        BIGINT           NOT NULL,
+    retracted_windows       BIGINT           NOT NULL,
+    provisional_reconciled  BIGINT           NOT NULL,
+    provisional_kept        BIGINT           NOT NULL,
+    provisional_changed     BIGINT           NOT NULL,
+    provisional_retracted   BIGINT           NOT NULL,
+    provisional_pending     BIGINT           NOT NULL,
+    final_since_stream      BIGINT           NOT NULL,
+    final_with_provisional  BIGINT           NOT NULL,
+    reliability_pct         DOUBLE PRECISION,
+    recall_pct              DOUBLE PRECISION,
+    created_at              TIMESTAMPTZ      NOT NULL DEFAULT now()
 );
 """
 
@@ -82,6 +115,7 @@ class Table:
     name: str
     columns: tuple[str, ...]  # theo thứ tự gold Delta (không gồm updated_at)
     key: tuple[str, ...]
+    track_provisional: bool = False  # giữ severity bản provisional (chỉ alerts)
 
 
 ALERTS = Table(
@@ -110,9 +144,11 @@ ALERTS = Table(
         "z_score",
         "detection_rule",
         "signal_state",
+        "retract_reason",
         "label_version",
     ),
     ("alert_id",),
+    track_provisional=True,
 )
 _NETFLOW_VALUES = (
     "window_start_ts",
@@ -123,6 +159,7 @@ _NETFLOW_VALUES = (
     "tx_in_count",
     "tx_out_count",
     "signal_state",
+    "retract_reason",
 )
 NETFLOW = Table(
     "netflow",
@@ -148,21 +185,30 @@ def upsert_sql(table: Table) -> str:
     """``INSERT … SELECT … ON CONFLICT DO UPDATE`` từ bảng tạm ``_stage``, cấm hạ cấp.
 
     Chỉ ghi (và đổi ``updated_at``) khi dữ liệu thật sự khác — publish lại cùng kết quả
-    không đụng dòng nào.
+    không đụng dòng nào. ``track_provisional``: ``provisional_severity`` lấy severity của bản
+    ``provisional`` mới gửi, hoặc của dòng ``provisional`` sắp bị batch ghi đè, hoặc giữ nguyên.
     """
+    t = table.name
     cols = ", ".join(table.columns)
     key = ", ".join(table.key)
     updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in table.columns if c not in table.key)
     differs = " OR ".join(
-        f"{table.name}.{c} IS DISTINCT FROM EXCLUDED.{c}"
-        for c in table.columns
-        if c not in table.key
+        f"{t}.{c} IS DISTINCT FROM EXCLUDED.{c}" for c in table.columns if c not in table.key
     )
+    insert_cols, select_cols = cols, cols
+    if table.track_provisional:
+        insert_cols += ", provisional_severity"
+        select_cols += ", CASE WHEN signal_state = 'provisional' THEN severity END"
+        updates += (
+            ", provisional_severity = COALESCE(EXCLUDED.provisional_severity,"
+            f" CASE WHEN {t}.signal_state = 'provisional' THEN {t}.severity END,"
+            f" {t}.provisional_severity)"
+        )
     return f"""
-        INSERT INTO {table.name} ({cols})
-        SELECT {cols} FROM _stage
+        INSERT INTO {t} ({insert_cols})
+        SELECT {select_cols} FROM _stage
         ON CONFLICT ({key}) DO UPDATE SET {updates}, updated_at = now()
-        WHERE ({table.name}.signal_state <> 'final' OR EXCLUDED.signal_state = 'final')
+        WHERE ({t}.signal_state = 'provisional' OR EXCLUDED.signal_state <> 'provisional')
           AND ({differs})
     """
 

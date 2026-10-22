@@ -9,7 +9,7 @@
 - **Thứ tự Phase 3 (chốt 2026-10-15):** Track A (Batching) → Track B (Real-time) → Track C (nối hai luồng).
 - **Quyết định test dữ liệu thật (2026-10-17):** từng task KHÔNG chạy trên dữ liệu thật khi xong (đủ code + test/synthetic). Kế hoạch test dữ liệu thật cho mọi task làm một lần sau khi xong toàn bộ luồng, trước khi tích hợp K8s (Phase 4).
 - **Chia nhánh (2026-10-22):** nhánh `feature/architect` chỉ code phần **batch**; luồng Real-time (Track B) do nhánh khác làm.
-- **Tiếp theo (nhánh này):** Track A đã xong phần code (T3.3b, T3.4); phần batch còn lại: T3.3c (đối soát `final`/`retracted` + reliability — viết trên dòng `provisional` giả lập tới khi Track B xong), T3.3d (GE toàn bộ gold + benchmark job batch), rồi T4.6 → T4.7 (alpha).
+- **Tiếp theo (nhánh này):** T3.3c phần batch xong (2026-10-22); còn T3.3d (GE toàn bộ gold + benchmark job batch), rồi T4.6 → T4.7 (alpha).
 
 ## Phase 1 — Nền tảng chung ✅
 
@@ -55,7 +55,7 @@
 
 ### Track C — Nối hai luồng + kiểm chứng toàn hệ
 
-- [ ] T3.3c (C) Đối soát provisional → final/retracted + reliability %
+- [~] T3.3c (C) Đối soát provisional → final/retracted + reliability % — **phần batch xong** 2026-10-22 (gold rút lại + lý do, cấm hạ cấp, `batch/gold/reconcile.py` → `reconcile_runs`; test với `provisional` giả lập); chờ `provisional` thật từ nhánh Real-time
 - [ ] T3.5a (D) Load test local 10x/100x
 - [ ] T3.3d (C) GE trên toàn bộ gold + benchmark trước/sau
 

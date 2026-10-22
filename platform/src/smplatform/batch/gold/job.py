@@ -14,7 +14,8 @@ Chạy lại nhiều lần không sinh trùng (Delta MERGE). Bước đầu: là
 - ``<gold-uri>/netflow``          — g_netflow
 - ``<gold-uri>/netflow_by_token`` — g_netflow_by_token
 
-Suppressed (AD8-3) chỉ log/metric, không ghi bảng.
+Suppressed (AD8-3) chỉ log/metric, không ghi bảng. Đối soát trong gold (T3.3c): dòng ``final``
+lần trước vắng trong kết quả mới ⇒ ``retracted`` + lý do (``batch.gold.retract``), không xóa.
 """
 
 from __future__ import annotations
@@ -51,6 +52,14 @@ def _merge_upsert(target: DeltaTable, df, keys: str | list[str]) -> None:
     )
 
 
+def _add_missing_columns(spark, uri: str, df) -> None:
+    """Bảng gold tạo trước khi schema thêm cột (vd. ``retract_reason`` T3.3c) ⇒ thêm cột
+    bằng một lần append 0 dòng ``mergeSchema`` — MERGE ``UpdateAll`` không tự tiến hóa schema."""
+    existing = set(spark.read.format("delta").load(uri).columns)
+    if set(df.columns) - existing:
+        df.limit(0).write.format("delta").mode("append").option("mergeSchema", "true").save(uri)
+
+
 def write_gold(
     spark,
     df,
@@ -60,6 +69,7 @@ def write_gold(
 ) -> int:
     """MERGE upsert idempotent (tạo bảng lần đầu bằng append). Trả về số row batch."""
     if DeltaTable.isDeltaTable(spark, uri):
+        _add_missing_columns(spark, uri, df)
         _merge_upsert(DeltaTable.forPath(spark, uri), df, keys)
     else:
         writer = df.write.format("delta").mode("append")
@@ -67,6 +77,17 @@ def write_gold(
             writer = writer.partitionBy(partition_by)
         writer.save(uri)
     return df.count()
+
+
+def _with_retractions(spark, df, uri: str, retract) -> tuple[object, int]:
+    """Kết quả mới ∪ dòng ``retracted`` (so với gold hiện có) → (DataFrame để MERGE, số rút lại).
+
+    Phần rút lại được cache + đếm trước khi MERGE vào chính bảng nó đọc."""
+    if not DeltaTable.isDeltaTable(spark, uri):
+        return df, 0
+    retracted = retract(spark.read.format("delta").load(uri)).cache()
+    count = retracted.count()
+    return (df.unionByName(retracted) if count else df), count
 
 
 def run_gold_batch(
@@ -82,6 +103,7 @@ def run_gold_batch(
     ``registry_path`` = seed list (``config/seed_addresses.yaml``) — nguồn nhãn gốc của registry.
     """
     from smplatform.batch.baseline.job import refresh_baseline
+    from smplatform.batch.gold.retract import retract_alerts, retract_windows
     from smplatform.batch.registry.job import refresh_registry
     from smplatform.rules.transform import (
         build_alerts,
@@ -104,31 +126,46 @@ def run_gold_batch(
     netflow_uri = to_spark_uri(f"{gold_uri.rstrip('/')}/netflow")
     by_token_uri = to_spark_uri(f"{gold_uri.rstrip('/')}/netflow_by_token")
 
-    alerts_count = write_gold(
-        spark,
-        alerts.select(*[f.name for f in G_ALERTS_SCHEMA.fields]),
-        alerts_uri,
-        "alert_id",
-        partition_by="date",
+    # kết quả mới dùng cho rút lại + MERGE + đếm ⇒ cache để không tính lại từ silver mỗi lần
+    alerts = alerts.select(*[f.name for f in G_ALERTS_SCHEMA.fields]).cache()
+    alerts_out, alerts_retracted = _with_retractions(
+        spark, alerts, alerts_uri, lambda prev: retract_alerts(prev, alerts, enriched)
     )
-    netflow = build_netflow(enriched, config)
-    netflow_count = write_gold(
-        spark,
-        netflow.select(*[f.name for f in G_NETFLOW_SCHEMA.fields]),
-        netflow_uri,
-        ["entity_key", "window_start_ts"],
+    write_gold(spark, alerts_out, alerts_uri, "alert_id", partition_by="date")
+    alerts_count = alerts.count()
+
+    netflow_keys = ["entity_key", "window_start_ts"]
+    netflow = (
+        build_netflow(enriched, config).select(*[f.name for f in G_NETFLOW_SCHEMA.fields]).cache()
     )
-    by_token = build_netflow_by_token(enriched, config)
-    by_token_count = write_gold(
-        spark,
-        by_token.select(*[f.name for f in G_NETFLOW_BY_TOKEN_SCHEMA.fields]),
-        by_token_uri,
-        ["entity_key", "token_symbol", "window_start_ts"],
+    netflow_out, netflow_retracted = _with_retractions(
+        spark, netflow, netflow_uri, lambda prev: retract_windows(prev, netflow, netflow_keys)
     )
+    write_gold(spark, netflow_out, netflow_uri, netflow_keys)
+    netflow_count = netflow.count()
+
+    by_token_keys = ["entity_key", "token_symbol", "window_start_ts"]
+    by_token = (
+        build_netflow_by_token(enriched, config)
+        .select(*[f.name for f in G_NETFLOW_BY_TOKEN_SCHEMA.fields])
+        .cache()
+    )
+    by_token_out, by_token_retracted = _with_retractions(
+        spark, by_token, by_token_uri, lambda prev: retract_windows(prev, by_token, by_token_keys)
+    )
+    write_gold(spark, by_token_out, by_token_uri, by_token_keys)
+    by_token_count = by_token.count()
+
     alerts_with_z = alerts.filter(F.col("z_score").isNotNull()).count()
+    spark.catalog.clearCache()
+    retracted = {
+        "alerts_retracted": alerts_retracted,
+        "netflow_retracted": netflow_retracted,
+        "netflow_by_token_retracted": by_token_retracted,
+    }
     print(
         f"[gold-batch] alerts={alerts_count} alerts_with_z={alerts_with_z} netflow={netflow_count} "
-        f"netflow_by_token={by_token_count} {suppressed.as_dict()}",
+        f"netflow_by_token={by_token_count} {retracted} {suppressed.as_dict()}",
         flush=True,
     )
     return {
@@ -136,6 +173,7 @@ def run_gold_batch(
         "netflow": netflow_count,
         "netflow_by_token": by_token_count,
         "alerts_with_z": alerts_with_z,
+        **retracted,
         **suppressed.as_dict(),
         **registry_stats,
         **baseline_stats,

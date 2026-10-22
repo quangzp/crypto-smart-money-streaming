@@ -7,7 +7,8 @@ không cần JVM khi validate). Expectations trả ``ExpectationSuiteValidationR
 
 Suite (chi tiết: docs/design/gold.md §3):
 - g_alerts: key non-null + unique, phía FUND_MM/CEX, value ≥ threshold,
-  from ≠ to entity, severity + signal_state trong enum.
+  from ≠ to entity, severity + signal_state trong enum; ``retract_reason`` non-null ⇔
+  ``retracted`` và thuộc enum (T3.3c — cũng áp cho hai bảng netflow).
 - g_netflow: key non-null + unique, netflow == inflow − outflow, window_minutes.
 - g_netflow_by_token: như g_netflow + token trong whitelist.
 - g_baseline (T3.3b): PK (entity_key, hour_of_day) unique, giờ 0–23, median/MAD ≥ 0, ngày ≥ 1.
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import great_expectations as gx
 import great_expectations.expectations as gxe
+from great_expectations.expectations.row_conditions import Column
 
 SUITE_ALERTS = "g_alerts_suite"
 SUITE_NETFLOW = "g_netflow_suite"
@@ -25,7 +27,16 @@ SUITE_BASELINE = "g_baseline_suite"
 
 _ENTITY_TYPES = ("FUND_MM", "CEX", "OTHER")
 _SEVERITIES = ("HIGH", "CRITICAL")
-_SIGNAL_STATES = ("provisional", "final")
+_SIGNAL_STATES = ("final", "retracted")  # gold không có provisional (gold.md §2.3)
+_RETRACT_REASONS = (
+    "source_missing",
+    "label_changed",
+    "same_entity",
+    "not_cex_destination",
+    "price_revised",
+    "below_threshold",
+    "no_transactions",
+)
 _TOKENS = ("ETH", "USDT", "USDC", "WBTC")
 
 
@@ -43,6 +54,19 @@ def _key_expectations(keys: list[str]) -> list:
 
 def _in_set(column: str, values: tuple[str, ...]) -> gxe.ExpectColumnValuesToBeInSet:
     return gxe.ExpectColumnValuesToBeInSet(column=column, value_set=list(values))
+
+
+def _retract_expectations() -> list:
+    """``retract_reason`` có ⇔ ``retracted`` (T3.3c), giá trị trong enum."""
+    return [
+        gxe.ExpectColumnValuesToNotBeNull(
+            column="retract_reason", row_condition=Column("signal_state") == "retracted"
+        ),
+        gxe.ExpectColumnValuesToBeNull(
+            column="retract_reason", row_condition=Column("signal_state") == "final"
+        ),
+        _in_set("retract_reason", _RETRACT_REASONS),
+    ]
 
 
 def alert_suite() -> gx.ExpectationSuite:
@@ -64,7 +88,8 @@ def alert_suite() -> gx.ExpectationSuite:
                 column_list=["from_entity_key", "to_entity_key"]
             ),
             gxe.ExpectColumnValuesToNotMatchRegex(column="alert_id", regex=r"^$"),
-        ],
+        ]
+        + _retract_expectations(),
     )
 
 
@@ -82,6 +107,7 @@ def netflow_suite(by_token: bool) -> gx.ExpectationSuite:
         gxe.ExpectColumnPairValuesToBeEqual(column_A="netflow_usd", column_B="netflow_delta"),
         gxe.ExpectColumnValuesToBeInSet(column="window_minutes", value_set=[10]),
         gxe.ExpectColumnValuesToBeInSet(column="signal_state", value_set=list(_SIGNAL_STATES)),
+        *_retract_expectations(),
     ]
     if by_token:
         expectations.append(_in_set("token_symbol", _TOKENS))

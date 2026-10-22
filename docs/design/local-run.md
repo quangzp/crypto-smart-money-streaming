@@ -100,8 +100,11 @@ docker compose -f docker-compose.dev.yml --profile jobs run --rm spark-job `
   -m smplatform.batch.gold.job --silver-uri s3://silver/transfers --gold-uri s3://gold `
   --registry config/seed_addresses.yaml --config config/gold.yaml
 
-# 3.6 Publish — gold final → Postgres (cấm hạ cấp final → provisional); delta-rs, không cần JVM, chạy trên host
+# 3.6 Publish — gold final/retracted → Postgres (provisional không ghi đè được final/retracted); delta-rs, không cần JVM, chạy trên host
 python -m smplatform.batch.gold.publish --gold-uri s3://gold
+
+# 3.7 Đối soát (T3.3c) — provisional mồ côi → retracted, reliability % + recall → bảng reconcile_runs; delta-rs, trên host
+python -m smplatform.batch.gold.reconcile --silver-uri s3://silver/transfers --config config/gold.yaml
 ```
 
 Điều khiển clock (load test / demo): `POST http://localhost:8001/control/speed {"speed": 100}`, `/control/loop`, `/control/seek`, `GET /control/status`.
@@ -121,7 +124,8 @@ python -m smplatform.batch.gold.publish --gold-uri s3://gold
 | Silver | log `[silver-sink] batch_id=… rows=… quarantined=…` · snippet §4.1 | số row = số `dedup_key` duy nhất của bronze trừ bản hỏng/thiếu giá; quarantine = các bản hỏng kèm lý do (`select reason, count(*)`) |
 | Label registry | log `[label-registry] {'registry_current': …, 'registry_deposit': …, 'registry_written': 0/1}` | `registry_written = 0` khi chạy lại không đổi gì; synthetic ③: ví trung gian thành `Binance deposit` |
 | Gold | log `[gold-batch] alerts=… netflow=… netflow_by_token=… {suppressed…}` | synthetic: ① `alerts` CRITICAL (Jump → Binance, $5M) · ② `suppressed_same_entity=1` · ③ CRITICAL (Jump → Binance deposit) · ④ HIGH + `netflow` ±1.5M/−1.2M |
-| Kho phục vụ | `select signal_state, count(*) from alerts group by 1` (cũng `netflow`) | toàn `final`; publish lại không đổi dòng nào (`updated_at` giữ nguyên) |
+| Kho phục vụ | `select signal_state, count(*) from alerts group by 1` (cũng `netflow`) | `final` (+ `retracted` khi đối soát rút lại); publish lại không đổi dòng nào (`updated_at` giữ nguyên) |
+| Đối soát | log `[reconcile] {...}` · `select * from reconcile_runs order by run_id desc limit 1` | chạy lại: `retracted_alerts = 0`; chưa có luồng Real-time ⇒ `reliability_pct`/`recall_pct` null |
 
 ### 4.1. Đọc Delta trên MinIO bằng delta-rs (không cần Spark)
 

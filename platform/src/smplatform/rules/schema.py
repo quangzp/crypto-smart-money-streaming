@@ -40,7 +40,20 @@ DEFAULT_MANUAL_LABELS_PATH = "config/manual_labels.yaml"
 
 ENTITY_TYPES = ("FUND_MM", "CEX", "OTHER")
 SEVERITIES = ("HIGH", "CRITICAL")
-SIGNAL_STATES = ("provisional", "final")
+# kho phục vụ có cả ba; gold chỉ có final / retracted (gold.md §2.3)
+SIGNAL_STATES = ("provisional", "final", "retracted")
+# lý do rút lại (T3.3c): sáu lý do đầu + no_transactions do gold job gán (batch.gold.retract);
+# rule_not_met do đối soát Postgres gán cho provisional không có bản final (batch.gold.reconcile)
+RETRACT_REASONS = (
+    "source_missing",
+    "label_changed",
+    "same_entity",
+    "not_cex_destination",
+    "price_revised",
+    "below_threshold",
+    "no_transactions",
+    "rule_not_met",
+)
 TOKEN_WHITELIST = ("ETH", "USDT", "USDC", "WBTC")
 # "seed" tạm đứng chỗ "eth-labels" (gold.md §1B.1) cho tới khi registry nạp eth-labels đầy đủ
 LABEL_SOURCES = ("manual", "seed", "deposit_heuristic")
@@ -99,6 +112,7 @@ G_ALERTS_SCHEMA = StructType(
         StructField("z_score", DoubleType(), True),
         StructField("detection_rule", StringType(), False),
         StructField("signal_state", StringType(), False),
+        StructField("retract_reason", StringType(), True),
         StructField("label_version", LongType(), False),
     ]
 )
@@ -115,6 +129,7 @@ G_NETFLOW_SCHEMA = StructType(
         StructField("tx_in_count", LongType(), False),
         StructField("tx_out_count", LongType(), False),
         StructField("signal_state", StringType(), False),
+        StructField("retract_reason", StringType(), True),
     ]
 )
 
@@ -131,6 +146,7 @@ G_NETFLOW_BY_TOKEN_SCHEMA = StructType(
         StructField("tx_in_count", LongType(), False),
         StructField("tx_out_count", LongType(), False),
         StructField("signal_state", StringType(), False),
+        StructField("retract_reason", StringType(), True),
     ]
 )
 

@@ -1,5 +1,6 @@
-"""Kho phục vụ Postgres: cột khớp gold, upsert idempotent, cấm hạ cấp ``final → provisional``,
-publish gold Delta → Postgres. Dùng fixture ``pg`` (skip khi không có Postgres)."""
+"""Kho phục vụ Postgres: cột khớp gold, upsert idempotent, cấm hạ cấp (``provisional`` không ghi
+đè ``final``/``retracted``), giữ severity bản provisional, publish gold Delta → Postgres. Dùng
+fixture ``pg`` (skip khi không có Postgres)."""
 
 from __future__ import annotations
 
@@ -31,7 +32,12 @@ def test_store_columns_match_gold_schemas() -> None:
     assert NETFLOW_BY_TOKEN.columns == tuple(f.name for f in G_NETFLOW_BY_TOKEN_SCHEMA.fields)
 
 
-def _alert(alert_id: str = "0xaa:0", state: str = "final", severity: str = "CRITICAL") -> dict:
+def _alert(
+    alert_id: str = "0xaa:0",
+    state: str = "final",
+    severity: str = "CRITICAL",
+    reason: str | None = None,
+) -> dict:
     return {
         "alert_id": alert_id,
         "tx_hash": alert_id.split(":")[0],
@@ -56,6 +62,7 @@ def _alert(alert_id: str = "0xaa:0", state: str = "final", severity: str = "CRIT
         "z_score": None,
         "detection_rule": "static_threshold",
         "signal_state": state,
+        "retract_reason": reason,
         "label_version": 1,
     }
 
@@ -105,6 +112,55 @@ def test_final_can_be_recomputed_by_a_newer_final(pg) -> None:
     assert _fetch(pg, "0xaa:0")["severity"] == "CRITICAL", "đối soát lại được phép sửa giá trị"
 
 
+def test_provisional_never_overwrites_retracted(pg) -> None:
+    ensure_store(pg)
+    upsert_rows(pg, ALERTS, [_tuple(_alert(state="retracted", reason="below_threshold"))])
+    upsert_rows(pg, ALERTS, [_tuple(_alert(state="provisional"))])
+    row = _fetch(pg, "0xaa:0")
+    assert (row["signal_state"], row["retract_reason"]) == ("retracted", "below_threshold")
+
+
+def test_batch_states_overwrite_each_other(pg) -> None:
+    """Đối soát lại: final → retracted (rút) rồi retracted → final (xuất hiện lại)."""
+    ensure_store(pg)
+    upsert_rows(pg, ALERTS, [_tuple(_alert(state="final"))])
+    upsert_rows(pg, ALERTS, [_tuple(_alert(state="retracted", reason="label_changed"))])
+    assert _fetch(pg, "0xaa:0")["signal_state"] == "retracted"
+    upsert_rows(pg, ALERTS, [_tuple(_alert(state="final"))])
+    row = _fetch(pg, "0xaa:0")
+    assert (row["signal_state"], row["retract_reason"]) == ("final", None)
+
+
+def test_provisional_severity_survives_batch_overwrite(pg) -> None:
+    ensure_store(pg)
+    upsert_rows(pg, ALERTS, [_tuple(_alert(state="provisional", severity="CRITICAL"))])
+    upsert_rows(pg, ALERTS, [_tuple(_alert(state="provisional", severity="HIGH"))])
+    assert _fetch(pg, "0xaa:0")["provisional_severity"] == "HIGH", "lấy bản provisional mới nhất"
+    upsert_rows(pg, ALERTS, [_tuple(_alert(state="final", severity="CRITICAL"))])
+    upsert_rows(pg, ALERTS, [_tuple(_alert(state="retracted", reason="price_revised"))])
+    row = _fetch(pg, "0xaa:0")
+    assert (row["signal_state"], row["provisional_severity"]) == ("retracted", "HIGH")
+    upsert_rows(pg, ALERTS, [_tuple(_alert("0xbb:1", state="final"))])
+    assert _fetch(pg, "0xbb:1")["provisional_severity"] is None, "chưa từng có provisional"
+
+
+def test_store_upgrades_tables_created_before_t33c(pg) -> None:
+    """Bảng ``alerts`` cũ (chưa có cột T3.3c) được ``ensure_store`` thêm cột tại chỗ."""
+    with pg.cursor() as cur:
+        cur.execute(
+            "CREATE TABLE alerts (alert_id TEXT PRIMARY KEY, block_time BIGINT, severity TEXT)"
+        )
+    pg.commit()
+    ensure_store(pg)
+    with pg.cursor() as cur:
+        cur.execute(
+            "SELECT column_name FROM information_schema.columns"
+            " WHERE table_schema = current_schema() AND table_name = 'alerts'"
+        )
+        columns = {r["column_name"] for r in cur.fetchall()}
+    assert {"retract_reason", "provisional_severity"} <= columns
+
+
 def _gold_tables(base) -> str:
     """Ghi 3 bảng gold Delta nhỏ bằng delta-rs (đủ kiểu: decimal, null, int64, double)."""
     alert = _alert()
@@ -134,6 +190,7 @@ def _gold_tables(base) -> str:
         "tx_in_count": 1,
         "tx_out_count": 1,
         "signal_state": "final",
+        "retract_reason": None,
     }
     ints = ("window_start_ts", "window_minutes", "tx_in_count", "tx_out_count")
     floats = ("inflow_usd", "outflow_usd", "netflow_usd")
@@ -191,4 +248,4 @@ def test_upsert_sql_guards_downgrade(table) -> None:
     from smplatform.serve.store import upsert_sql
 
     sql = upsert_sql(table)
-    assert "signal_state <> 'final' OR EXCLUDED.signal_state = 'final'" in sql
+    assert "signal_state = 'provisional' OR EXCLUDED.signal_state <> 'provisional'" in sql

@@ -37,6 +37,7 @@ def _alert_row(**overrides) -> dict:
         "z_score": None,
         "detection_rule": "static_threshold",
         "signal_state": "final",
+        "retract_reason": None,
         "label_version": 1,
     }
     row.update(overrides)
@@ -55,6 +56,7 @@ def _netflow_row(**overrides) -> dict:
         "tx_in_count": 1,
         "tx_out_count": 1,
         "signal_state": "final",
+        "retract_reason": None,
     }
     row.update(overrides)
     return row
@@ -95,6 +97,62 @@ def test_alert_suite_catches_broken_rows(broken_row):
         pd.DataFrame([_netflow_token_row()]),
     )
     assert results["g_alerts"].success is False
+
+
+def test_suite_accepts_retracted_rows_with_reason():
+    """T3.3c: gold giữ dòng bị rút lại (``retracted`` + lý do) cạnh dòng ``final``."""
+    results = validate_gold_tables(
+        pd.DataFrame(
+            [
+                _alert_row(),
+                _alert_row(
+                    alert_id="0xdef:1",
+                    signal_state="retracted",
+                    retract_reason="below_threshold",
+                ),
+            ]
+        ),
+        pd.DataFrame(
+            [
+                _netflow_row(),
+                _netflow_row(
+                    window_start_ts=240_000_060,
+                    signal_state="retracted",
+                    retract_reason="no_transactions",
+                ),
+            ]
+        ),
+        pd.DataFrame([_netflow_token_row()]),
+    )
+    assert all(result.success for result in results.values())
+
+
+@pytest.mark.parametrize(
+    "broken_row",
+    [
+        _alert_row(signal_state="provisional"),  # gold không có provisional
+        _alert_row(signal_state="retracted"),  # rút lại mà không có lý do
+        _alert_row(retract_reason="below_threshold"),  # final mà có lý do rút
+        _alert_row(signal_state="retracted", retract_reason="bored"),  # lý do lạ
+    ],
+    ids=["provisional_in_gold", "retracted_without_reason", "final_with_reason", "bad_reason"],
+)
+def test_alert_suite_catches_bad_signal_lifecycle(broken_row):
+    results = validate_gold_tables(
+        pd.DataFrame([broken_row]),
+        pd.DataFrame([_netflow_row()]),
+        pd.DataFrame([_netflow_token_row()]),
+    )
+    assert results["g_alerts"].success is False
+
+
+def test_netflow_suite_catches_retracted_without_reason():
+    results = validate_gold_tables(
+        pd.DataFrame([_alert_row()]),
+        pd.DataFrame([_netflow_row(signal_state="retracted")]),
+        pd.DataFrame([_netflow_token_row()]),
+    )
+    assert results["g_netflow"].success is False
 
 
 def test_netflow_suite_catches_math_error():

@@ -243,6 +243,13 @@ ingest, rules (dùng chung 2 luồng), batch/{silver,gold}, realtime (T3.1), ser
   recompute từ silver, MERGE `final`/`retracted` vào Postgres + gold (cấm hạ cấp — đã có trong `serve/store.py`);
   reliability % = provisional giữ nguyên khi thành final.
   - AC: reliability % xuất được mỗi lượt đối soát; stream ghi sau batch không đè `final`.
+  - Kết quả ✅ phần batch 2026-10-22 (code + test với `provisional` **giả lập** — luồng Real-time ở nhánh
+    khác; chưa chạy dữ liệu thật): gold job rút lại dòng `final` vắng trong kết quả mới thành `retracted`
+    + lý do (`batch/gold/retract.py`, không xóa dòng); `provisional` chỉ ghi đè `provisional`, `final` ⇄
+    `retracted` ghi đè nhau (`serve/store.py`, giữ `alerts.provisional_severity`); bước đối soát
+    `batch/gold/reconcile.py` rút `provisional` mồ côi (đã chốt tới `block_time` lớn nhất của silver) +
+    reliability % / recall → bảng `reconcile_runs` mỗi lượt. Định nghĩa chi tiết: `gold.md` §2.3. Còn
+    lại: chạy với `provisional` thật khi nhánh Real-time (T3.1, T3.2) merge.
 - **T3.5a (D, S): Load test local + baseline throughput.** *(phụ thuộc Track B)* Replay `loop` + speed 10x/100x trên stack
   local; đo throughput ceiling (msg/s trước khi lag không hồi phục), độ trễ alert p95 dưới burst, lag hồi phục;
   `maxOffsetsPerTrigger` tuning. Là mốc so sánh cho T3.5 trên K8s.

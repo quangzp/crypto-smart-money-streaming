@@ -166,6 +166,7 @@ def build_alerts(
             ).otherwise(F.lit("static_threshold")),
         )
         .withColumn("signal_state", F.lit("final"))
+        .withColumn("retract_reason", F.lit(None).cast("string"))
         .select(*[f.name for f in G_ALERTS_SCHEMA.fields])
     )
     stats = SuppressedStats(
@@ -251,6 +252,7 @@ def _netflow(enriched_df: DataFrame, config: GoldConfig, by_token: bool) -> Data
         .withColumn("netflow_usd", F.col("inflow_usd") - F.col("outflow_usd"))
         .withColumn("window_minutes", F.lit(config.netflow_window_minutes))
         .withColumn("signal_state", F.lit("final"))
+        .withColumn("retract_reason", F.lit(None).cast("string"))
     )
     schema = G_NETFLOW_BY_TOKEN_SCHEMA if by_token else G_NETFLOW_SCHEMA
     return grouped.select(*[f.name for f in schema.fields])
