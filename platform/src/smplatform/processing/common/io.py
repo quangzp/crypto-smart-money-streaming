@@ -35,3 +35,25 @@ def spark_session(app: str) -> SparkSession:
     if os.environ.get("CASSANDRA_PASSWORD"):
         builder = builder.config("spark.cassandra.auth.password", os.environ["CASSANDRA_PASSWORD"])
     return builder.getOrCreate()
+
+
+def table_exists(spark: SparkSession, path: str) -> bool:
+    from delta.tables import DeltaTable
+
+    return DeltaTable.isDeltaTable(spark, path)
+
+
+def delete_path(spark: SparkSession, path: str) -> None:
+    jvm = spark.sparkContext._jvm
+    p = jvm.org.apache.hadoop.fs.Path(path)
+    p.getFileSystem(spark.sparkContext._jsc.hadoopConfiguration()).delete(p, True)
+
+
+def delta_append(
+    df: DataFrame, path: str, app_id: str, version: int, partition: str | None = None
+) -> None:
+    w = df.write.format("delta").mode("append").option("txnAppId", app_id)
+    w = w.option("txnVersion", version)
+    if partition:
+        w = w.partitionBy(partition)
+    w.save(path)

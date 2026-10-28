@@ -12,6 +12,7 @@ resources:
   - jobs/hive-metastore-schema.yaml
   - app/simulator.yaml
   - app/ingest.yaml
+  - app/rpc-ingester.yaml
   - app/stream.yaml
   - app/metrics-api.yaml
 

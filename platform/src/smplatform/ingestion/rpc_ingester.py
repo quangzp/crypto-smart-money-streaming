@@ -73,6 +73,11 @@ _rpc_retry = retry(
 )
 
 
+def _too_many_results(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "more than" in text and "results" in text or "limit exceeded" in text
+
+
 class RpcClient:
     """JSON-RPC qua HTTP. Lỗi httpx chứa URL (có API key) nên luôn được bọc lại, không để lộ."""
 
@@ -112,17 +117,23 @@ class RpcClient:
         return block
 
     def get_transfer_logs(self, from_block: int, to_block: int) -> list[dict]:
-        return self.call(
-            "eth_getLogs",
-            [
-                {
-                    "fromBlock": hex(from_block),
-                    "toBlock": hex(to_block),
-                    "address": list(TOKEN_CONTRACTS.values()),
-                    "topics": [TRANSFER_TOPIC0],
-                }
-            ],
-        )
+        try:
+            return self.call(
+                "eth_getLogs",
+                [
+                    {
+                        "fromBlock": hex(from_block),
+                        "toBlock": hex(to_block),
+                        "address": list(TOKEN_CONTRACTS.values()),
+                        "topics": [TRANSFER_TOPIC0],
+                    }
+                ],
+            )
+        except RpcError as exc:
+            if from_block >= to_block or not _too_many_results(exc):
+                raise
+        mid = (from_block + to_block) // 2
+        return self.get_transfer_logs(from_block, mid) + self.get_transfer_logs(mid + 1, to_block)
 
 
 def _address_from_topic(topic: str) -> str:

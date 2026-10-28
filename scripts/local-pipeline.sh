@@ -36,13 +36,16 @@ if [ "${FROM:-replay}" = replay ]; then
     "$PY" -m smplatform.ingestion.replay "${DB_ARGS[@]}" --out "$INPUT_DIR"
     rm -rf "$LAKE_ROOT" "$CHECKPOINT_ROOT" "$WORK/warehouse"
 
-    step "2/4 speed layer — Spark Structured Streaming (availableNow)"
-    "$PY" -m smplatform.processing.speed.stream
+    step "2/4 pipeline Delta — bronze → silver → gold (Structured Streaming, availableNow)"
+    "$PY" -m smplatform.processing.streaming.pipeline
 else
-    rm -rf "$LAKE_ROOT/silver" "$LAKE_ROOT/gold" "$WORK/warehouse" "$CHECKPOINT_ROOT/graphframes"
+    # FROM=lake: giữ bronze, tính lại silver/gold bằng chính pipeline streaming (REBUILD).
+    rm -rf "$WORK/warehouse" "$CHECKPOINT_ROOT/graphframes"
+    step "2/4 pipeline Delta — tính lại silver/gold từ bronze (REBUILD)"
+    REBUILD=1 "$PY" -m smplatform.processing.streaming.pipeline
 fi
-step "3/4 batch layer — restate chỉ số, hồ sơ ví"
-"$PY" -m smplatform.processing.batch.daily
+step "3/4 batch — ví nạp sàn, hồ sơ ví, HHI, pivot, bucketing"
+"$PY" -m smplatform.processing.batch.wallets
 step "4/4 analytics — tương quan, KMeans, PageRank, motif dump nhiều bước"
 "$PY" -m smplatform.processing.batch.analytics
 

@@ -15,9 +15,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ingest = ["confluent-kafka>=2.5", "websockets>=13","redis>=5.0", "prometheus-client>=0.20"]
-serve = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "cassandra-driver>=3.29", "redis>=5.0", "prometheus-client>=0.20", "deltalake>=0.25"]
-spark = ["pyspark>=3.5,<3.6", "delta-spark==3.3.2", "graphframes-py==0.9.3", "numpy<2", "pandas>=2.2", "pyarrow>=17", "setuptools", "deltalake>=0.25"]
+ingest = ["confluent-kafka>=2.5", "websockets>=13", "redis>=5.0", "prometheus-client>=0.20"]
+serve = ["fastapi>=0.115", "uvicorn[standard]>=0.30", "cassandra-driver>=3.29", "redis>=5.0", "prometheus-client>=0.20", "deltalake[pandas,pyarrow]>=0.25"]
+spark = ["prometheus-client>=0.20", "pyspark>=3.5,<3.6", "delta-spark==3.3.2", "graphframes-py==0.9.3", "numpy<2", "pandas>=2.2", "pyarrow>=17", "setuptools", "deltalake>=0.25"]
 dev = ["pytest>=8.3", "ruff>=0.8", "fastapi>=0.115", "uvicorn>=0.30", "prometheus-client>=0.20"]
 
 [tool.hatch.build.targets.wheel]

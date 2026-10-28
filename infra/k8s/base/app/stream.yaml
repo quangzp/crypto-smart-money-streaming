@@ -9,7 +9,7 @@ spec:
   mode: cluster
   image: smart-money/spark-jobs
   imagePullPolicy: IfNotPresent
-  mainApplicationFile: local:///opt/app/smplatform/processing/speed/stream.py
+  mainApplicationFile: local:///opt/app/smplatform/processing/streaming/pipeline.py
   sparkVersion: 3.5.9
   restartPolicy:
     type: Always
@@ -45,6 +45,8 @@ spec:
     memory: 1g
     serviceAccount: spark
     priorityClassName: smart-money-streaming
+    ports:
+      - { name: metrics, containerPort: 9110, protocol: TCP }
     env:
       - name: AWS_ACCESS_KEY_ID
         valueFrom: { secretKeyRef: { name: lakehouse-s3, key: access-key } }
@@ -52,6 +54,7 @@ spec:
         valueFrom: { secretKeyRef: { name: lakehouse-s3, key: secret-key } }
       - name: CASSANDRA_PASSWORD
         valueFrom: { secretKeyRef: { name: cassandra-credentials, key: cassandra-password } }
+      - { name: METRICS_PORT, value: "9110" }
       - { name: MAX_OFFSETS_PER_TRIGGER, value: "20000" }
       - { name: SHUFFLE_PARTITIONS, value: "12" }
   executor:
@@ -66,3 +69,15 @@ spec:
         valueFrom: { secretKeyRef: { name: lakehouse-s3, key: secret-key } }
       - name: CASSANDRA_PASSWORD
         valueFrom: { secretKeyRef: { name: cassandra-credentials, key: cassandra-password } }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: smart-money-stream
+spec:
+  selector:
+    matchLabels:
+      sparkoperator.k8s.io/app-name: smart-money-stream
+      spark-role: driver
+  podMetricsEndpoints:
+    - { port: metrics, interval: 15s }

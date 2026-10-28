@@ -63,6 +63,16 @@ CREATE DATABASE airflow OWNER airflow;
         fi
     fi
 
+    if ! _has_secret "$NS" infura-api-key && [ -f "$ROOT/.env" ]; then
+        local infura_key
+        infura_key="$(sed -n 's/^INFURA_API_KEY=//p' "$ROOT/.env" | tail -1)"
+        if [ -n "$infura_key" ]; then
+            kubectl create secret generic infura-api-key -n "$NS" \
+                --from-literal=api-key="$infura_key" >/dev/null
+            info "infura-api-key (từ .env)"
+        fi
+    fi
+
     if ! _has_secret "$NS" airflow-metadata; then
         kubectl create secret generic airflow-metadata -n "$NS" \
             --from-literal=connection="postgresql://airflow:$airflow_pw@postgresql.$NS.svc.cluster.local:5432/airflow" >/dev/null

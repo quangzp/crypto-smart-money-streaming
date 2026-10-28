@@ -105,7 +105,7 @@ up() {
     launch stream "${common[@]}" JAVA_HOME="$jh" PYSPARK_PYTHON="$PY" PYSPARK_DRIVER_PYTHON="$PY" \
         PYSPARK_SUBMIT_ARGS="$(spark_submit_args)" SINK=cassandra \
         LAKE_ROOT="$WORK/lake" CHECKPOINT_ROOT="$WORK/checkpoints" SHUFFLE_PARTITIONS="$CORES" \
-        TRIGGER="${TRIGGER:-15 seconds}" "$PY" -m smplatform.processing.speed.stream
+        TRIGGER="${TRIGGER:-15 seconds}" "$PY" -m smplatform.processing.streaming.pipeline
 
     step "6/6 API + dashboard (đọc Cassandra): http://localhost:$PORT"
     launch dashboard env PYTHONPATH="$ROOT/platform/src" CASSANDRA_HOSTS=localhost CASSANDRA_USER= \

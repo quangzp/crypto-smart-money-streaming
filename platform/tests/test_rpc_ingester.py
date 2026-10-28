@@ -199,3 +199,32 @@ def test_rpc_error_does_not_leak_api_key_and_retries_on_429():
         bad.block_number()
     assert secret not in str(exc.value) and exc.value.__cause__ is None
     assert exc.value.__suppress_context__
+
+
+def test_get_logs_splits_range_when_node_returns_too_many_results():
+    ranges = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        params = json.loads(request.content)["params"][0]
+        lo, hi = int(params["fromBlock"], 16), int(params["toBlock"], 16)
+        ranges.append((lo, hi))
+        if hi - lo >= 2:
+            body = {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "error": {"message": "query returned more than 10000 results"},
+            }
+        else:
+            body = {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": [{"blockNumber": hex(n)} for n in range(lo, hi + 1)],
+            }
+        return httpx.Response(200, json=body, request=request)
+
+    client = RpcClient("https://x/v3/k", httpx.Client(transport=httpx.MockTransport(handler)))
+    logs = client.get_transfer_logs(100, 107)
+    assert [int(r["blockNumber"], 16) for r in logs] == list(range(100, 108))
+    assert ranges[0] == (100, 107)

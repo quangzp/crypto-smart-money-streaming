@@ -10,6 +10,7 @@ from smplatform.core.flows import (
     DEPOSIT_TAG,
 )
 from smplatform.infra.config import load_registry
+from smplatform.processing.common.io import table_exists
 from smplatform.processing.common.settings import LAKE
 
 
@@ -50,10 +51,10 @@ def infer_deposits(silver: DataFrame, labels: DataFrame) -> DataFrame:
 
 def labels_with_deposits(spark: SparkSession) -> DataFrame:
     labels = labels_df(spark)
-    try:
-        deposits = spark.read.format("delta").load(f"{LAKE}/gold/deposit_addresses")
-    except Exception:  # noqa: BLE001
+    path = f"{LAKE}/gold/deposit_addresses"
+    if not table_exists(spark, path):
         return labels
+    deposits = spark.read.format("delta").load(path)
     return labels.unionByName(deposits.select("address", "entity_name", "entity_type"))
 
 

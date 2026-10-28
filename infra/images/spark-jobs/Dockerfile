@@ -2,7 +2,7 @@ ARG SPARK_IMAGE=smart-money/spark:3.5.9-2
 FROM ${SPARK_IMAGE}
 
 USER root
-RUN pip install --no-cache-dir "pydantic>=2.9" "pyyaml>=6.0" "httpx>=0.27" "tenacity>=9.0"
+RUN pip install --no-cache-dir "pydantic>=2.9" "pyyaml>=6.0" "httpx>=0.27" "tenacity>=9.0" "prometheus-client>=0.20"
 COPY platform/src/smplatform /opt/app/smplatform
 COPY config /opt/app/config
 ENV PYTHONPATH=/opt/app:${PYTHONPATH} \

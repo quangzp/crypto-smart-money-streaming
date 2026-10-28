@@ -8,86 +8,13 @@ from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
-from smplatform.infra.config import load_baselines
 from smplatform.processing.common.io import spark_session, to_metric_points, write_cassandra
 from smplatform.processing.common.labels import enrich, infer_deposits, labels_df
-from smplatform.processing.common.rules import alert_rule, exchange_inflow_cond, flow_legs, severity
-from smplatform.processing.common.settings import LAKE
+from smplatform.processing.common.rules import exchange_inflow_cond
+from smplatform.processing.common.settings import GOLD_METRICS_1D, LAKE, SILVER
 
-log = logging.getLogger("batch")
+log = logging.getLogger("wallets")
 SINK = os.environ.get("SINK", "cassandra")
-
-
-def build_silver(spark: SparkSession) -> DataFrame:
-    bronze = spark.read.format("delta").load(f"{LAKE}/bronze/transfers")
-    w = Window.partitionBy("tx_hash", "log_index").orderBy("ingest_ts")
-    silver = (
-        bronze.where(F.col("tx_hash").isNotNull() & (F.col("amount_d") > 0))
-        .withColumn("_rn", F.row_number().over(w))
-        .where("_rn = 1")
-        .drop("_rn")
-    )
-    silver.write.format("delta").mode("overwrite").option("overwriteSchema", "true").partitionBy(
-        "date"
-    ).save(f"{LAKE}/silver/transfers")
-    silver = spark.read.format("delta").load(f"{LAKE}/silver/transfers")
-    if os.environ.get("HIVE_BUCKETING", "1") == "1":
-        spark.sql("CREATE DATABASE IF NOT EXISTS smart_money")
-        (
-            silver.write.mode("overwrite")
-            .format("parquet")
-            .bucketBy(16, "from_address")
-            .sortBy("from_address")
-            .saveAsTable("smart_money.transfers_by_sender")
-        )
-    return silver
-
-
-def hourly_daily_flows(enriched: DataFrame) -> tuple[DataFrame, DataFrame]:
-    legs = flow_legs(enriched).cache()
-    hourly = legs.groupBy("metric", "entity", F.date_trunc("hour", "ts").alias("ts")).agg(
-        F.sum("v").alias("value")
-    )
-    daily = legs.groupBy("metric", "entity", F.date_trunc("day", "ts").alias("ts")).agg(
-        F.sum("v").alias("value")
-    )
-    return hourly, daily
-
-
-def reserve(flows: DataFrame, baselines: dict[str, float]) -> DataFrame:
-    total = sum(baselines.values())
-    base = (
-        F.create_map(
-            *[x for k, v in {**baselines, "all": total}.items() for x in (F.lit(k), F.lit(v))]
-        )
-        if baselines
-        else F.create_map(F.lit("all"), F.lit(0.0))
-    )
-    w = (
-        Window.partitionBy("entity")
-        .orderBy("ts")
-        .rowsBetween(Window.unboundedPreceding, Window.currentRow)
-    )
-    return (
-        flows.where(F.col("metric") == "exchange_netflow")
-        .withColumn("value", F.sum("value").over(w) + F.coalesce(base[F.col("entity")], F.lit(0.0)))
-        .withColumn("metric", F.lit("exchange_reserve"))
-    )
-
-
-def whale_ratio(enriched: DataFrame) -> DataFrame:
-    inflow = (
-        flow_legs(enriched)
-        .where(F.col("metric") == "exchange_inflow")
-        .withColumn("ts", F.date_trunc("day", "ts"))
-    )
-    w = Window.partitionBy("entity", "ts").orderBy(F.col("v").desc())
-    ranked = inflow.withColumn("rn", F.row_number().over(w))
-    return (
-        ranked.groupBy("entity", "ts")
-        .agg((F.sum(F.when(F.col("rn") <= 10, F.col("v"))) / F.sum("v")).alias("value"))
-        .withColumn("metric", F.lit("exchange_whale_ratio"))
-    )
 
 
 @F.pandas_udf(T.DoubleType())
@@ -130,7 +57,7 @@ def netflow_pivot(daily: DataFrame) -> DataFrame:
     return pivot
 
 
-def wallets(enriched: DataFrame) -> tuple[DataFrame, DataFrame, DataFrame]:
+def wallets(enriched: DataFrame) -> tuple[DataFrame, DataFrame, DataFrame, DataFrame]:
     out_leg = enriched.select(
         F.col("from_address").alias("address"),
         F.lit("out").alias("dir"),
@@ -231,85 +158,70 @@ def wallets(enriched: DataFrame) -> tuple[DataFrame, DataFrame, DataFrame]:
     return profile, daily, top, recent
 
 
-def run(spark: SparkSession) -> dict:
-    silver = build_silver(spark)
-    deposits = infer_deposits(silver, labels_df(spark)).cache()
-    deposits.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(
-        f"{LAKE}/gold/deposit_addresses"
+def bucket_by_sender(spark: SparkSession, silver: DataFrame) -> None:
+    if os.environ.get("HIVE_BUCKETING", "1") != "1":
+        return
+    spark.sql("CREATE DATABASE IF NOT EXISTS smart_money")
+    (
+        silver.write.mode("overwrite")
+        .format("parquet")
+        .bucketBy(16, "from_address")
+        .sortBy("from_address")
+        .saveAsTable("smart_money.transfers_by_sender")
     )
+
+
+def overwrite(df: DataFrame, name: str) -> None:
+    df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(
+        f"{LAKE}/gold/{name}"
+    )
+
+
+def run(spark: SparkSession) -> dict:
+    silver = spark.read.format("delta").load(SILVER)
+    deposits = infer_deposits(silver, labels_df(spark)).cache()
+    overwrite(deposits, "deposit_addresses")
     labels = labels_df(spark).unionByName(deposits.select("address", "entity_name", "entity_type"))
     enriched = enrich(silver, labels).cache()
-    baselines = load_baselines()
 
-    hourly, daily = hourly_daily_flows(enriched)
-    points_1h = hourly.unionByName(
-        reserve(hourly, baselines).select("metric", "entity", "ts", "value")
-    )
-    points_1d = (
-        daily.unionByName(reserve(daily, baselines).select("metric", "entity", "ts", "value"))
-        .unionByName(whale_ratio(enriched).select("metric", "entity", "ts", "value"))
-        .unionByName(inflow_concentration(enriched))
-    )
-    alerts = enriched.where(alert_rule()).select(
-        F.to_date("ts").alias("day"),
-        "ts",
-        "tx_hash",
-        "log_index",
-        F.col("token_symbol").alias("token"),
-        "from_address",
-        "from_entity",
-        "to_address",
-        "to_entity",
-        F.col("amount_d").alias("amount"),
-        "value_usd",
-        severity().alias("severity"),
-    )
     profile, wallet_daily, counterparties, recent = wallets(enriched)
     labels_join = labels.select("address", "entity_name", "entity_type")
     profile = profile.join(F.broadcast(labels_join), "address", "left").fillna(
         {"entity_name": "", "entity_type": "UNKNOWN"}
     )
+    hhi_points = inflow_concentration(enriched)
+    daily = spark.read.format("delta").load(GOLD_METRICS_1D)
 
-    gold = {
-        "metrics_1h": points_1h,
-        "metrics_1d": points_1d,
-        "alerts": alerts,
+    outputs = {
         "wallet_profile": profile,
         "wallet_daily": wallet_daily,
         "wallet_counterparties": counterparties,
         "wallet_recent": recent,
+        "inflow_hhi": hhi_points,
+        "netflow_by_exchange_pivot": netflow_pivot(daily),
     }
-    for name, df in gold.items():
-        df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(
-            f"{LAKE}/gold/{name}"
-        )
-    netflow_pivot(daily).write.format("delta").mode("overwrite").option(
-        "overwriteSchema", "true"
-    ).save(f"{LAKE}/gold/netflow_by_exchange_pivot")
+    for name, df in outputs.items():
+        overwrite(df, name)
+    bucket_by_sender(spark, silver)
 
     if SINK == "cassandra":
-        write_cassandra(to_metric_points(points_1h, "1h"), "metric_points")
-        write_cassandra(to_metric_points(points_1d, "1d"), "metric_points")
-        write_cassandra(points_1d.select("metric", "entity").distinct(), "metric_entities")
-        write_cassandra(alerts, "alerts")
         write_cassandra(profile, "wallet_profile")
         write_cassandra(wallet_daily, "wallet_daily")
         write_cassandra(counterparties, "wallet_counterparties")
+        write_cassandra(to_metric_points(hhi_points, "1d"), "metric_points")
 
     stats = {
         "silver": silver.count(),
-        "points_1h": points_1h.count(),
-        "points_1d": points_1d.count(),
-        "alerts": alerts.count(),
+        "deposit_addresses": deposits.count(),
         "wallets": profile.count(),
     }
-    log.info("batch xong: %s", stats)
+    log.info("batch ví xong: %s", stats)
     return stats
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
-    spark = spark_session("smart-money-daily")
+    spark = spark_session("smart-money-wallets")
     spark.conf.set("spark.sql.adaptive.enabled", "true")
     print(run(spark))
 

@@ -12,13 +12,13 @@ with DAG(
     catchup=False,
     max_active_runs=1,
     default_args=DEFAULTS,
-    tags=["batch", "lambda"],
+    tags=["batch", "delta"],
 ) as dag:
-    daily = SparkKubernetesOperator(
-        task_id="daily_metrics",
+    wallets = SparkKubernetesOperator(
+        task_id="gold_wallets",
         namespace="smart-money",
         application_file="spark/batch_job.yaml",
-        params={"job": "daily", "script": "processing/batch/daily.py"},
+        params={"job": "wallets", "script": "processing/batch/wallets.py"},
         kubernetes_conn_id="kubernetes_default",
         delete_on_termination=True,
         get_logs=True,
@@ -32,4 +32,4 @@ with DAG(
         delete_on_termination=True,
         get_logs=True,
     )
-    daily >> analytics
+    wallets >> analytics
