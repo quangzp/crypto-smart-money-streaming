@@ -1,0 +1,775 @@
+# Seed addresses for smart-money monitoring — Avalanche C-Chain (chain_id: 43114).
+# Curated from dawsbot/eth-labels via simulator/scripts/build_seed_addresses.py.
+# Do not edit by hand: regenerate with simulator/scripts/build_seed_addresses.py.
+# entity_type mapping: FUND_MM = funds/market makers,
+#                       CEX = exchange hot/deposit/cold, OTHER = labeled misc.
+version: v1
+chain_id: 43114
+chain_slug: avalanche
+source:
+  dataset: dawsbot/eth-labels
+  ref: v1
+  commit: d9b21aefeded56f7fce7208d6fa173d128526c1b
+  file_blob_sha: a792297da2fcfb70478e286f3f75150185f9a24c
+  url: https://raw.githubusercontent.com/dawsbot/eth-labels/v1/data/csv/accounts.csv
+  notes: >-
+    Wallets labeled by Etherscan via dawsbot/eth-labels. Quirks kept faithful in
+    source_label/source_tag: (1) Etherscan tags Binance deposit addresses with label 'bilaxy'
+    and nameTag 'Binance Dep: <user addr>'; (2) eth-labels v1 has no Bybit hot/deposit wallets,
+    only BitDAO custody wallets controlled by Bybit ('BitDAO: Bybit Locked/Flexible') and hack-
+    related 'bybit-exploit' addresses.
+entity_types:
+  - FUND_MM
+  - CEX
+  - OTHER
+addresses:  # 150 entries
+  - address: "0x4dca3852323ae417d4c7d735100a629130d50e90"
+    entity_name: "AAX"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AAX: Deposit Funder 1"
+  - address: "0xd25f30ca035250cff6810187e2da6f924bd9616e"
+    entity_name: "AAX"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AAX: Deposit Funder 2"
+  - address: "0x0a26d96143f8c5754a588de5bef1738cf0b6a28f"
+    entity_name: "ABCC Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "ABCC Exchange: Deposit Funder 1"
+  - address: "0x1fad1b0f35181b71917409d3841009a2fdb8acc9"
+    entity_name: "Abra"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Abra: WBTC Merchant 1"
+  - address: "0x0e8d02ae96b229f112f37502c2a26d66bdbcff1f"
+    entity_name: "Aeroswap"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Aeroswap: Binance Deposit 1"
+  - address: "0x397be73c6160e5e66408924da4ad32ea5e9ea9db"
+    entity_name: "Aeroswap"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Aeroswap: Deposit Funder 1"
+  - address: "0x7d411c4279a96069fe32de0c0eab4a964e8ed9c4"
+    entity_name: "Aeroswap"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Aeroswap: Deposit Funder 2"
+  - address: "0x183a6cf1fc6504138d92c9d663094ee774f80038"
+    entity_name: "AlphaPo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AlphaPo: Hot 2"
+  - address: "0x808d0aee8db7e7c74faf4b264333afe8c9ccdba4"
+    entity_name: "AlphaPo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AlphaPo: Hot 1"
+  - address: "0x8e44724b191b9f6fb6bf58dc13e6cee76d811d9d"
+    entity_name: "AlphaPo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AlphaPo: Deposit Funder 1"
+  - address: "0x9a10da8ce77f26231860764a2caab36e70584c4b"
+    entity_name: "AlphaPo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AlphaPo: Hot Wallet 3"
+  - address: "0xaa5b229f5bc4324097ddf0be6d02ee12c488c3f8"
+    entity_name: "AlphaPo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AlphaPo: Deposit Funder 2"
+  - address: "0x0da044b16bb53ab6d6691e25b1ec7ad380fa5fa7"
+    entity_name: "AltCoinTrader"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AltCoinTrader: Binance Deposit 1"
+  - address: "0x2cf4e5b4fa8afa15f8dc7b5ada853e42776f3455"
+    entity_name: "AltCoinTrader"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AltCoinTrader: Celsius Deposit 1"
+  - address: "0x87b7ba194ed714a871c91f6b9ba8dc8182ed3a5d"
+    entity_name: "AltCoinTrader"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AltCoinTrader: Cold 1"
+  - address: "0x3161b9660cc36c00dfc36307de2b8c53960164dc"
+    entity_name: "Anchorage Digital"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Anchorage Digital: Deposit Funder 1"
+  - address: "0xd52055a39a3d2f7505c739f981f296ea31b50191"
+    entity_name: "Anchorage Digital"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Anchorage Digital: Custodian 1"
+  - address: "0x2e9db1a176426062a546dbe7877e8a381f9a4171"
+    entity_name: "Anycoin Direct"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Anycoin Direct: Deposit Funder 1"
+  - address: "0x794c629e4403ca7cee126cc19d6c7b002d0238a5"
+    entity_name: "Arkham"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Arkham: Deployer 1"
+  - address: "0x09344477fdc71748216a7b8bbe7f2013b893def8"
+    entity_name: "AscendEX"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AscendEX: Deposit Funder"
+  - address: "0x9715254754284a0b3e4c7bf8f57e790415041c1c"
+    entity_name: "AscendEX"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AscendEX: Deposit Funder 2"
+  - address: "0x986a2fca9eda0e06fbf7839b89bfc006ee2a23dd"
+    entity_name: "AscendEX"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AscendEX: Hot Wallet"
+  - address: "0x054c64741dbafdc19784505494029823d89c3b13"
+    entity_name: "AtomSolutions"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AtomSolutions: XET Token"
+  - address: "0x112b12089611749406fde450fda9917f7f4ac3cb"
+    entity_name: "AtomSolutions"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AtomSolutions: EternalLive Exchange"
+  - address: "0x2f5a7b563e6c4761d478273f5f9b4a444bdd2e3c"
+    entity_name: "AtomSolutions"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AtomSolutions: TokenHub Exchange"
+  - address: "0x5eca044b580a86e7ab4b2076330978d6d125a270"
+    entity_name: "AtomSolutions"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AtomSolutions: HongKong Exchange 1"
+  - address: "0xa28d81bf8e4823cf4d6cc2767507dee271994e1a"
+    entity_name: "AtomSolutions"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "AtomSolutions: Korea Exchange"
+  - address: "0xd57fe94225a8fd8e1a1826de1c6d6b3afc97c062"
+    entity_name: "BCM"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BCM: Binance Deposit 1"
+  - address: "0xaecfb1af29b96011ec9aa1ff98d8c49b49bb3ddc"
+    entity_name: "BTC Markets"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BTC Markets: MultiSig 1"
+  - address: "0x832f166799a407275500430b61b622f0058f15d6"
+    entity_name: "BTC Turk"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BTC Turk: Main Wallet"
+  - address: "0xbbdaea89ced53bf9e31a4ceb926832fbb1bc0bb4"
+    entity_name: "BTCEX"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BTCEX: Deposit Funder 1"
+  - address: "0xd020220ca4841229514d1bc02a8abce4c162c015"
+    entity_name: "BTCEX"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BTCEX: Deposit Funder 2"
+  - address: "0x1619d743d7dc612e99d5d94ebd6b9695d46f0bf3"
+    entity_name: "BTSE"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BTSE: WBTC Merchant"
+  - address: "0xb0afffd6f6ad77f61927803ade6dbd47f1a1c356"
+    entity_name: "BTSE"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BTSE: Cobo Deposit"
+  - address: "0x6d932cb67760f6a5343998bebac85c0de7c9aa10"
+    entity_name: "Beaxy"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Beaxy: Deposit Funder 1"
+  - address: "0x52a258ed593c793251a89bfd36cae158ee9fc4f8"
+    entity_name: "BetFury"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BetFury: Hot Wallet"
+  - address: "0xdfe6db173dffe1935b70c6efa4c9e7636cd98c9f"
+    entity_name: "BetFury"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BetFury: Deposit Funder 1"
+  - address: "0x06ba294d190b5f9788ffca86ce19a43cd746d36a"
+    entity_name: "BiKi"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BiKi: Deposit Funder 3"
+  - address: "0xf71cbf6758aaaaf06ebcca5447019c31bb145782"
+    entity_name: "BiKi"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BiKi: Deposit Funder 1"
+  - address: "0x24d55bf5031d46b8ebb656e905e3cce759ea526f"
+    entity_name: "Bibox"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bibox: Deposit Funder 2"
+  - address: "0x76bd39dbc1cc977c03d38dc8a70ecbf21177c0df"
+    entity_name: "Bibox"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bibox: Deposit Funder"
+  - address: "0x2a5c2568b10a0e826bfa892cf21ba7218310180b"
+    entity_name: "Biconomy"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Biconomy: Liquidity Pool"
+  - address: "0x710841ded0e8af62bb82480a7e21ab1722221ab0"
+    entity_name: "Biconomy"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Biconomy: Staked BICO 1"
+  - address: "0x7423931617700331fa34d2df2b58ee809626625b"
+    entity_name: "Bidesk"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bidesk: Deposit Funder 1"
+  - address: "0x1a84b64cc85bfab627da6537cbe8e9e26c0b3ed0"
+    entity_name: "BigONE"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BigONE: Deposit Funder 1"
+  - address: "0x6efb20f61b80f6a7ebe7a107bace58288a51fb34"
+    entity_name: "Biki.com"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Biki.com: Old Address"
+  - address: "0xfd736faa01073d35c148b61093e6ae562b2f8544"
+    entity_name: "Biki.com"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Biki.com: Deposit Funder"
+  - address: "0x20dbb3496eba23337f68461b6ecc3c79d4c78fd9"
+    entity_name: "Bilaxy"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bilaxy: Deposit Funder"
+  - address: "0x4bb6e665e962ef2e0fd8400c43ebc7f9d2c24435"
+    entity_name: "Bilaxy"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bilaxy: Deposit Funder 2"
+  - address: "0x01c952174c24e1210d26961d456a77a39e1f0bb0"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 23"
+  - address: "0x0b95993a39a363d99280ac950f5e4536ab5c5566"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Contract"
+  - address: "0x0f7b0c7d9ea425b451d0738c2ece43161eff64bc"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: JEX 2"
+  - address: "0x15ece0d7de25436bcfcf3d62a9085ddc7838aee9"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Deposit Funder 3"
+  - address: "0x161ba15a5f335c9f06bb5bbb0a9ce14076fbb645"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 11"
+  - address: "0x1d40b233cdf2cc0cdc347d5401d5b02c2831a0c1"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 15"
+  - address: "0x1fbe2acee135d991592f167ac371f3dd893a508b"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 19"
+  - address: "0x29bdfbf7d27462a2d115748ace2bd71a2646946c"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 17"
+  - address: "0x2f47a1c2db4a3b78cda44eade915c3b19107ddcc"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Eth2 Depositor"
+  - address: "0x370b8eaad4e5970a853d25cd26a499150fd38274"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Deposit Funder 5"
+  - address: "0x50460c4cd74094cd591f455cad457e99c4ab8be0"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Deposit Funder 7"
+  - address: "0x50ff765a993400cd62b61cfa4bb33b1ddf694ec7"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Eth2 Depositor 14"
+  - address: "0x515b72ed8a97f42c568d6a143232775018f133c8"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 12"
+  - address: "0x631fc1ea2270e98fbd9d92658ece0f5a269aa161"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet"
+  - address: "0x66f791456b82921cbc3f89a98c24ea21784973a1"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: HTX Deposit"
+  - address: "0x73f5ebe90f27b46ea12e5795d16c4b408b19cc6f"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 18"
+  - address: "0x7a8a34db9acd10c3b6277473b192fe47192569ca"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 14"
+  - address: "0x8f80c66c70cbc52009babb04c1cadf9b40109289"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Deposit Funder 2"
+  - address: "0x9430801ebaf509ad49202aabc5f5bc6fd8a3daf8"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Deposit Funder 1"
+  - address: "0x9cd1ac952951fe63c658589db0dde32fc55b815b"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Deposit Funder 8"
+  - address: "0xa180fe01b906a1be37be6c534a3300785b20d947"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 16"
+  - address: "0xb1256d6b31e4ae87da1d56e5890c66be7f1c038e"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 2"
+  - address: "0xbd612a3f30dca67bf60a39fd0d35e39b7ab80774"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 13"
+  - address: "0xbdd75a97c29294ff805fb2fee65abd99492b32a8"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Eth2 Depositor 2"
+  - address: "0xdccf3b77da55107280bd850ea519df3705d1a75a"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Withdrawals 2"
+  - address: "0xe2fc31f816a9b94326492132018c3aecc4a93ae1"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Withdrawals 7"
+  - address: "0xe69f81b825d7dc31ee9becef4dbeab5cf30e3abb"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Internal 2"
+  - address: "0xeb2d2f1b8c558a40207669291fda468e50c8a0bb"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 10"
+  - address: "0xf17aced3c7a8daa29ebb90db8d1b6efd8c364a18"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Eth2 Depositor 16"
+  - address: "0xf3084ed5596c3ef9fcf53689da3b998e621a34c4"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Deposit Funder 6"
+  - address: "0xf92402bb795fd7cd08fb83839689db79099c8c9c"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot 1"
+  - address: "0xf977814e90da44bfa03b6295a0616a897441acec"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 20"
+  - address: "0xfc19e4ce0e0a27b09f2011ef0512669a0f76367a"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Deployer 3"
+  - address: "0xfe9cdb35f8c777e73ddd303efa4fdd7d6071b81f"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Deposit Funder 9"
+  - address: "0x18c4bf7c470069b9d18b6a5670e457de3983c299"
+    entity_name: "Binance Dep"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance Dep: 0x18C...3C299"
+  - address: "0x19f00b3a7b6f55c9da966fe3723251784a797fa7"
+    entity_name: "Binance Dep"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance Dep: 0x19F...97fa7"
+  - address: "0x3a4d84e64fa6bb51f1eebc8741d33b0663b5a5ef"
+    entity_name: "Binance Dep"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance Dep: 0x3A4...5A5ef"
+  - address: "0x636094c124bd32726d2b6706810796f0fa786c10"
+    entity_name: "Binance Dep"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance Dep: 0x636...86C10"
+  - address: "0x986ccf5234d9cfbb25246f1a5bfa51f4ccfcb308"
+    entity_name: "Binance Dep"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance Dep: 0x986...cB308"
+  - address: "0xa305fab8bda7e1638235b054889b3217441dd645"
+    entity_name: "Binance Dep"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance Dep: 0xa30...Dd645"
+  - address: "0xcc0f2a0dac16c3f7795e9d37196f5c8e2b935c4a"
+    entity_name: "Binance Dep"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance Dep: 0xCC0...35c4A"
+  - address: "0xdfcfd5913ef9ae43b22fc815275c369007ba5e3a"
+    entity_name: "Binance Dep"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance Dep: 0xdfc...A5E3A"
+  - address: "0xfcd7d449c0aee7673235c98a5b62033eb8a6c95c"
+    entity_name: "Binance Dep"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance Dep: 0xfcD...6c95C"
+  - address: "0x70d5ccc14a1a264c05ff48b3ec6751b0959541aa"
+    entity_name: "Binance US"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance US: ETH Staking 1"
+  - address: "0xb14a67c63bda5024d2effd53aa16a00bb7f9a30a"
+    entity_name: "Binance US"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance US: Deposit Funder 1"
+  - address: "0xb650b0b1f183d59343da753d94c068bfea92693d"
+    entity_name: "Binance US"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance US: Deposit Funder 2"
+  - address: "0xffd22b84fb1d46ef74ed6530b2635be61340f347"
+    entity_name: "Binance US"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance US: ETH Staking 2"
+  - address: "0x29f3144d84da21f9a6788f14680d0a2aa44d6f0e"
+    entity_name: "BingX"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BingX: Deposit Funder 3"
+  - address: "0xb48c5ca99d33a8625e125f69ac8e07f3dffe34a0"
+    entity_name: "BingX"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BingX: Deposit Funder 2"
+  - address: "0xdec815281519f6cb080090317e0ba3e446fafe43"
+    entity_name: "BingX"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BingX: Deposit Funder 1"
+  - address: "0x0f63af93bf5d2e786fe4b47cbd6e264669e64456"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 18"
+  - address: "0x237a734da47a70626b3a11e1928a5dce12cb9e46"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 4"
+  - address: "0x2d48b865d7b322e510bcf36953a06608e20e323e"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 3"
+  - address: "0x3c365ffb42ae67ed147cf413a90e887f59ba9b24"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 15"
+  - address: "0x5633764e2299253525ea1b9ad9032c69a2b21d76"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 17"
+  - address: "0x65951c3a417e9b5e749e688b1bea1280a052c0f1"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deprecated 2"
+  - address: "0x68dd1c5cb1ce86341ca9475f3fb81cb2c2e8dee3"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 9"
+  - address: "0x6ec1b4e6315ea30f52e5858d1f2a9cb2e462d157"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 8"
+  - address: "0x8658264955e288275e8cd8788b4a7f10ca257836"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 12"
+  - address: "0x9c2cd7092c693d89e4106ce36125ccd754e589a8"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deprecated 3"
+  - address: "0x9f2b734417ec00b6e2c474bd26d7e8cc737e7c96"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 7"
+  - address: "0xa1e522376f8f96a96e8fb4722a1d4f26d6d17e2d"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 10"
+  - address: "0xa399bf13e39eca44a943ac02da76913fe7ae0043"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 2"
+  - address: "0xa8ae6549c66c59aa55d50377948dfbe362d56b03"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deprecated 1"
+  - address: "0xaf2a0a5589ec469bda06deaa938d5b3b231d5fe8"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 16"
+  - address: "0xb67b5c792f6725ca3606626d679a28b551f2b4ad"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 13"
+  - address: "0xb6f8b42396b012dc124c61012d5e9354966db9ef"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 1"
+  - address: "0xba5bffd6f8fc5a2e65cdc37043678a990178b009"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 5"
+  - address: "0xe65bd8fa44d9d6d37410891b98cef29a96a84aaf"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 11"
+  - address: "0xf695c9e5f0e017f82b8f7b968075d949263795aa"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 14"
+  - address: "0xfc51869c1f33514bd315f1831eb17dfea5e53c7a"
+    entity_name: "Bit-Z"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bit-Z: Deposit Funder 6"
+  - address: "0x2125d0d68a13b1e7fe73641ef2098f621486e457"
+    entity_name: "BitForex"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitForex: Deposit Funder 1"
+  - address: "0x0323718324218dcbff7c9f89ba5a5954f61a6c74"
+    entity_name: "BitGo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitGo: WalletSimple Multisig Wallet"
+  - address: "0x0c9b25dfe02b2c89cce86e1a0bd6c04a7aca01b6"
+    entity_name: "BitGo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitGo: Batcher 1"
+  - address: "0x294c6f1ec18494abe9f608ecd97a307c80586775"
+    entity_name: "BitGo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitGo: MultiSig 8"
+  - address: "0x3a5cc8689d1b0cef2c317bc5c0ad6ce88b27d597"
+    entity_name: "BitGo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitGo: MultiSig 2"
+  - address: "0x6fb3934ee371f5ea06c5f6a71cf7c7c6688fbd8d"
+    entity_name: "BitGo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitGo: MultiSig 4"
+  - address: "0x758982386d532d977b462f5b80e16928ea6652dc"
+    entity_name: "BitGo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitGo: MultiSig 6"
+  - address: "0x95eeadde20306a602cba20ae8b4f29a95c5d6405"
+    entity_name: "BitGo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitGo: MultiSig 7"
+  - address: "0x99126daf078c693d200155e2dd7a668479120745"
+    entity_name: "BitGo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitGo: MultiSig 5"
+  - address: "0xa5d29237a8f14ff25ab9683c38e64671e3bb5cc8"
+    entity_name: "BitGo"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitGo: MultiSig 3"
+  - address: "0x03231b778a16d2d5222b4ced947c7ad3fea14635"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 3"
+  - address: "0x03ca1829f4d3839467701592b9adcc7babbd8769"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 10"
+  - address: "0x0a3ed175807bb420ae6621cac1d351ed0eec8025"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 12"
+  - address: "0x1aac8bc17da523b9bc7470b0c9ed47a83760acef"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deployer"
+  - address: "0x3752a0f9bea7cdf593f46533e23853161233bd04"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 2"
+  - address: "0x3b53e17e54c64e83185954726d251c040200d80f"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 8"
+  - address: "0x4bd3f43c6bfbfda03664ee3ce4c2bcceae2aaab0"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 7"
+  - address: "0x701f38c8c0ee48b4c1e5aefc0a3c6880f1d3d445"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 9"
+  - address: "0x79288ac3525c4e7669481571658a867f7e18f0b2"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 4"
+  - address: "0x933b72f4595f42a58affd737dbf84e50432d7190"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 14"
+  - address: "0xa1f54002f695e79380c7a0a27b14c8e33f1e1228"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 6"
+  - address: "0xabb239191ab5d0482ab7c74f412d2b117f4eed3a"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 11"
+  - address: "0xf81bf0f6edbb71ed9b8ef865dd0cf4195f25042a"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 13"
+  - address: "0xf8f21a32648a540dd8e982ff47bef6be2e823f9e"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 1"
+  - address: "0xf990d51057ee5ebd2eb627e5f179dac90e3b2b25"
+    entity_name: "BitMart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitMart: Deposit Funder 5"
+  - address: "0x34e158883efc81c5d92fde785fba48db738711ee"
+    entity_name: "BitPay"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitPay: Invoice"
+  - address: "0x52de8d3febd3a06d3c627f59d56e6892b80dcf12"
+    entity_name: "BitPay"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitPay: Invoice 2"
+  - address: "0xbe49bd130e126a917ddb5fabf7cdeb6dd9887f40"
+    entity_name: "Bitbank"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bitbank: Deployer 1"
+  - address: "0x910c00a13f2af11c1e35fe6f6c43b8ae4c82cf8a"
+    entity_name: "Bitcasino"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bitcasino: Deposit Funder 1"
+  - address: "0x5bcbdfb6cc624b959c39a2d16110d1f2d9204f72"
+    entity_name: "Bitcasino.io"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bitcasino.io: Hot Wallet"

@@ -1,0 +1,65 @@
+{
+  "date": "2026-10-23",
+  "scope": "PHASE 02 crawler operations; native transfers",
+  "input_archive_sha256": "e70984936eef98c601c4597fdf99ffdab9104b5f94e7893f5e70d4a731c303bf",
+  "baseline": {
+    "passed": 71,
+    "failed": 7
+  },
+  "current": {
+    "passed": 118,
+    "failed": 6,
+    "total": 124
+  },
+  "crawler_subset": {
+    "passed": 85,
+    "failed": 0
+  },
+  "old_failure_fixed": "test_db_schema.test_token_whitelist_check: ON CONFLICT now only ignores duplicate primary keys",
+  "unchanged_failures": [
+    "tests.test_clock.test_loop_wraps_to_window_start",
+    "tests.test_server.test_pagination_cursor",
+    "tests.test_server.test_control_speed_and_status",
+    "tests.test_server.test_control_seek_clamped",
+    "tests.test_server.test_control_loop_toggle",
+    "tests.test_server.test_head_moves_at_configured_speed"
+  ],
+  "live_api": {
+    "ethereum": {
+      "status": "not_run",
+      "reason": "No ETHERSCAN_API_KEY or repository .env in this environment",
+      "transactions_verified": null
+    },
+    "base": {
+      "status": "not_run",
+      "reason": "No ETHERSCAN_API_KEY or repository .env in this environment",
+      "transactions_verified": null
+    },
+    "bsc": {
+      "status": "not_run",
+      "reason": "No ETHERSCAN_API_KEY or repository .env in this environment",
+      "transactions_verified": null
+    },
+    "avalanche": {
+      "status": "not_run",
+      "reason": "No ETHERSCAN_API_KEY or repository .env in this environment",
+      "transactions_verified": null
+    }
+  },
+  "dataset": {
+    "rows": 144378,
+    "normalized_LF_git_blob_sha": "a792297da2fcfb70478e286f3f75150185f9a24c",
+    "source": "bundled config/accounts.csv; matches declared git blob after CRLF normalization"
+  },
+  "dependencies": {
+    "pytest": "9.1.1",
+    "httpx": "0.28.1",
+    "python-dotenv": "1.2.4",
+    "pydantic": "2.14.1",
+    "fastapi": "0.161.1",
+    "tenacity": "9.2.1",
+    "PyYAML": "6.0.3"
+  },
+  "package_build": "simulator wheel built successfully with declared python-dotenv dependency",
+  "format_and_lint": "Core changed crawler files checked with ruff --ignore E501; existing long SQL/message strings retained"
+}

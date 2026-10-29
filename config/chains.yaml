@@ -1,0 +1,60 @@
+# Cấu hình đa chuỗi (Multi-chain Configuration) - Phase 01
+# Quản lý Chain ID, Native Token, Decimals, Token Contracts và Danh sách ví
+
+chains:
+  ethereum:
+    name: "Ethereum Mainnet"
+    slug: "ethereum"
+    chain_id: 1
+    native_token:
+      symbol: "ETH"
+      decimals: 18
+    tokens:
+      USDT:
+        contract: "0xdac17f958d2ee523a2206206994597c13d831ec7"
+        decimals: 6
+      USDC:
+        contract: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+        decimals: 6
+      WBTC:
+        contract: "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
+        decimals: 8
+    default_db: "simulator.db"
+    seed_addresses_path: "config/seed_addresses.yaml"
+    description: "Ethereum Mainnet hỗ trợ native ETH và các token whitelist USDT/USDC/WBTC."
+
+  base:
+    name: "Base"
+    slug: "base"
+    chain_id: 8453
+    native_token:
+      symbol: "ETH"
+      decimals: 18
+    tokens: {}  # Ưu tiên native ETH; token ERC-20 trên Base sẽ bổ sung khi có nguồn xác minh
+    default_db: "simulator_base.db"
+    seed_addresses_path: "config/seed_addresses_base.yaml"
+    description: "Base L2 hỗ trợ native ETH."
+
+  bsc:
+    name: "BNB Smart Chain"
+    slug: "bsc"
+    chain_id: 56
+    native_token:
+      symbol: "BNB"
+      decimals: 18
+    tokens: {}  # Ưu tiên native BNB; token BEP-20 trên BSC sẽ bổ sung khi có nguồn xác minh
+    default_db: "simulator_bsc.db"
+    seed_addresses_path: "config/seed_addresses_bsc.yaml"
+    description: "BNB Smart Chain hỗ trợ native BNB."
+
+  avalanche:
+    name: "Avalanche C-Chain"
+    slug: "avalanche"
+    chain_id: 43114
+    native_token:
+      symbol: "AVAX"
+      decimals: 18
+    tokens: {}  # Ưu tiên native AVAX; token ARC-20 trên Avalanche sẽ bổ sung khi có nguồn xác minh
+    default_db: "simulator_avalanche.db"
+    seed_addresses_path: "config/seed_addresses_avalanche.yaml"
+    description: "Avalanche C-Chain hỗ trợ native AVAX."

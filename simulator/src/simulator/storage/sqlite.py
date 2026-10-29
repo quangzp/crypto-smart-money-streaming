@@ -6,7 +6,7 @@ import time
 import zlib
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS transfers (
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS transfers (
     from_address  TEXT    NOT NULL,
     to_address    TEXT,
     token_symbol  TEXT    NOT NULL
-                    CHECK (token_symbol IN ('ETH', 'USDT', 'USDC', 'WBTC')),
+                    CHECK (token_symbol IN ('ETH', 'BNB', 'AVAX', 'USDT', 'USDC', 'WBTC')),
     token_address TEXT,
     amount_raw    TEXT    NOT NULL,
     decimals      INTEGER NOT NULL,
@@ -75,19 +75,158 @@ TOKEN_CONTRACTS = {
 }
 
 
-def connect(db_path: str | Path) -> sqlite3.Connection:
+def get_db_metadata(conn: sqlite3.Connection) -> dict[str, str]:
+    has_meta = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'db_meta'"
+    ).fetchone()
+    if not has_meta:
+        return {}
+    rows = conn.execute("SELECT key, value FROM db_meta").fetchall()
+    return {row["key"]: row["value"] for row in rows}
+
+
+def validate_db_chain(
+    conn: sqlite3.Connection, chain_id: int, chain_name: str | None = None
+) -> None:
+    meta = get_db_metadata(conn)
+    if "chain_id" in meta:
+        existing_chain_id = int(meta["chain_id"])
+        if existing_chain_id != int(chain_id):
+            existing_desc = (
+                f"{meta.get('chain_name')} (id={existing_chain_id})"
+                if "chain_name" in meta
+                else f"chain_id={existing_chain_id}"
+            )
+            target_desc = f"{chain_name} (id={chain_id})" if chain_name else f"chain_id={chain_id}"
+            raise ValueError(
+                f"Xung đột cơ sở dữ liệu: DB đã được khởi tạo cho {existing_desc}, "
+                f"không thể sử dụng cho {target_desc}!"
+            )
+    else:
+        # Kiểm tra trường hợp DB cũ đã có dữ liệu nhưng thiếu metadata chain_id
+        has_transfers = False
+        has_progress = False
+        tbl_transfers = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='transfers'"
+        ).fetchone()
+        if tbl_transfers:
+            row = conn.execute("SELECT COUNT(*) AS c FROM transfers").fetchone()
+            has_transfers = (row["c"] > 0) if row else False
+
+        tbl_prog = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='backfill_progress'"
+        ).fetchone()
+        if tbl_prog:
+            row = conn.execute("SELECT COUNT(*) AS c FROM backfill_progress").fetchone()
+            has_progress = (row["c"] > 0) if row else False
+
+        if (has_transfers or has_progress) and int(chain_id) != 1:
+            target_desc = (
+                f"{chain_name} (chain_id={chain_id})" if chain_name else f"chain_id={chain_id}"
+            )
+            raise ValueError(
+                f"Bảo vệ dữ liệu: Cơ sở dữ liệu đã có dữ liệu hiện hữu nhưng thiếu metadata chain_id "
+                f"(mặc định là Ethereum chain_id=1). Không thể âm thầm gán sang {target_desc}!"
+            )
+
+
+def set_db_chain_metadata(
+    conn: sqlite3.Connection, chain_id: int, chain_name: str | None = None
+) -> None:
+    validate_db_chain(conn, chain_id, chain_name)
+    if "chain_id" not in get_db_metadata(conn):
+        conn.execute(
+            "INSERT INTO db_meta (key, value) VALUES ('chain_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(chain_id),),
+        )
+        if chain_name:
+            conn.execute(
+                "INSERT INTO db_meta (key, value) VALUES ('chain_name', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (str(chain_name),),
+            )
+        conn.commit()
+
+
+def connect(
+    db_path: str | Path,
+    chain_id: int | None = None,
+    chain_name: str | None = None,
+) -> sqlite3.Connection:
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
-    migrate(conn)
-    return conn
+    try:
+        if chain_id is not None:
+            validate_db_chain(conn, chain_id, chain_name)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=5000")
+        migrate(conn)
+        if chain_id is not None:
+            set_db_chain_metadata(conn, chain_id, chain_name)
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
+def _migrate_transfers_v2_to_v3(conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'transfers'"
+    ).fetchone()
+    if row is None or not row["sql"]:
+        return
+    sql = row["sql"]
+    if "token_symbol IN ('ETH', 'USDT', 'USDC', 'WBTC')" in sql:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute(
+            """
+            CREATE TABLE transfers_v3 (
+                tx_hash       TEXT    NOT NULL,
+                log_index     INTEGER NOT NULL,
+                block_number  INTEGER NOT NULL,
+                block_time    INTEGER NOT NULL,
+                from_address  TEXT    NOT NULL,
+                to_address    TEXT,
+                token_symbol  TEXT    NOT NULL
+                                CHECK (token_symbol IN ('ETH', 'BNB', 'AVAX', 'USDT', 'USDC', 'WBTC')),
+                token_address TEXT,
+                amount_raw    TEXT    NOT NULL,
+                decimals      INTEGER NOT NULL,
+                PRIMARY KEY (tx_hash, log_index)
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO transfers_v3 (
+                tx_hash, log_index, block_number, block_time,
+                from_address, to_address, token_symbol, token_address,
+                amount_raw, decimals
+            )
+            SELECT tx_hash, log_index, block_number, block_time,
+                   from_address, to_address, token_symbol, token_address,
+                   amount_raw, decimals
+            FROM transfers
+            """
+        )
+        conn.execute("DROP TABLE transfers")
+        conn.execute("ALTER TABLE transfers_v3 RENAME TO transfers")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_transfers_from_block ON transfers (from_address, block_number)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_transfers_to_block ON transfers (to_address, block_number)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_transfers_block ON transfers (block_number, log_index)"
+        )
+        conn.execute("PRAGMA foreign_keys = ON")
 
 
 def migrate(conn: sqlite3.Connection) -> None:
     _rename_legacy_raw(conn)
+    _migrate_transfers_v2_to_v3(conn)
     conn.executescript(SCHEMA)
     _copy_legacy_raw(conn)
     conn.execute(
@@ -146,7 +285,7 @@ def upsert_transfers(conn: sqlite3.Connection, rows: list[dict]) -> int:
     before = conn.total_changes
     conn.executemany(
         """
-        INSERT OR IGNORE INTO transfers (
+        INSERT INTO transfers (
             tx_hash, log_index, block_number, block_time,
             from_address, to_address, token_symbol, token_address,
             amount_raw, decimals
@@ -155,6 +294,7 @@ def upsert_transfers(conn: sqlite3.Connection, rows: list[dict]) -> int:
             :from_address, :to_address, :token_symbol, :token_address,
             :amount_raw, :decimals
         )
+        ON CONFLICT(tx_hash, log_index) DO NOTHING
         """,
         rows,
     )
@@ -177,17 +317,29 @@ def load_raw(conn: sqlite3.Connection, raw_id: int) -> dict:
     return json.loads(zlib.decompress(row["payload_zlib"]).decode("utf-8"))
 
 
-def upsert_seed_addresses(conn: sqlite3.Connection, entries: list[dict]) -> int:
+def upsert_seed_addresses(conn: sqlite3.Connection, entries: list[dict | str]) -> int:
     if not entries:
         return 0
     now = int(time.time())
+    normalized = []
+    for entry in entries:
+        if isinstance(entry, str):
+            normalized.append({"address": entry.lower(), "source_label": "seed", "added_at": now})
+        elif isinstance(entry, dict):
+            normalized.append(
+                {
+                    "address": entry["address"].lower(),
+                    "source_label": entry.get("source_label") or entry.get("entity_type") or "seed",
+                    "added_at": now,
+                }
+            )
     conn.executemany(
         """
         INSERT INTO seed_addresses (address, source_label, added_at)
         VALUES (:address, :source_label, :added_at)
         ON CONFLICT(address) DO UPDATE SET source_label = excluded.source_label
         """,
-        [{"added_at": now, **entry} for entry in entries],
+        normalized,
     )
     conn.commit()
     return len(entries)

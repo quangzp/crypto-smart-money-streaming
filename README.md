@@ -83,12 +83,19 @@ flowchart TB
 
 ## Chạy nhanh
 
+**Crawler multi-chain trên Windows:** [RUN_PHASE02.md](RUN_PHASE02.md).
+Báo cáo triển khai và giới hạn kiểm chứng: [docs/phase02-completion.md](docs/phase02-completion.md).
+
 **Dashboard ETH kiểu CryptoQuant (demo trên laptop, không cần cluster):** xem [`Doc/APP.md`](Doc/APP.md) §4.
 
 
 ```bash
 # Bài 1 — Simulator (không cần Docker)
-ETHERSCAN_API_KEY=... python -m simulator.backfill.cli --addresses config/seed_addresses.yaml
+# Ethereum (mặc định tương thích ngược):
+ETHERSCAN_API_KEY=... python -m simulator.backfill.cli --chain ethereum
+# Hoặc các blockchain khác: --chain base | bsc | avalanche
+ETHERSCAN_API_KEY=... python -m simulator.backfill.cli --chain bsc --days 7
+
 uvicorn simulator.server.app:data_app --port 8000     # data plane
 uvicorn simulator.server.app:control_app --port 8001  # control plane (clock)
 
@@ -103,6 +110,7 @@ Cluster K8s đầy đủ: `./scripts/cluster-up.sh` (kind) → Helm install qua 
 
 ## Tài liệu
 
+- [`docs/multi-chain-crawler.md`](docs/multi-chain-crawler.md) — hướng dẫn vận hành crawler multi-chain (Phase 01 & 02)
 - [`BUSINESS.md`](BUSINESS.md) — đặc tả bài toán nghiệp vụ
 - [`docs/design/architecture.md`](docs/design/architecture.md) — kiến trúc chi tiết + mapping 11 yêu cầu rubric
 - [`docs/design/boundary-contract.md`](docs/design/boundary-contract.md) — hợp đồng Data API v1

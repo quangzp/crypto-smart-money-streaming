@@ -25,7 +25,11 @@ infra/team/members.yaml
 *.db-wal
 *.db-shm
 *.db-journal
+*.csv
 
 platform/web/node_modules/
 platform/web/dist/
 *.tsbuildinfo
+
+# Local crawler evidence and test reports
+artifacts/

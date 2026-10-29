@@ -11,11 +11,12 @@ from simulator.storage.sqlite import (
     block_range,
     connect,
     fetch_transfers,
+    get_db_metadata,
     get_seed_addresses,
 )
 
 SCHEMA_VERSION = "v1"
-CHAIN_ID = 1
+DEFAULT_CHAIN_ID = 1
 DEFAULT_LIMIT = 500
 MAX_LIMIT = 5000
 CLOCK_BLOCKS_PER_SECOND_AT_1X = 1.0
@@ -25,6 +26,8 @@ class SimulatorState:
     def __init__(self, db_path: str) -> None:
         self.conn = connect(db_path)
         self.seed_addresses = get_seed_addresses(self.conn)
+        meta = get_db_metadata(self.conn)
+        self.chain_id = int(meta.get("chain_id", DEFAULT_CHAIN_ID))
         lo, hi = block_range(self.conn)
         speed = float(os.environ.get("SIM_SPEED", CLOCK_BLOCKS_PER_SECOND_AT_1X))
         start = hi if os.environ.get("SIM_START_AT") == "max" else None
@@ -46,7 +49,7 @@ def create_data_app(state: SimulatorState) -> FastAPI:
     def head() -> dict:
         return {
             "schema_version": SCHEMA_VERSION,
-            "chain_id": CHAIN_ID,
+            "chain_id": state.chain_id,
             "head_block": state.clock.head(),
         }
 
@@ -68,7 +71,7 @@ def create_data_app(state: SimulatorState) -> FastAPI:
         next_cursor = page[-1]["block_number"] if has_more and page else None
         return {
             "schema_version": SCHEMA_VERSION,
-            "chain_id": CHAIN_ID,
+            "chain_id": state.chain_id,
             "address": address,
             "from_block": from_block,
             "to_block": effective_to,

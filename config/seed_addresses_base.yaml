@@ -1,0 +1,525 @@
+# Seed addresses for smart-money monitoring — Base (chain_id: 8453).
+# Curated from dawsbot/eth-labels via simulator/scripts/build_seed_addresses.py.
+# Do not edit by hand: regenerate with simulator/scripts/build_seed_addresses.py.
+# entity_type mapping: FUND_MM = funds/market makers,
+#                       CEX = exchange hot/deposit/cold, OTHER = labeled misc.
+version: v1
+chain_id: 8453
+chain_slug: base
+source:
+  dataset: dawsbot/eth-labels
+  ref: v1
+  commit: d9b21aefeded56f7fce7208d6fa173d128526c1b
+  file_blob_sha: a792297da2fcfb70478e286f3f75150185f9a24c
+  url: https://raw.githubusercontent.com/dawsbot/eth-labels/v1/data/csv/accounts.csv
+  notes: >-
+    Wallets labeled by Etherscan via dawsbot/eth-labels. Quirks kept faithful in
+    source_label/source_tag: (1) Etherscan tags Binance deposit addresses with label 'bilaxy'
+    and nameTag 'Binance Dep: <user addr>'; (2) eth-labels v1 has no Bybit hot/deposit wallets,
+    only BitDAO custody wallets controlled by Bybit ('BitDAO: Bybit Locked/Flexible') and hack-
+    related 'bybit-exploit' addresses.
+entity_types:
+  - FUND_MM
+  - CEX
+  - OTHER
+addresses:  # 100 entries
+  - address: "0xbfdb5d8d1856b8617f1881fd718580256fa8cf35"
+    entity_name: "Farcaster v3"
+    entity_type: FUND_MM
+    source_label: "token-contract"
+    source_tag: "Farcaster v3: $FRCV3 Token"
+  - address: "0xd7029bdea1c17493893aafe29aad69ef892b8ff2"
+    entity_name: "Farcaster v3"
+    entity_type: FUND_MM
+    source_label: "contract-deployer"
+    source_tag: "Farcaster v3: Deployer"
+  - address: "0x061a883e8c2feffb4f3ea42046abd4be88e1333f"
+    entity_name: "Omnichain Adventures"
+    entity_type: FUND_MM
+    source_label: "token-contract"
+    source_tag: "Omnichain Adventures: OMNIA2 Token"
+  - address: "0x8636fa411113d1b40b5d76f6766d16b3aa829d30"
+    entity_name: "Omnichain Adventures"
+    entity_type: FUND_MM
+    source_label: "contract-deployer"
+    source_tag: "Omnichain Adventures: Deployer"
+  - address: "0x0cf966857325db9a9b4dada66e80ce581c18aca1"
+    entity_name: "Coinbase"
+    entity_type: CEX
+    source_label: "coinbase"
+    source_tag: "Coinbase: Deployer"
+  - address: "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22"
+    entity_name: "Coinbase"
+    entity_type: CEX
+    source_label: "coinbase"
+    source_tag: "Coinbase: cbETH Token"
+  - address: "0x18c78a0b1fd00084c83e5b4365cddee1e6cdba84"
+    entity_name: "DappGate by DappLabs"
+    entity_type: CEX
+    source_label: "token-contract"
+    source_tag: "DappGate by DappLabs: DLGATE Token"
+  - address: "0x804bf80acad1e5289903e204c86d0e219bed4d3d"
+    entity_name: "DappGate by DappLabs"
+    entity_type: CEX
+    source_label: "contract-deployer"
+    source_tag: "DappGate by DappLabs: Deployer"
+  - address: "0xc2d39100b94c839b34adb45c84cecaffe07cb02c"
+    entity_name: "Index Protocol"
+    entity_type: CEX
+    source_label: "index-protocol"
+    source_tag: "Index Protocol: Uniswap V3 Exchange Adapter V2"
+  - address: "0x1d7c6783328c145393e84fb47a7f7c548f5ee28d"
+    entity_name: "Stargate"
+    entity_type: CEX
+    source_label: "contract-deployer"
+    source_tag: "Stargate: Deployer"
+  - address: "0xe3b53af74a4bf62ae5511055290838050bf764df"
+    entity_name: "Stargate"
+    entity_type: CEX
+    source_label: "token-contract"
+    source_tag: "Stargate: STG Token"
+  - address: "0x3f14920c99beb920afa163031c4e47a3e03b3e4a"
+    entity_name: "/send"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "/send: send Token"
+  - address: "0x5519dc53d698ce6b9eefc71efc454e4b269307b9"
+    entity_name: "1337 Brians"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "1337 Brians: 1337BRIAN Token"
+  - address: "0xed0822a7ef145baf1065b500e89420ed1bdef243"
+    entity_name: "1337 Brians"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "1337 Brians: Deployer"
+  - address: "0x0a1d576f3efef75b330424287a95a366e8281d54"
+    entity_name: "Aave"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Aave: aBasUSDbC Token"
+  - address: "0x2dc219e716793fb4b21548c0f009ba3af753ab01"
+    entity_name: "Aave"
+    entity_type: OTHER
+    source_label: "aave"
+    source_tag: "Aave:  Payloads Controller"
+  - address: "0x5b540d168e2468270a3b5c66dd1a6e4ece6be593"
+    entity_name: "Aave"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Aave: Deployer"
+  - address: "0x9390b1735def18560c509e2d0bc090e9d6ba257a"
+    entity_name: "Aave"
+    entity_type: OTHER
+    source_label: "aave"
+    source_tag: "Aave : Executor Lvl1"
+  - address: "0xcf3d55c10db69f28fd1a75bd73f3d8a2d9c595ad"
+    entity_name: "Aave"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Aave: aBascbETH Token"
+  - address: "0xd4a0e0b9149bcee3c920d2e00b5de09138fd8bb7"
+    entity_name: "Aave"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Aave: aBasWETH Token"
+  - address: "0x4a3a6dd60a34bb2aba60d73b4c88315e9ceb6a3d"
+    entity_name: "Abracadabra Money"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Abracadabra Money: MIM Token"
+  - address: "0xfb3485c2e209a5cfbdc1447674256578f1a80ee3"
+    entity_name: "Abracadabra Money"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Abracadabra Money: Deployer"
+  - address: "0x940181a94a35a4569e4529a3cdfb74e38fd98631"
+    entity_name: "Aerodrome"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Aerodrome: AERO Token"
+  - address: "0xe83f922c34a1962e9ae9f52b59e18239764f2818"
+    entity_name: "Aerodrome"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Aerodrome: Deployer"
+  - address: "0x1dd2d631c92b1acdfcdd51a0f7145a50130050c4"
+    entity_name: "AlienBase"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "AlienBase: ALB Token"
+  - address: "0xdd3705a1c50fc84b6d31394aa8f4d568b98a8ad5"
+    entity_name: "AlienBase"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "AlienBase: Deployer"
+  - address: "0x7ed613ab8b2b4c6a781ddc97ea98a666c6437511"
+    entity_name: "All Your Base"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "All Your Base: AYB Token"
+  - address: "0xab4931f6966410baa8482b69c1a727e1baefad9b"
+    entity_name: "All Your Base"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "All Your Base: Deployer"
+  - address: "0xa61beb4a3d02decb01039e378237032b351125b4"
+    entity_name: "Angle Protocol"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Angle Protocol: agEUR Token"
+  - address: "0xfda462548ce04282f4b6d6619823a7c64fdc0185"
+    entity_name: "Angle Protocol"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Angle Protocol: Deployer"
+  - address: "0x0c664a85521d5721bca047d29238d9e2a9e9e861"
+    entity_name: "Anotherblock"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Anotherblock: AB10002 Token"
+  - address: "0x33ed5107f821bb1465da30b7dce4fb7105b0ad16"
+    entity_name: "Anotherblock"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Anotherblock: AB10001 Token"
+  - address: "0x807f8739105042997d614bf2e654c648989ac137"
+    entity_name: "Anotherblock"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Anotherblock: Deployer"
+  - address: "0x2598c30330d5771ae9f983979209486ae26de875"
+    entity_name: "Any Inu"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Any Inu: AI Token"
+  - address: "0xd36aac0c9676e984d72823fb662ce94d3ab5e551"
+    entity_name: "Any Inu"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Any Inu: Deployer"
+  - address: "0x97c806e7665d3afd84a8fe1837921403d59f3dcc"
+    entity_name: "Artificial Liquid Intelligence"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Artificial Liquid Intelligence: ALI Token"
+  - address: "0xf324ad497e18f5271b5bde04b6561914c425aad0"
+    entity_name: "Artificial Liquid Intelligence"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Artificial Liquid Intelligence: Deployer"
+  - address: "0xe0b3ab982bd971998991c7e5775c61c1aa6445b4"
+    entity_name: "Atari Summer Camp"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Atari Summer Camp: Deployer"
+  - address: "0xf47a95bf421c2349de30a465a0d54f95ee79920b"
+    entity_name: "Atari Summer Camp"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Atari Summer Camp: ASC72 Token"
+  - address: "0x4022f41a0c7559dc5002a7ad3aebd394161a4060"
+    entity_name: "Atsuland Base"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Atsuland Base: Deployer"
+  - address: "0xf05ff3689a635d13d005a54c56a3e85a183516b5"
+    entity_name: "Atsuland Base"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Atsuland Base: ATSB Token"
+  - address: "0x0f0ddad80025adf6c5ca45905237e5ca12b755fc"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "aura-finance"
+    source_tag: "Aura: Booster Owner"
+  - address: "0x1509706a6c66ca549ff0cb464de88231ddbe213b"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Aura: AURA Token"
+  - address: "0x30019eb135532bddf2da17659101cc000c73c8e4"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Aura: Deployer"
+  - address: "0x37aa9ad9744d0686df1c7053225e700ce13e31dd"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "aura-finance"
+    source_tag: "Aura: Keeper Multicall"
+  - address: "0x53c09096b1dc52e2ef223b2969a714ee75da364f"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "aura-finance"
+    source_tag: "Aura: Create2Factory"
+  - address: "0x5a5094e2a2a4c1b48a6630138a3b1076ec00b10d"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "aura-finance"
+    source_tag: "Aura: Claim Zap"
+  - address: "0x8b2970c237656d3895588b99a8bfe977d5618201"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "aura-finance"
+    source_tag: "Aura: L2 Coordinator"
+  - address: "0x955384f4bd3e5049335aa287035379c1c693130e"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "aura-finance"
+    source_tag: "Aura: Protocol Multi-sig"
+  - address: "0x98ef32edd24e2c92525e59afc4475c1242a30184"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "aura-finance"
+    source_tag: "Aura: Booster Lite"
+  - address: "0xc181edc719480bd089b94647c2dc504e2700a2b0"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "aura-finance"
+    source_tag: "Aura: Voter Proxy Lite"
+  - address: "0xc83da60a38a4163790b159345493101d72782549"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "aura-finance"
+    source_tag: "Aura: Bridge Sender"
+  - address: "0xf24074a1a6ad620adc14745f9cc1fb1e7ba6ca71"
+    entity_name: "Aura"
+    entity_type: OTHER
+    source_label: "aura-finance"
+    source_tag: "Aura: Pool Manager Lite"
+  - address: "0x1628d1d2cf4a9b64295c4b420ec346477fde430d"
+    entity_name: "Autotronic"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Autotronic: ATRN Token"
+  - address: "0xe3c7a10477d17b699d8821629ac74941bafe7fe8"
+    entity_name: "Autotronic"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Autotronic: Deployer"
+  - address: "0xcc9b12ca15f8b625118aca760068d7f8f86c7764"
+    entity_name: "AuxSneak"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "AuxSneak: Deployer"
+  - address: "0xd9b6828dd59af3199f5b70e7651fe60b2e51d90a"
+    entity_name: "AuxSneak"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "AuxSneak: AS Token"
+  - address: "0x23ee2343b892b1bb63503a4fabc840e0e2c6810f"
+    entity_name: "Axelar"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Axelar: AXL Token"
+  - address: "0xb28837949e7a3f1ac862036e8a0ae392c9ff9bb4"
+    entity_name: "Axelar"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Axelar: Deployer"
+  - address: "0x35bf487fd75d3f5bd8a43005ea7f22fe855c460c"
+    entity_name: "AxioDex"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "AxioDex: Deployer"
+  - address: "0xec7acba6fedb7ebfbc0f44f8f0bc6fc39543e28a"
+    entity_name: "AxioDex"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "AxioDex: AXN Token"
+  - address: "0x63953742836a3e9598c44967ab2a18b12336bcbc"
+    entity_name: "BASU"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "BASU: Deployer"
+  - address: "0x76be4f63efd2a0ba1c949b8b430413e64c59806a"
+    entity_name: "BASU"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "BASU: BASU Token"
+  - address: "0x024baea0ae99a05aad4cc7d4f423be5c9b86bf37"
+    entity_name: "BBMX"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "BBMX: Old BBMX Token"
+  - address: "0x16ee4c68bca85c1fd11017aa19d2f11f2d8bb4aa"
+    entity_name: "BBMX"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "BBMX: BBMX Token"
+  - address: "0x1b40c3fb4bb2cb7da9d3f29f6d6b2bb2c01f818c"
+    entity_name: "BBMX"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "BBMX: Deployer"
+  - address: "0x864ae6a6d4f7cf4b25140dc28e0f8f29bfe4cb48"
+    entity_name: "BULLSClub"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "BULLSClub: Deployer"
+  - address: "0xc1b6844d5134c8e550043f01ffbf49ca66efc77f"
+    entity_name: "BULLSClub"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "BULLSClub: BULL Token"
+  - address: "0xa1a745cbcaf11bad6e5ea4e2c4cc59dd116bb670"
+    entity_name: "Baby Punk Base"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Baby Punk Base: BABYPUNK Token"
+  - address: "0xc11df47e61f3f5a9f85b5a219d43c62745119047"
+    entity_name: "Baby Punk Base"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Baby Punk Base: Deployer"
+  - address: "0x20c64dee8fda5269a78f2d5bdba861ca1d83df7a"
+    entity_name: "Backed"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Backed: bHIGH Token"
+  - address: "0x2f11eeee0bf21e7661a22dbbbb9068f4ad191b86"
+    entity_name: "Backed"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Backed: bNIU Token"
+  - address: "0x2f123cf3f37ce3328cc9b5b8415f9ec5109b45e7"
+    entity_name: "Backed"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Backed: bC3M Token"
+  - address: "0x52d134c6db5889fad3542a09eaf7aa90c0fdf9e4"
+    entity_name: "Backed"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Backed: bIBTA Token"
+  - address: "0x8084b5b5f4228863716b1a31c16e88dd35448ce7"
+    entity_name: "Backed"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Backed: Deployer"
+  - address: "0xbbcb0356bb9e6b3faa5cbf9e5f36185d53403ac9"
+    entity_name: "Backed"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Backed: bCOIN Token"
+  - address: "0xca30c93b02514f86d5c86a6e375e3a330b435fb5"
+    entity_name: "Backed"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Backed: bIB01 Token"
+  - address: "0x089775364ea24957da94348cf740375826ed3330"
+    entity_name: "Balancer"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Balancer: Deployer"
+  - address: "0x4158734d47fc9692176b5085e0f52ee0da5d47f1"
+    entity_name: "Balancer"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Balancer: BAL Token"
+  - address: "0x27d2decb4bfc9c76f0309b8e88dec3a601fe25a8"
+    entity_name: "Bald"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Bald: BALD Token"
+  - address: "0xccfa0530b9d52f970d1a2daea670ce58e4176389"
+    entity_name: "Bald"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Bald: Deployer"
+  - address: "0x1fba6b0bbae2b74586fba407fb45bd4788b7b130"
+    entity_name: "Banana Gun"
+    entity_type: OTHER
+    source_label: "router"
+    source_tag: "Banana Gun: Router"
+  - address: "0x37aab97476ba8dc785476611006fd5dda4eed66b"
+    entity_name: "Banana Gun"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Banana Gun: Deployer"
+  - address: "0xbaa1f7360de42cc21c5892a9b2d172ca0443bd95"
+    entity_name: "Barry The Bear"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Barry The Bear: BARRY Token"
+  - address: "0xbd5039504c0e47c1a06b0040915e73a47f823712"
+    entity_name: "Barry The Bear"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Barry The Bear: Deployer"
+  - address: "0x3885226c26c467b342220132ec9d0b311b2dd43c"
+    entity_name: "Base"
+    entity_type: OTHER
+    source_label: "base"
+    source_tag: "Base: Deployer"
+  - address: "0x9652721d02b9db43f4311102820158abb4ecc95b"
+    entity_name: "Base"
+    entity_type: OTHER
+    source_label: "base"
+    source_tag: "Base: Deployer 1"
+  - address: "0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca"
+    entity_name: "Base"
+    entity_type: OTHER
+    source_label: "base"
+    source_tag: "Base: USDbC Token"
+  - address: "0xea2a41c02fa86a4901826615f9796e603c6a4491"
+    entity_name: "Base"
+    entity_type: OTHER
+    source_label: "base"
+    source_tag: "Base: BRIDGETOBASE Token"
+  - address: "0x4acc81dc9c03e5329a2c19763a1d10ba9308339f"
+    entity_name: "Base Baboon"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Base Baboon: $BOON Token"
+  - address: "0xbe0e920642ac71b6dd0029fdf1fe2d4211b7ee89"
+    entity_name: "Base Baboon"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Base Baboon: Deployer"
+  - address: "0x5d9903f739df0fd6550e28b9cbb3be5b01defaa0"
+    entity_name: "Base Ball Lotto"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Base Ball Lotto: BALL Token"
+  - address: "0xf8cd4a9e65642badf1b41e442f9483f4ae3c9f7d"
+    entity_name: "Base Ball Lotto"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Base Ball Lotto: Deployer"
+  - address: "0x0c82244908fe3f4e1f5cb85f8ce71572b604b534"
+    entity_name: "Base Boobies"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Base Boobies: BBS Token"
+  - address: "0x3cb213be1a7604d019e99542136a673ea18e5c6a"
+    entity_name: "Base Boobies"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Base Boobies: Deployer"
+  - address: "0x10850762bac0dc6660630c1effe188a7cbfddc88"
+    entity_name: "Base Brigade"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Base Brigade: Deployer"
+  - address: "0xf352b358e9fcd543132ae98cb1447ca2bc443d98"
+    entity_name: "Base Brigade"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Base Brigade: BB Token"
+  - address: "0x7d5861cfe1c74aaa0999b7e2651bf2ebd2a62d89"
+    entity_name: "Base Day One"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Base Day One: $BASEDAYONE Token"
+  - address: "0x3f4ba68f587322a8683b58e562f0ddea29656231"
+    entity_name: "Base Doge Club"
+    entity_type: OTHER
+    source_label: "contract-deployer"
+    source_tag: "Base Doge Club: Deployer"
+  - address: "0x63a5a69a51636bb833b529bb153abbd4f775fbab"
+    entity_name: "Base Doge Club"
+    entity_type: OTHER
+    source_label: "token-contract"
+    source_tag: "Base Doge Club: BDC Token"

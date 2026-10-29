@@ -1,0 +1,775 @@
+# Seed addresses for smart-money monitoring — BNB Smart Chain (chain_id: 56).
+# Curated from dawsbot/eth-labels via simulator/scripts/build_seed_addresses.py.
+# Do not edit by hand: regenerate with simulator/scripts/build_seed_addresses.py.
+# entity_type mapping: FUND_MM = funds/market makers,
+#                       CEX = exchange hot/deposit/cold, OTHER = labeled misc.
+version: v1
+chain_id: 56
+chain_slug: bsc
+source:
+  dataset: dawsbot/eth-labels
+  ref: v1
+  commit: d9b21aefeded56f7fce7208d6fa173d128526c1b
+  file_blob_sha: a792297da2fcfb70478e286f3f75150185f9a24c
+  url: https://raw.githubusercontent.com/dawsbot/eth-labels/v1/data/csv/accounts.csv
+  notes: >-
+    Wallets labeled by Etherscan via dawsbot/eth-labels. Quirks kept faithful in
+    source_label/source_tag: (1) Etherscan tags Binance deposit addresses with label 'bilaxy'
+    and nameTag 'Binance Dep: <user addr>'; (2) eth-labels v1 has no Bybit hot/deposit wallets,
+    only BitDAO custody wallets controlled by Bybit ('BitDAO: Bybit Locked/Flexible') and hack-
+    related 'bybit-exploit' addresses.
+entity_types:
+  - FUND_MM
+  - CEX
+  - OTHER
+addresses:  # 150 entries
+  - address: "0x1b33bd7947c1181916b6fc3892cb7f1f08299f3b"
+    entity_name: "BSCswap"
+    entity_type: FUND_MM
+    source_label: "bscswap"
+    source_tag: "BSCswap: SAFU-FUNDS"
+  - address: "0x8fc8c3e3593f09698bad714d098ab77f13f214a7"
+    entity_name: "BSCswap"
+    entity_type: FUND_MM
+    source_label: "bscswap"
+    source_tag: "BSCswap: FUNDS"
+  - address: "0x037689aa21aac069e06686f08a653ee88bd612df"
+    entity_name: "Community Trust Fund"
+    entity_type: FUND_MM
+    source_label: "old-contract"
+    source_tag: "Community Trust Fund: Old CTF Token"
+  - address: "0xa8736ccd4dffe852198767a2a529b94b2afd81d6"
+    entity_name: "FunFund DAO"
+    entity_type: FUND_MM
+    source_label: "old-contract"
+    source_tag: "FunFund DAO: Old FUND Token"
+  - address: "0x22de16487955ae1f842fa0c0bff6083a7fdefedd"
+    entity_name: "Galaxy Heroes"
+    entity_type: FUND_MM
+    source_label: "old-contract"
+    source_tag: "Galaxy Heroes: Old GHC Token 2"
+  - address: "0x683fae4411249ca05243dfb919c20920f3f5bfe0"
+    entity_name: "Galaxy Heroes"
+    entity_type: FUND_MM
+    source_label: "old-contract"
+    source_tag: "Galaxy Heroes: Old GHC Token"
+  - address: "0x2cc0c50e35e82ae9e0622540aae5aad2ba8c0c45"
+    entity_name: "GalaxyBUSD"
+    entity_type: FUND_MM
+    source_label: "old-contract"
+    source_tag: "GalaxyBUSD: old GALAXY Token"
+  - address: "0x3b6e77722e2bbe97c1cfa337b42c0939aeb83671"
+    entity_name: "Heist"
+    entity_type: FUND_MM
+    source_label: "heist"
+    source_tag: "Spartan Protocol Hacker"
+  - address: "0x3bc677674df90a9e5d741f28f6ca303357d0e4ec"
+    entity_name: "HyperJump"
+    entity_type: FUND_MM
+    source_label: "hyperjump"
+    source_tag: "HyperJump: HyperSwap Router"
+  - address: "0x50fb25c2d977061f698f314fdf03484d54cf3c3c"
+    entity_name: "Investment Fund of Predators"
+    entity_type: FUND_MM
+    source_label: "old-contract"
+    source_tag: "Investment Fund of Predators: Old IFP Token"
+  - address: "0x0e61b4aec4d8fe53fb2de64e268bf20b5e6b0e07"
+    entity_name: "Jumpn"
+    entity_type: FUND_MM
+    source_label: "heist"
+    source_tag: "Jumpn: JUT Token"
+  - address: "0xee6cacddd3a9370d87db581ee6728226883578e5"
+    entity_name: "Jumpn"
+    entity_type: FUND_MM
+    source_label: "heist"
+    source_tag: "Jumpn: JST Token"
+  - address: "0x1f7c2168713f7c18cdff6f02513b6dda39a771ae"
+    entity_name: "Lanuna Finance"
+    entity_type: FUND_MM
+    source_label: "staking"
+    source_tag: "Lanuna Finance: Risk Control Fund"
+  - address: "0x0faba0355cfa2e998c41044eb7f4a09441c111bc"
+    entity_name: "Lotus Capital"
+    entity_type: FUND_MM
+    source_label: "old-contract"
+    source_tag: "Lotus Capital: Old LC Token"
+  - address: "0xfe657a3b05eabb062c9df2d34f1bb2001425730d"
+    entity_name: "P12 Arcana"
+    entity_type: FUND_MM
+    source_label: "gaming"
+    source_tag: "P12 Arcana: Reward Distributor"
+  - address: "0x9974f4e6ff49ac39469928e5d7cca3e8649ae6b8"
+    entity_name: "PathFund"
+    entity_type: FUND_MM
+    source_label: "old-contract"
+    source_tag: "PathFund: Old PATH Token"
+  - address: "0x741523f00b1a2575d670d367f587c7c027f29762"
+    entity_name: "Tryvium"
+    entity_type: FUND_MM
+    source_label: "vaults"
+    source_tag: "Tryvium: Reserved Funds Vault"
+  - address: "0xdf31a28d68a2ab381d42b380649ead7ae2a76e42"
+    entity_name: "Venus"
+    entity_type: FUND_MM
+    source_label: "venus-protocol"
+    source_tag: "Venus: Risk Fund"
+  - address: "0x6ab5c58011a428735e924e3cc619eded792203ea"
+    entity_name: "Xtra Fund"
+    entity_type: FUND_MM
+    source_label: "old-contract"
+    source_tag: "Xtra Fund: Old XTRA Token"
+  - address: "0xccc9769c1a58766e79423a34b2cc5052d65c1983"
+    entity_name: "0x"
+    entity_type: CEX
+    source_label: "0x-protocol"
+    source_tag: "0x: Exchange Proxy Governor"
+  - address: "0xdb6f1920a889355780af7570773609bd8cb1f498"
+    entity_name: "0x"
+    entity_type: CEX
+    source_label: "0x-protocol"
+    source_tag: "0x: Exchange Proxy Flash Wallet"
+  - address: "0xdef1c0ded9bec7f1a1670819833240f027b25eff"
+    entity_name: "0x"
+    entity_type: CEX
+    source_label: "0x-protocol"
+    source_tag: "0x: Exchange Proxy"
+  - address: "0xfb6115445bff7b52feb98650c87f44907e58f802"
+    entity_name: "Aave"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Aave: AAVE Token"
+  - address: "0x540c428d67b6038c7e6199a02605cbb3b6626384"
+    entity_name: "Azbit"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Azbit: Azbit 2"
+  - address: "0xad6caeb32cd2c308980a548bd0bc5aa4306c6c18"
+    entity_name: "Band Protocol"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Band Protocol: BAND Token"
+  - address: "0x101d82428437127bf1608f699cd651e6abf9766e"
+    entity_name: "Basic Attention"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Basic Attention: BAT Token"
+  - address: "0x161ba15a5f335c9f06bb5bbb0a9ce14076fbb645"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 11"
+  - address: "0x17b692ae403a8ff3a3b2ed7676cf194310dde9af"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 3"
+  - address: "0x1fbe2acee135d991592f167ac371f3dd893a508b"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 19"
+  - address: "0x250632378e573c6be1ac2f97fcdf00515d0aa91b"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Binance: Beacon ETH Token"
+  - address: "0x29bdfbf7d27462a2d115748ace2bd71a2646946c"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 17"
+  - address: "0x3c783c21a0383057d128bae431894a5c19f9cf06"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 8"
+  - address: "0x3ee2200efb3400fabb9aacf31297cbdd1d435d47"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Binance: ADA Token"
+  - address: "0x515b72ed8a97f42c568d6a143232775018f133c8"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 12"
+  - address: "0x631fc1ea2270e98fbd9d92658ece0f5a269aa161"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet"
+  - address: "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Binance: BTCB Token"
+  - address: "0x73f5ebe90f27b46ea12e5795d16c4b408b19cc6f"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 18"
+  - address: "0x7a8a34db9acd10c3b6277473b192fe47192569ca"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 14"
+  - address: "0x8894e0a0c962cb723c1976a4421c95949be2d4e3"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 6"
+  - address: "0x8ff804cc2143451f454779a40de386f913dcff20"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 4"
+  - address: "0xa180fe01b906a1be37be6c534a3300785b20d947"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 16"
+  - address: "0xad9ffffd4573b642959d3b854027735579555cbc"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 5"
+  - address: "0xb1256d6b31e4ae87da1d56e5890c66be7f1c038e"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 2"
+  - address: "0xbd612a3f30dca67bf60a39fd0d35e39b7ab80774"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 13"
+  - address: "0xdccf3b77da55107280bd850ea519df3705d1a75a"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 9"
+  - address: "0xe2fc31f816a9b94326492132018c3aecc4a93ae1"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 7"
+  - address: "0xe9e7cea3dedca5984780bafc599bd69add087d56"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Binance: BUSD Stablecoin"
+  - address: "0xeb2d2f1b8c558a40207669291fda468e50c8a0bb"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 10"
+  - address: "0xf977814e90da44bfa03b6295a0616a897441acec"
+    entity_name: "Binance"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance: Hot Wallet 20"
+  - address: "0x0a5f8c6e5367be96c11296b22dd25693654ee48c"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Best Quality Schools"
+  - address: "0x1b4a932bfe0bb8ff56029bc1d0502cce639388eb"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Ukraine Emergency Relief Fund"
+  - address: "0x65cf6035e1a38e43678e2649c2169eecd661f855"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Mama to the Rescue"
+  - address: "0x71ec439863e456c24f9d4b2b54ac1dcac65f5d6e"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Restoring Australia Habitats"
+  - address: "0x7a72dc8d116271664ec7c0e9a9b111f25dd259a9"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Wallet"
+  - address: "0x83db8cdf06a4b7c6c4cdd99f26034bd0863755ec"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Lunch for Children"
+  - address: "0x8cc16a542f16b4b369de8e1e9fcff39e8d8318dc"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Financial Inclusion for All"
+  - address: "0x8e9fb50d324e319deb2bab87cd062c4a33666c95"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Binance Disaster Relief"
+  - address: "0x9de1c0c9b916bb92d4eb8816d957402a6a003771"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Earthquake Appeal"
+  - address: "0xa92844596bb17e4d017a78fdf10e0c91edd82e70"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Fighting Exclusion in Brazil"
+  - address: "0xab47e7f9224ab0ed91ebe8ffffaf2de925d03b7b"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Period Poverty"
+  - address: "0xc5266f0dd364a1763f0ec1af9d800d4ccbe73852"
+    entity_name: "Binance Charity"
+    entity_type: CEX
+    source_label: "binance-charity"
+    source_tag: "Binance Charity: Protect Our Planet"
+  - address: "0x1af3f329e8be154074d8769d1ffa4ee058b1dbc3"
+    entity_name: "Binance-Pegged"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "DAI Stablecoin"
+  - address: "0x55d398326f99059ff775485246999027b3197955"
+    entity_name: "Binance-Pegged"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "BUSD-T Stablecoin"
+  - address: "0x7950865a9140cb519342433146ed5b40c6f210f7"
+    entity_name: "Binance-Pegged"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "PAX Gold - PAXG Token"
+  - address: "0xc92afb747c0d6c54cfa414c4435360fd8427b635"
+    entity_name: "BitDiamond"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitDiamond: IndoEx Exchange"
+  - address: "0x73f7edc2c4e3dbb0728184e1ef565d3e05efbc05"
+    entity_name: "BitKeep"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "BitKeep: NFT Exchange"
+  - address: "0x8ff795a6f4d97e7887c79bea79aba5cc76444adf"
+    entity_name: "Bitcoin Cash"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Bitcoin Cash: BCH Token"
+  - address: "0xd475c9c934dcd6d5f1cac530585aa5ba14185b92"
+    entity_name: "Bitcoin Cash"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Bitcoin Cash: BCHA Token"
+  - address: "0x328130164d0f2b9d7a52edc73b3632e713ff0ec6"
+    entity_name: "Bitmart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bitmart: Wallet 2"
+  - address: "0x8c128dba2cb66399341aa877315be1054be75da8"
+    entity_name: "Bitmart"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Bitmart: Wallet"
+  - address: "0x43de2d77bf8027e25dbd179b491e8d64f38398aa"
+    entity_name: "Bridge"
+    entity_type: CEX
+    source_label: "bridge"
+    source_tag: "deBridgeGate"
+  - address: "0xf8a0bf9cf54bb92f17374d9e9a321e6a111a51bd"
+    entity_name: "Chainlink"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Chainlink : LINK Token"
+  - address: "0x25e9d05365c867e59c1904e7463af9f312296f9e"
+    entity_name: "Chiliz"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Chiliz: Atletico Madrid Token"
+  - address: "0x80d5f92c2c8c682070c95495313ddb680b267320"
+    entity_name: "Chiliz"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Chiliz: AS Roma Fan Token"
+  - address: "0xbc5609612b7c44bef426de600b5fd1379db2ecf1"
+    entity_name: "Chiliz"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Chiliz: PSG Fan Token"
+  - address: "0xc40c9a843e1c6d01b7578284a9028854f6683b1b"
+    entity_name: "Chiliz"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Chiliz: Juventus Fan Token"
+  - address: "0xf05e45ad22150677a017fbd94b84fbb63dc9b44c"
+    entity_name: "Chiliz"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Chiliz: OG Fan Token"
+  - address: "0x52ce071bd9b1c4b00a0b92d298c512478cad67e8"
+    entity_name: "Compound"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Compound: Comp Token"
+  - address: "0xfcfc325875c949f049649101082f703000cb205d"
+    entity_name: "Dexo Exchange"
+    entity_type: CEX
+    source_label: "old-contract"
+    source_tag: "Dexo Exchange: Old DEXO Token"
+  - address: "0xba2ae424d960c26247dd6c32edc70b295c744c43"
+    entity_name: "Dogecoin"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Dogecoin: Dogecoin Token"
+  - address: "0x56b6fb708fc5732dec1afc8d8556423a2edccbd6"
+    entity_name: "EOS"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "EOS: EOS Token"
+  - address: "0x2a9718deff471f3bb91fa0eceab14154f150a385"
+    entity_name: "ElonGate"
+    entity_type: CEX
+    source_label: "old-contract"
+    source_tag: "ElonGate: Old ElonGate Token"
+  - address: "0xbf7c81fff98bbe61b40ed186e4afd6ddd01337fe"
+    entity_name: "Elrond"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Elrond: ELGD Token"
+  - address: "0x2170ed0880ac9a755fd29b2688956bd959f933f8"
+    entity_name: "Ethereum"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Ethereum: ETH Token"
+  - address: "0x3d6545b08693dae087e957cb1180ee38b9e3c25e"
+    entity_name: "Ethereum Classic"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Ethereum Classic: ETC Token"
+  - address: "0x01c952174c24e1210d26961d456a77a39e1f0bb0"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Binance Hot Wallet 10"
+  - address: "0x0211f3cedbef3143223d3acf0e589747933e8527"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "mexc.com 2"
+  - address: "0x0d0707963952f2fba59dd06f2b425ace40b492fe"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Gate.io"
+  - address: "0x1349907c197731c5ed98d8442309a15107cb6bad"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 1"
+  - address: "0x2161217d22fac0188775432f8ba32f1d4272dd19"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 2"
+  - address: "0x2e8f79ad740de90dc5f5a9f0d8d9661a60725e64"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Mexc.com 3"
+  - address: "0x3dd878a95dcaef2800cd57bb065b5e8f2f438131"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 3"
+  - address: "0x46c75fc52e0263946f8f1a75a95c23a767d2f26e"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 4"
+  - address: "0x4982085c9e2f89f2ecb8131eca71afad896e89cb"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "mexc.com"
+  - address: "0x660e3bd3bcda11538fa331282666f1d001b87a42"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "CoinDCX 1"
+  - address: "0x6e2673095545280f6f10e22eb861a555c6e94bec"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 5"
+  - address: "0x72a53cdbbcc1b9efa39c834a540550e23463aacb"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Crypto.com"
+  - address: "0x84457412efe8b3a05583cb496e1d2c03e6f36155"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 6"
+  - address: "0x8458c828d602230e92eb0aac5a6aed5580011b6a"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 7"
+  - address: "0x8c7efd5b04331efc618e8006f19019a3dc88973e"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "CoinDCX 2"
+  - address: "0xa1813f73448a7392e6f069299c23120aeeab879a"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "CoinField"
+  - address: "0xa310b3eeca53b9c115af529faf92bb5ca4b41494"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 8"
+  - address: "0xa4e71851a8c8eaefeb20a994159f4a443e46059b"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 9"
+  - address: "0xc6acb77befebff0359cc581973859eee8cbaeda1"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 10"
+  - address: "0xd666ad8d95903bce9b4dcd2cacde5145e36405c2"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 11"
+  - address: "0xd7aed730a7c4cf8dfe313b16712af3406f6dca5b"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "MaskEX 12"
+  - address: "0xefdca55e4bce6c1d535cb2d0687b5567eef2ae83"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Huobi 1"
+  - address: "0xf379fcd9c996d85de025985ba9b1c9c96daa4a72"
+    entity_name: "Exchange"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "CoinDCX 3"
+  - address: "0x0d8ce2a99bb6e3b7db580ed848240e4a0f9ae153"
+    entity_name: "Filecoin"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Filecoin: FIL Token"
+  - address: "0x4727250679294802377dd6ca6541b8e459077c95"
+    entity_name: "FixedFloat"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "FixedFloat: Hot Wallet"
+  - address: "0x54b1b039cfd3753842345b9927d2b70a55d169d3"
+    entity_name: "Gateplay"
+    entity_type: CEX
+    source_label: "old-contract"
+    source_tag: "Gateplay: Old GPLAY Token"
+  - address: "0x986a2fca9eda0e06fbf7839b89bfc006ee2a23dd"
+    entity_name: "Hot-Wallet"
+    entity_type: CEX
+    source_label: "hot-wallet"
+    source_tag: "AscendEX Hot Wallet"
+  - address: "0x9678e42cebeb63f23197d726b29b1cb20d0064e5"
+    entity_name: "IoTeX Network"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "IoTeX Network: IOTX Token"
+  - address: "0x53f78a071d04224b8e254e243fffc6d9f2f3fa23"
+    entity_name: "Kucoin"
+    entity_type: CEX
+    source_label: "exchange"
+    source_tag: "Kucoin: Hot Wallet 2"
+  - address: "0x4338665cbb7b2485a8855a139b75d5e34ab0db94"
+    entity_name: "Litecoin"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Litecoin: LTC Token"
+  - address: "0x1fa4a73a3f0133f0025378af00236f3abdee5d63"
+    entity_name: "NEAR Protocol"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "NEAR Protocol: NEAR Token"
+  - address: "0xfd7b3a77848f1c2d67e05e54d78d174a0c850335"
+    entity_name: "Ontology"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Ontology: ONT Token"
+  - address: "0xb7f8cd00c5a06c0537e2abff0b58033d02e5e094"
+    entity_name: "Paxos Standard"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Paxos Standard: PAX Token"
+  - address: "0x7083609fce4d1d8dc0c979aab8c869ea2c873402"
+    entity_name: "Polkadot"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Polkadot: DOT Token"
+  - address: "0x1d2f0da169ceb9fc7b3144628db156f3f6c60dbe"
+    entity_name: "Ripple"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Ripple: XRP Token"
+  - address: "0x267e0c7456df5254492127ea7b2e14e556b492b8"
+    entity_name: "RocketX Exchange"
+    entity_type: CEX
+    source_label: "old-contract"
+    source_tag: "RocketX Exchange: Old RVF Token"
+  - address: "0x947950bcc74888a40ffa2593c5798f11fc9124c4"
+    entity_name: "SushiSwap"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "SushiSwap: SUSHI Token"
+  - address: "0x9ac983826058b8a9c7aa1c9171441191232e8404"
+    entity_name: "Synthetix"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Synthetix: SNX Token"
+  - address: "0x16939ef78684453bfdfb47825f8a5f714f12623a"
+    entity_name: "Tezos"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Tezos: XTZ Token"
+  - address: "0xca0a9df6a8cad800046c1ddc5755810718b65c44"
+    entity_name: "Token Club"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Token Club: TCT Token"
+  - address: "0x1ba8d3c4c219b124d351f603060663bd1bcd9bbf"
+    entity_name: "Tornado.Cash"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Tornado.Cash: TORN Token"
+  - address: "0x3d66fc32829e154d270a2a0ce4887d9fbc677dd5"
+    entity_name: "TrustBit Exchange"
+    entity_type: CEX
+    source_label: "old-contract"
+    source_tag: "TrustBit Exchange: Old TRS Token"
+  - address: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d"
+    entity_name: "USD Coin"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "USD Coin: USDC Token"
+  - address: "0xbf5140a22578168fd562dccf235e5d43a02ce9b1"
+    entity_name: "Uniswap Protocol"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Uniswap Protocol: UNI token"
+  - address: "0x98f3c9e6e3face36baad05fe09d375ef1464288b"
+    entity_name: "Wormhole"
+    entity_type: CEX
+    source_label: "bridge"
+    source_tag: "Wormhole: Binance Smart Chain Core Bridge"
+  - address: "0x88f1a5ae2a3bf98aeaf342d26b30a79438c9142e"
+    entity_name: "Yearn.Finance"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "Yearn.Finance: YFI Token"
+  - address: "0xa3f020a5c92e15be13caf0ee5c95cf79585eecc9"
+    entity_name: "aelf"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "aelf: ELF Token"
+  - address: "0x4a9a2b2b04549c3927dd2c9668a5ef3fca473623"
+    entity_name: "dForce"
+    entity_type: CEX
+    source_label: "binance-pegged"
+    source_tag: "dForce: DF Token"
+  - address: "0xa90a8e34cea28bf9a234d4eac240fb32358b51ab"
+    entity_name: "iSwap"
+    entity_type: CEX
+    source_label: "bridge"
+    source_tag: "iSwap: Binance Bridge"
+  - address: "0x7be04e7e547fa36ab7ac1de08ef5e621ee0e26be"
+    entity_name: "1KISS"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "1KISS: Old 1Kiss Token"
+  - address: "0x5fce4b46b58996a4aac0962dec2cd9b257352ee1"
+    entity_name: "1Tronicswap"
+    entity_type: OTHER
+    source_label: "defi"
+    source_tag: "1Tronicswap : Router02"
+  - address: "0x609cc6919c41bd8b15d9b7a94d8aba12519ee655"
+    entity_name: "2local"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "2local: Old L2L Token"
+  - address: "0x197ee5ccbae7fa037217df5ff114cc66269dcdc1"
+    entity_name: "84HUB"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "84HUB: Old HUBT Token"
+  - address: "0xfeea0bdd3d07eb6fe305938878c0cadbfa169042"
+    entity_name: "8PAY Network"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "8PAY Network: Old 8PAY Token"
+  - address: "0x8f661bd044b8799fde621079e4a48171848ad614"
+    entity_name: "8bit NFT Space"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "8bit NFT Space: Old 8BIT Token"
+  - address: "0xaf271839f2e37965a255945dcb8249d5f6a0b2d3"
+    entity_name: "A.I.Genesis Official"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "A.I.Genesis Official: Old AIG Token"
+  - address: "0x7a4cdf532be7e65cd776c987013727a47fb199e7"
+    entity_name: "ABITCOINGOLD COIN"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "ABITCOINGOLD COIN: Old ABG Token"
+  - address: "0x4197c6ef3879a08cd51e5560da5064b773aa1d29"
+    entity_name: "ACryptoS"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "ACryptoS: Old ACS Token"
+  - address: "0xfb8afc8724dd517401ad98f8d7ad0f62ca008da9"
+    entity_name: "AI Bunny"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "AI Bunny: Old AIB Token"
+  - address: "0xa123ab52a32267dc357b7599739d3c6caf856fe4"
+    entity_name: "AIR"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "AIR: Old AIR Token"
+  - address: "0xb910d0cceb25de3d359cedd02e30b1ca2a9238d7"
+    entity_name: "AJAX"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "AJAX: Old AJAX Token"
+  - address: "0x2c24ca4375c9912f4004317b8aa23576730c77af"
+    entity_name: "AJAX Foundation"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "AJAX Foundation: Old AJAX Token"
+  - address: "0x19178ecef9cf2dc3f2ec9cb0b68d4bd92592806a"
+    entity_name: "ALL BEST ICO"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "ALL BEST ICO: Old ALLBI Token"
+  - address: "0xee1dacd28ba291adf835b5a4879036b9993d961d"
+    entity_name: "AMBARCOIN"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "AMBARCOIN: Old BAR Token"
+  - address: "0xe52ec5001b31afb845cb325c14d1764065c6ca0c"
+    entity_name: "ANATION"
+    entity_type: OTHER
+    source_label: "old-contract"
+    source_tag: "ANATION: Old ANTN Token"
