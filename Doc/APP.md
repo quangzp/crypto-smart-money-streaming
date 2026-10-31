@@ -140,6 +140,15 @@ lệnh gom trễ vài phút–vài giờ sau lệnh nạp.
 với contract khác → nếu lọc theo symbol sẽ bị quy giá $1. Crawler (`transform_token_tx`) và quality gate
 (`token_contract_mismatch` → DLQ) đều kiểm contract chuẩn (`TOKEN_CONTRACTS`).
 
+**Cảnh báo Telegram:** speed layer ghi mỗi alert mới (quỹ → sàn ≥ $1M) vào Kafka `alerts.v1` (key
+`tx_hash:log_index`); `smplatform.notification.telegram` là consumer group `telegram-notifier` gửi tin qua
+Telegram Bot API. Offset chỉ commit sau khi Telegram xác nhận (không mất tin khi mạng/Telegram lỗi), Redis
+`telegram:sent:<key>` (7 ngày) chặn gửi trùng khi Spark chạy lại lô; lần chạy đầu bắt đầu từ `latest`
+(không dội lịch sử, đổi bằng `TELEGRAM_START_FROM=earliest`). Cấu hình trong `.env` (mẫu `.env.example`):
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (nhiều nơi nhận ngăn cách dấu phẩy), `TELEGRAM_MIN_SEVERITY`
+(`HIGH` ≥ $1M | `CRITICAL` ≥ $10M), `DASHBOARD_URL`. `scripts/local-streaming.sh telegram-test` gửi tin thử;
+`up` tự chạy notifier khi đã có token.
+
 **Trên cluster:** `./scripts/cluster-up.sh` (staging) hoặc `./scripts/gcp.sh deploy` (GKE) — dashboard:
 `kubectl -n smart-money port-forward svc/metrics-api 8080:80`.
 

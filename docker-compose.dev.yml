@@ -49,6 +49,7 @@ services:
         mk transfers.v1 12
         mk transfers.v1.dlq 3 --config retention.ms=2592000000
         mk market.v1 3
+        mk alerts.v1 3 --config retention.ms=2592000000
         mk audit.v1 3 --config retention.ms=7776000000
         mk infra.smoke.v1 3 --config retention.ms=86400000
         mk infra.drill.v1 3 --config retention.ms=86400000

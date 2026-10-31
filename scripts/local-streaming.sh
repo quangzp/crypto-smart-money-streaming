@@ -4,11 +4,13 @@
 #     → Spark Structured Streaming (15s/lô, chạy mãi) → Cassandra + Delta → dashboard
 #
 # Dùng:  scripts/local-streaming.sh up | down | status | logs <tên> | reset
-#   tên: simulator poller market-poller stream dashboard
+#   tên: simulator poller market-poller stream dashboard notifier
 # Biến:  DB=real.db  SPEED=100 (block/giây)  START_AT=min|max|<block>|-N  PORT=8088
 #        CORES=4  DRIVER_MEMORY=2g  TRIGGER="15 seconds"  MARKET_DAYS=120
+# Telegram: điền TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID vào .env ở gốc repo → notifier tự chạy
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -f "$ROOT/.env" ]; then set -a; source <(sed 's/\r$//' "$ROOT/.env"); set +a; fi
 WORK="${WORK:-$HOME/.cache/smart-money/streaming}"
 PY="${PYTHON:-$ROOT/.venv/bin/python}"
 [ -x "$PY" ] || PY=python3
@@ -18,7 +20,7 @@ PORT="${PORT:-8088}"
 CORES="${CORES:-4}"
 COMPOSE=(docker compose -f "$ROOT/docker-compose.dev.yml" --profile streaming)
 LOGS="$WORK/logs" PIDS="$WORK/pids"
-SERVICES=(simulator poller market-poller stream dashboard)
+SERVICES=(simulator poller market-poller stream dashboard notifier)
 
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m%s\033[0m\n' "$*"; }
@@ -112,6 +114,14 @@ up() {
         "$PY" -m smplatform.serving --port "$PORT"
     wait_http "http://localhost:$PORT/api/v1/health" dashboard 30 || true
 
+    if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+        step "+ telegram-notifier: alerts.v1 → Telegram (mức ≥ ${TELEGRAM_MIN_SEVERITY:-HIGH})"
+        launch notifier "${common[@]}" REDIS_URL=redis://localhost:6380/1 \
+            "$PY" -m smplatform.notification.telegram
+    else
+        warn "bỏ qua telegram-notifier: chưa có TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID trong $ROOT/.env"
+    fi
+
     echo
     echo "Xem tiến độ: $0 status   ·   log Spark: $0 logs stream   ·   dừng: $0 down"
 }
@@ -152,7 +162,7 @@ status() {
 print(f\"    head {s['head_block']:,} / {s['max_block']:,}  ({100*(s['head_block']-s['min_block'])/max(1,s['max_block']-s['min_block']):.1f}%)  speed {s['speed']:g}x\")" \
         2>/dev/null || echo "    không truy cập được"
     step "Kafka — tổng bản ghi trên topic"
-    for t in transfers.v1 transfers.v1.dlq market.v1; do
+    for t in transfers.v1 transfers.v1.dlq market.v1 alerts.v1; do
         printf '    %-18s %s\n' "$t" "$(topic_offsets "$t")"
     done
     step "Spark — lô gần nhất từng query (lag = offset Kafka chưa đọc)"
@@ -168,6 +178,8 @@ print(f\"    head {s['head_block']:,} / {s['max_block']:,}  ({100*(s['head_block
 
 case "${1:-}" in
     up) up ;;
+    telegram-test)
+        PYTHONPATH="$ROOT/platform/src" "$PY" -m smplatform.notification.telegram --test ;;
     down) down ;;
     reset) reset ;;
     status) status ;;

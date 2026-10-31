@@ -42,6 +42,7 @@ AVAILABLE_NOW = os.environ.get("AVAILABLE_NOW") == "1"
 REBUILD = os.environ.get("REBUILD") == "1"
 COMPACT_EVERY = int(os.environ.get("COMPACT_EVERY", "240"))
 VACUUM_RETAIN_HOURS = int(os.environ.get("VACUUM_RETAIN_HOURS", "168"))
+ALERTS_TOPIC = os.environ.get("ALERTS_TOPIC", "alerts.v1")
 OWNED_TABLES = [BRONZE, BRONZE_MARKET, SILVER, GOLD_METRICS_1H, GOLD_METRICS_1D, GOLD_ALERTS]
 
 
@@ -70,6 +71,21 @@ def source(spark: SparkSession, topic: str) -> DataFrame:
 def cassandra(df: DataFrame, table: str) -> None:
     if SINK == "cassandra":
         write_cassandra(df, table)
+
+
+def publish_alerts(alerts: DataFrame) -> None:
+    if not ALERTS_TOPIC or os.environ.get("SOURCE") == "files":
+        return
+    (
+        alerts.select(
+            F.concat_ws(":", "tx_hash", "log_index").alias("key"),
+            F.to_json(F.struct("*")).alias("value"),
+        )
+        .write.format("kafka")
+        .option("kafka.bootstrap.servers", KAFKA)
+        .option("topic", ALERTS_TOPIC)
+        .save()
+    )
 
 
 def _query(name: str, writer):
@@ -178,6 +194,7 @@ def start_refine(spark: SparkSession):
         enriched = enrich(new, labels).cache()
         alerts = gold.alert_rows(enriched).cache()
         gold.merge_alerts(spark, GOLD_ALERTS, alerts)
+        publish_alerts(alerts)
         if SINK == "cassandra":
             for path, interval in ((GOLD_METRICS_1H, "1h"), (GOLD_METRICS_1D, "1d")):
                 pts = gold.changed_points(spark, path, day0)
