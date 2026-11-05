@@ -8,7 +8,7 @@ env:
   - name: AIRFLOW_VAR_SPARK_IMAGE
     value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark:3.5.9-2
   - name: AIRFLOW_VAR_SPARK_JOBS_IMAGE
-    value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark-jobs:0.3.0-2
+    value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark-jobs:0.3.0-3
 
 apiServer:
   resources:

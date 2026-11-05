@@ -13,6 +13,30 @@ from smplatform.processing.common import gold  # noqa: E402
 from smplatform.processing.common.labels import enrich  # noqa: E402
 
 
+class FakeSql:
+    def __init__(self, props):
+        self.props, self.statements = props, []
+
+    def sql(self, statement):
+        self.statements.append(statement)
+        rows = [type("Row", (), {"key": k, "value": v}) for k, v in self.props.items()]
+        return type("Result", (), {"collect": lambda _: rows})()
+
+
+def test_enable_cdf_alters_old_table_once(monkeypatch):
+    monkeypatch.setattr(gold, "table_exists", lambda *_: True)
+    fake = FakeSql({})
+    gold.enable_cdf(fake, "s3a://lake/gold/alerts")
+    assert any("SET TBLPROPERTIES" in s for s in fake.statements)
+
+
+def test_enable_cdf_skips_alter_when_already_enabled(monkeypatch):
+    monkeypatch.setattr(gold, "table_exists", lambda *_: True)
+    fake = FakeSql({"delta.enableChangeDataFeed": "true"})
+    gold.enable_cdf(fake, "s3a://lake/gold/alerts")
+    assert not any("SET TBLPROPERTIES" in s for s in fake.statements)
+
+
 @pytest.fixture(scope="module")
 def spark():
     try:
@@ -148,3 +172,48 @@ def test_alerts_merge_is_idempotent(spark, tmp_path, labels):
     gold.merge_alerts(spark, path, alerts)
     out = spark.read.format("delta").load(path).collect()
     assert len(out) == 1 and out[0].severity == "HIGH" and out[0].to_entity == "Binance"
+
+
+def test_fault_injection_silver_committed_before_gold(spark, tmp_path, labels):
+    silver = str(tmp_path / "silver_fault")
+    alerts_path = str(tmp_path / "alerts_fault")
+    batch = rows(spark, [(10, 0, WINTERMUTE, BINANCE_HOT, 1000.0, 3_000_000.0, T0, 0)])
+    cleaned = gold.clean(batch).localCheckpoint()
+    # Step 1: Silver commit succeeds
+    new = gold.new_rows(spark, cleaned, silver).localCheckpoint()
+    new.write.format("delta").mode("append").partitionBy("date").save(silver)
+    # Simulate crash here before gold.merge_alerts!
+
+    # Step 2: Retry with same batch. new_rows will now be empty!
+    retry_new = gold.new_rows(spark, cleaned, silver).localCheckpoint()
+    assert retry_new.isEmpty()
+
+    # But downstream processing on cleaned still merges alerts
+    enriched = enrich(cleaned, labels)
+    alerts = gold.alert_rows(enriched)
+    gold.merge_alerts(spark, alerts_path, alerts)
+
+    # Verification: alerts were created despite new being empty on retry
+    out = spark.read.format("delta").load(alerts_path).collect()
+    assert len(out) == 1 and out[0].value_usd == 3_000_000.0
+
+
+def test_reconcile_alerts(spark, tmp_path, labels):
+    silver = str(tmp_path / "silver_recon")
+    alerts_path = str(tmp_path / "alerts_recon")
+    batch = rows(spark, [(11, 0, WINTERMUTE, BINANCE_HOT, 2000.0, 5_000_000.0, T0, 0)])
+    batch.write.format("delta").partitionBy("date").save(silver)
+
+    # Dry run finds missing alert
+    missing_cnt = gold.reconcile_alerts(spark, silver, alerts_path, labels, dry_run=True)
+    assert missing_cnt == 1
+
+    # Gold does not exist yet or has not received it
+    assert not gold.table_exists(spark, alerts_path)
+
+    # Actual reconciliation
+    reconciled_cnt = gold.reconcile_alerts(spark, silver, alerts_path, labels, dry_run=False)
+    assert reconciled_cnt == 1
+
+    out = spark.read.format("delta").load(alerts_path).collect()
+    assert len(out) == 1 and out[0].value_usd == 5_000_000.0

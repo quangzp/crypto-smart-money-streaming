@@ -1,0 +1,101 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: notifier-ledger-pvc
+  labels: { app.kubernetes.io/name: discord-notifier }
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: discord-notifier
+  labels: { app.kubernetes.io/name: discord-notifier }
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: discord-notifier }
+  ports:
+    - { name: metrics, port: 9109 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: discord-notifier
+  labels: { app.kubernetes.io/name: discord-notifier }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # Chống 2 writer đồng thời vào SQLite ledger
+  selector:
+    matchLabels: { app.kubernetes.io/name: discord-notifier }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: discord-notifier, app.kubernetes.io/part-of: smart-money-app }
+    spec:
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: notifier
+          image: smart-money/platform
+          command: ["sh", "-c"]
+          args:
+            - |
+              mode=dry-run
+              case "${NOTIFICATION_DRY_RUN:-true}" in false|0|no) mode=send ;; esac
+              export KAFKA_ALERT_CONSUMER_GROUP="simulator-replay-$mode"
+              export NOTIFICATION_LEDGER_PATH="/data/simulator-replay-$mode.sqlite3"
+              exec python -m smplatform.notifications run
+          env:
+            - { name: KAFKA_BOOTSTRAP, value: "kafka:9092" }
+            - { name: KAFKA_ALERT_TOPIC, value: "alerts.v1" }
+            - { name: KAFKA_ALERT_DLQ_TOPIC, value: "alerts.discord.dlq.v1" }
+            - { name: NOTIFICATION_MODE, value: "replay" }
+            - { name: NOTIFICATION_DATASET_ID, value: "simulator-synthetic" }
+            - name: NOTIFICATION_DRY_RUN
+              valueFrom:
+                configMapKeyRef:
+                  name: discord-config
+                  key: dry-run
+                  optional: true
+            - name: DISCORD_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: discord-config
+                  key: enabled
+                  optional: true
+            - name: DISCORD_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: discord-credentials
+                  key: bot-token
+                  optional: true
+            - name: DISCORD_CHANNEL_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: discord-config
+                  key: channel-id
+                  optional: true
+            - { name: PROMETHEUS_PORT, value: "9109" }
+          ports:
+            - { name: metrics, containerPort: 9109 }
+          livenessProbe:
+            tcpSocket: { port: metrics }
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          volumeMounts:
+            - name: ledger-storage
+              mountPath: /data
+      volumes:
+        - name: ledger-storage
+          persistentVolumeClaim:
+            claimName: notifier-ledger-pvc

@@ -155,18 +155,22 @@ def start_refine(spark: SparkSession):
     def process(batch: DataFrame, batch_id: int) -> None:
         with metrics.SILVER_GOLD_SECONDS.time():
             try:
-                new = gold.new_rows(spark, gold.clean(batch), SILVER).localCheckpoint(eager=True)
-                if not new.isEmpty():
-                    publish(new, batch_id)
+                cleaned = gold.clean(batch).localCheckpoint(eager=True)
+                if cleaned.isEmpty():
+                    maintain()
+                    return
+                new = gold.new_rows(spark, cleaned, SILVER).localCheckpoint(eager=True)
+                publish(cleaned, new, batch_id)
                 maintain()
             except Exception:
                 metrics.BATCH_ERRORS.inc()
                 raise
 
-    def publish(new: DataFrame, batch_id: int) -> None:
-        delta_append(new, SILVER, "silver", batch_id, "date")
+    def publish(cleaned: DataFrame, new: DataFrame, batch_id: int) -> None:
+        if not new.isEmpty():
+            delta_append(new, SILVER, "silver", batch_id, "date")
         labels = labels_with_deposits(spark)
-        dates = [r.date for r in new.select("date").distinct().collect()]
+        dates = [r.date for r in cleaned.select("date").distinct().collect()]
         day0 = gold.refresh_metrics(
             spark,
             SILVER,
@@ -175,7 +179,7 @@ def start_refine(spark: SparkSession):
             baselines,
             (GOLD_METRICS_1H, GOLD_METRICS_1D),
         )
-        enriched = enrich(new, labels).cache()
+        enriched = enrich(cleaned, labels).cache()
         alerts = gold.alert_rows(enriched).cache()
         gold.merge_alerts(spark, GOLD_ALERTS, alerts)
         if SINK == "cassandra":
@@ -189,9 +193,11 @@ def start_refine(spark: SparkSession):
             )
             write_cassandra(gold.wallet_legs(enriched), "wallet_transfers")
         n_new, n_alerts = new.count(), alerts.count()
-        metrics.NEW_TRANSACTIONS.inc(n_new)
+        if n_new > 0:
+            metrics.NEW_TRANSACTIONS.inc(n_new)
         metrics.RECOMPUTED_DAYS.inc(len(dates))
-        metrics.ALERTS.inc(n_alerts)
+        if n_alerts > 0:
+            metrics.ALERTS.inc(n_alerts)
         log.info(
             "lô %d: %d giao dịch mới, %d ngày được tính lại, %d cảnh báo",
             batch_id,

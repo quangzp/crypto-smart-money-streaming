@@ -146,9 +146,23 @@ def alert_rows(enriched: DataFrame) -> DataFrame:
     )
 
 
+def enable_cdf(spark: SparkSession, path: str) -> None:
+    """Ensure Delta Change Data Feed (CDF) is enabled on the table."""
+    if not table_exists(spark, path):
+        return
+    props = {r.key: r.value for r in spark.sql(f"SHOW TBLPROPERTIES delta.`{path}`").collect()}
+    if props.get("delta.enableChangeDataFeed") != "true":
+        spark.sql(f"ALTER TABLE delta.`{path}` SET TBLPROPERTIES (delta.enableChangeDataFeed = true)")
+
+
 def merge_alerts(spark: SparkSession, path: str, alerts: DataFrame) -> None:
     if not table_exists(spark, path):
-        alerts.write.format("delta").mode("append").save(path)
+        (
+            alerts.write.format("delta")
+            .option("delta.enableChangeDataFeed", "true")
+            .mode("append")
+            .save(path)
+        )
         return
     from delta.tables import DeltaTable
 
@@ -159,6 +173,38 @@ def merge_alerts(spark: SparkSession, path: str, alerts: DataFrame) -> None:
         .whenNotMatchedInsertAll()
         .execute()
     )
+
+
+def reconcile_alerts(
+    spark: SparkSession,
+    silver_path: str,
+    gold_alerts_path: str,
+    labels_df: DataFrame,
+    start_date: dt.date | None = None,
+    end_date: dt.date | None = None,
+    dry_run: bool = True,
+) -> int:
+    """Find and optionally backfill any alerts present in Silver that are missing in Gold."""
+    from smplatform.processing.common.labels import enrich
+
+    if not table_exists(spark, silver_path):
+        return 0
+    df = spark.read.format("delta").load(silver_path)
+    if start_date:
+        df = df.where(F.col("date") >= F.lit(str(start_date)).cast("date"))
+    if end_date:
+        df = df.where(F.col("date") <= F.lit(str(end_date)).cast("date"))
+    enriched = enrich(df, labels_df)
+    candidate_alerts = alert_rows(enriched)
+    if not table_exists(spark, gold_alerts_path):
+        missing = candidate_alerts
+    else:
+        existing = spark.read.format("delta").load(gold_alerts_path).select(*KEY)
+        missing = candidate_alerts.join(existing, KEY, "left_anti")
+    count = missing.count()
+    if not dry_run and count > 0:
+        merge_alerts(spark, gold_alerts_path, missing)
+    return count
 
 
 def dump_totals(alerts: DataFrame) -> DataFrame:

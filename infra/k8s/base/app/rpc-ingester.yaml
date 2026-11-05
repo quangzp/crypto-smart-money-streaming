@@ -11,13 +11,14 @@ spec:
 ---
 # Một replica duy nhất: cursor theo block (rpc:last_block) chỉ có một người ghi.
 # Recreate để không có hai pod cùng đẩy một block trong lúc rollout.
+# replicas 0: cluster chạy bằng dữ liệu simulator; bật lên thì dữ liệu chuỗi thật sẽ lẫn vào transfers.v1.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: rpc-ingester
   labels: { app.kubernetes.io/name: rpc-ingester }
 spec:
-  replicas: 1
+  replicas: 0
   strategy: { type: Recreate }
   selector:
     matchLabels: { app.kubernetes.io/name: rpc-ingester }

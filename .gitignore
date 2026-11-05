@@ -29,3 +29,6 @@ infra/team/members.yaml
 platform/web/node_modules/
 platform/web/dist/
 *.tsbuildinfo
+.test-tmp-*/
+delivery_ledger.sqlite3
+kaggle

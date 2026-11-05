@@ -2,13 +2,31 @@
 # Pipeline streaming thật trên máy local (khác local-pipeline.sh chỉ chạy batch từ file):
 #   real.db → simulator (Data API, 100x) → poller + market-poller → Kafka
 #     → Spark Structured Streaming (15s/lô, chạy mãi) → Cassandra + Delta → dashboard
+#     → Alert relay (Spark CDF) → alerts.v1 → Discord Notifier (bot webhook/REST API)
 #
 # Dùng:  scripts/local-streaming.sh up | down | status | logs <tên> | reset
-#   tên: simulator poller market-poller stream dashboard
+#   tên: simulator poller market-poller stream dashboard relay notifier
 # Biến:  DB=real.db  SPEED=100 (block/giây)  START_AT=min|max|<block>|-N  PORT=8088
 #        CORES=4  DRIVER_MEMORY=2g  TRIGGER="15 seconds"  MARKET_DAYS=120
+#        DISCORD_ENABLED=true  NOTIFICATION_DRY_RUN=false  DISCORD_BOT_TOKEN=...  DISCORD_CHANNEL_ID=...
+# Discord: điền các biến trên vào .env ở gốc repo (dạng KEY=value); biến export trong shell được ưu tiên.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# Không đặt trong hàm: `declare -x` từ `export -p` sẽ thành biến local và mất giá trị của shell.
+if [ -f "$ROOT/.env" ]; then
+    if grep -q '^[[:space:]]*\$env:' "$ROOT/.env"; then
+        echo "$ROOT/.env đang dùng cú pháp PowerShell (\$env:KEY=...) — đổi sang KEY=value" >&2
+        exit 1
+    fi
+    shell_exports="$(export -p)"
+    set -a
+    source <(sed 's/\r$//' "$ROOT/.env")
+    set +a
+    eval "$shell_exports"
+    unset shell_exports
+fi
+
 WORK="${WORK:-$HOME/.cache/smart-money/streaming}"
 PY="${PYTHON:-$ROOT/.venv/bin/python}"
 [ -x "$PY" ] || PY=python3
@@ -18,7 +36,7 @@ PORT="${PORT:-8088}"
 CORES="${CORES:-4}"
 COMPOSE=(docker compose -f "$ROOT/docker-compose.dev.yml" --profile streaming)
 LOGS="$WORK/logs" PIDS="$WORK/pids"
-SERVICES=(simulator poller market-poller stream dashboard)
+SERVICES=(simulator poller market-poller stream dashboard relay notifier)
 
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m%s\033[0m\n' "$*"; }
@@ -54,9 +72,9 @@ wait_http() {
 }
 
 check_deps() {
-    "$PY" -c "import confluent_kafka, cassandra.cluster, redis, pyspark, uvicorn, fastapi" 2>/dev/null || {
+    "$PY" -c "import confluent_kafka, cassandra.cluster, redis, pyspark, uvicorn, fastapi, httpx" 2>/dev/null || {
         echo "thiếu thư viện Python cho $PY — cài:"
-        echo "  uv pip install --python $PY -e '$ROOT/platform[ingest,serve,spark]' -e '$ROOT/simulator'"
+        echo "  uv pip install --python $PY -e '$ROOT/platform[ingest,serve,spark,notify]' -e '$ROOT/simulator'"
         exit 1
     }
     [ -f "$DB" ] || { echo "không có $DB — crawl trước: python -m simulator.backfill.cli …"; exit 1; }
@@ -81,36 +99,54 @@ up() {
     local jh
     jh="$(java_home)"
 
-    step "1/6 Kafka + Cassandra + Redis (docker compose, profile streaming)"
+    step "1/8 Kafka + Cassandra + Redis (docker compose, profile streaming)"
     "${COMPOSE[@]}" up -d --wait kafka cassandra redis
     "${COMPOSE[@]}" run --rm -T kafka-init | tail -1
     "${COMPOSE[@]}" run --rm -T cassandra-init | tail -1
 
-    step "2/6 simulator: $(basename "$DB") ở ${SPEED:-100} block/giây → :8000 (control :8001)"
+    step "2/8 simulator: $(basename "$DB") ở ${SPEED:-100} block/giây → :8000 (control :8001)"
     launch simulator env PYTHONPATH="$ROOT/simulator/src" SIM_DB_PATH="$DB" \
         SIM_SPEED="${SPEED:-100}" SIM_START_AT="${START_AT:-min}" \
         SIM_SEED_FILE="$ROOT/config/seed_addresses.yaml" "$PY" -m simulator.server
     wait_http http://localhost:8000/v1/head simulator || exit 1
 
     local common=(env PYTHONPATH="$ROOT/platform/src" KAFKA_BOOTSTRAP=localhost:9092)
-    step "3/6 poller → transfers.v1 / transfers.v1.dlq (cursor trong Redis :6380)"
+    step "3/8 poller → transfers.v1 / transfers.v1.dlq (cursor trong Redis :6380)"
     launch poller "${common[@]}" DATA_API_URL=http://localhost:8000 REDIS_URL=redis://localhost:6380/0 \
         POLL_INTERVAL_S="${POLL_INTERVAL_S:-5}" METRICS_PORT=9108 "$PY" -m smplatform.ingestion.poller
 
-    step "4/6 market-poller → market.v1 (Binance, backfill ${MARKET_DAYS:-120} ngày)"
+    step "4/8 market-poller → market.v1 (Binance, backfill ${MARKET_DAYS:-120} ngày)"
     launch market-poller "${common[@]}" BACKFILL_DAYS="${MARKET_DAYS:-120}" \
         "$PY" -m smplatform.ingestion.market_poller
 
-    step "5/6 Spark Structured Streaming (trigger ${TRIGGER:-15 seconds}) → Cassandra + Delta"
+    step "5/8 Spark Structured Streaming (trigger ${TRIGGER:-15 seconds}) → Cassandra + Delta"
     launch stream "${common[@]}" JAVA_HOME="$jh" PYSPARK_PYTHON="$PY" PYSPARK_DRIVER_PYTHON="$PY" \
         PYSPARK_SUBMIT_ARGS="$(spark_submit_args)" SINK=cassandra \
         LAKE_ROOT="$WORK/lake" CHECKPOINT_ROOT="$WORK/checkpoints" SHUFFLE_PARTITIONS="$CORES" \
         TRIGGER="${TRIGGER:-15 seconds}" "$PY" -m smplatform.processing.streaming.pipeline
 
-    step "6/6 API + dashboard (đọc Cassandra): http://localhost:$PORT"
+    step "6/8 API + dashboard (đọc Cassandra): http://localhost:$PORT"
     launch dashboard env PYTHONPATH="$ROOT/platform/src" CASSANDRA_HOSTS=localhost CASSANDRA_USER= \
         "$PY" -m smplatform.serving --port "$PORT"
     wait_http "http://localhost:$PORT/api/v1/health" dashboard 30 || true
+
+    step "7/8 Spark Alert Relay (Delta CDF → Kafka alerts.v1)"
+    launch relay "${common[@]}" JAVA_HOME="$jh" PYSPARK_PYTHON="$PY" PYSPARK_DRIVER_PYTHON="$PY" \
+        PYSPARK_SUBMIT_ARGS="$(spark_submit_args)" \
+        LAKE_ROOT="$WORK/lake" CHECKPOINT_ROOT="$WORK/checkpoints" \
+        SOURCE_MODE=replay DATASET_ID="${NOTIFICATION_DATASET_ID:-local-replay}" \
+        BOOTSTRAP_FROM_START="${BOOTSTRAP_FROM_START:-1}" \
+        "$PY" -m smplatform.processing.streaming.alert_relay
+
+    local delivery_mode=dry-run
+    case "${NOTIFICATION_DRY_RUN:-true}" in false|0|no) delivery_mode=send ;; esac
+    step "8/8 Discord Notifier (alerts.v1 → Discord / DLQ, chế độ $delivery_mode)"
+    [ "$delivery_mode" = send ] || warn "chỉ mô phỏng, chưa gửi Discord: đặt NOTIFICATION_DRY_RUN=false trong $ROOT/.env"
+    launch notifier "${common[@]}" \
+        NOTIFICATION_MODE=replay NOTIFICATION_DATASET_ID="${NOTIFICATION_DATASET_ID:-local-replay}" \
+        KAFKA_ALERT_CONSUMER_GROUP="local-replay-$delivery_mode" \
+        NOTIFICATION_LEDGER_PATH="$WORK/notifier-replay-$delivery_mode.sqlite3" \
+        "$PY" -m smplatform.notifications run
 
     echo
     echo "Xem tiến độ: $0 status   ·   log Spark: $0 logs stream   ·   dừng: $0 down"
@@ -152,8 +188,8 @@ status() {
 print(f\"    head {s['head_block']:,} / {s['max_block']:,}  ({100*(s['head_block']-s['min_block'])/max(1,s['max_block']-s['min_block']):.1f}%)  speed {s['speed']:g}x\")" \
         2>/dev/null || echo "    không truy cập được"
     step "Kafka — tổng bản ghi trên topic"
-    for t in transfers.v1 transfers.v1.dlq market.v1; do
-        printf '    %-18s %s\n' "$t" "$(topic_offsets "$t")"
+    for t in transfers.v1 transfers.v1.dlq market.v1 alerts.v1 alerts.discord.dlq.v1; do
+        printf '    %-24s %s\n' "$t" "$(topic_offsets "$t")"
     done
     step "Spark — lô gần nhất từng query (lag = offset Kafka chưa đọc)"
     if [ -f "$LOGS/stream.log" ]; then
@@ -164,6 +200,11 @@ print(f\"    head {s['head_block']:,} / {s['max_block']:,}  ({100*(s['head_block
         printf '    %-18s %s\n' "$t" "$(docker exec cassandra cqlsh -e "SELECT count(*) FROM smart_money.$t" 2>/dev/null \
             | awk 'NR==4 {print $1}')"
     done
+    if [ -f "$WORK/notifier_ledger.sqlite3" ]; then
+        step "Notifier Ledger — số bản ghi theo trạng thái"
+        "$PY" -c "import sqlite3; conn=sqlite3.connect('$WORK/notifier_ledger.sqlite3'); \
+print('\n'.join(f'    {r[0]:-14s} {r[1]}' for r in conn.execute('SELECT status, count(*) FROM delivery_ledger GROUP BY status')))" 2>/dev/null || true
+    fi
 }
 
 case "${1:-}" in
