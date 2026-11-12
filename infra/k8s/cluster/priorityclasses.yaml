@@ -1,0 +1,24 @@
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: smart-money-critical
+value: 1000000
+globalDefault: false
+description: "Stateful data stores — không bao giờ bị preempt bởi job xử lý"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: smart-money-streaming
+value: 100000
+globalDefault: false
+description: "Speed layer (Spark Structured Streaming)"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: smart-money-batch
+value: 1000
+globalDefault: false
+preemptionPolicy: Never
+description: "Batch layer — chờ tài nguyên, không preempt pod khác"

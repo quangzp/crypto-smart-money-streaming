@@ -1,0 +1,17 @@
+prometheus:
+  prometheusSpec:
+    retention: 7d
+    retentionSize: 15GB
+    resources:
+      requests: { cpu: 200m, memory: 1Gi }
+      limits: { cpu: "2", memory: 2Gi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests: { storage: 20Gi }
+grafana:
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }

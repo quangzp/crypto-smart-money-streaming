@@ -1,0 +1,53 @@
+executor: KubernetesExecutor
+
+images:
+  airflow:
+    tag: 3.2.2-1
+    pullPolicy: IfNotPresent
+
+postgresql:
+  enabled: false
+redis:
+  enabled: false
+data:
+  metadataSecretName: airflow-metadata
+
+fernetKeySecretName: airflow-secrets
+apiSecretKeySecretName: airflow-secrets
+jwtSecretName: airflow-secrets
+webserverSecretKeySecretName: airflow-secrets
+
+migrateDatabaseJob:
+  useHelmHooks: false
+createUserJob:
+  useHelmHooks: false
+
+secret:
+  - envName: AIRFLOW_CONN_MINIO_LOGS
+    secretName: airflow-secrets
+    secretKey: minio-logs-conn
+
+env:
+  - name: AIRFLOW_CONN_KUBERNETES_DEFAULT
+    value: '{"conn_type": "kubernetes", "extra": {"in_cluster": true}}'
+
+config:
+  core:
+    load_examples: "False"
+  api:
+    workers: 1
+  logging:
+    remote_logging: "True"
+    remote_base_log_folder: s3://airflow-logs
+    remote_log_conn_id: minio_logs
+  kubernetes_executor:
+    delete_worker_pods: "True"
+    delete_worker_pods_on_failure: "False"
+
+triggerer:
+  persistence:
+    enabled: false
+dagProcessor:
+  enabled: true
+
+priorityClasses: []

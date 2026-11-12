@@ -1,5 +1,3 @@
-"""Unit test transform Etherscan → canonical (pure functions, không network)."""
-
 from __future__ import annotations
 
 from simulator.backfill.etherscan import transform_token_tx, transform_tx

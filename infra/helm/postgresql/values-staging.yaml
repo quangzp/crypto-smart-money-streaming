@@ -1,0 +1,14 @@
+primary:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+  persistence:
+    size: 4Gi
+  service:
+    type: NodePort
+    nodePorts:
+      postgresql: 31432
+metrics:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { cpu: 100m, memory: 96Mi }

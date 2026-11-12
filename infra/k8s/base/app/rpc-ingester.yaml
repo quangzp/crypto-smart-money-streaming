@@ -1,0 +1,65 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: rpc-ingester
+  labels: { app.kubernetes.io/name: rpc-ingester }
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: rpc-ingester }
+  ports:
+    - { name: metrics, port: 9109 }
+---
+# Một replica duy nhất: cursor theo block (rpc:last_block) chỉ có một người ghi.
+# Recreate để không có hai pod cùng đẩy một block trong lúc rollout.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rpc-ingester
+  labels: { app.kubernetes.io/name: rpc-ingester }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: rpc-ingester }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: rpc-ingester, app.kubernetes.io/part-of: smart-money-app }
+    spec:
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: rpc-ingester
+          image: smart-money/platform
+          command: ["python", "-m", "smplatform.ingestion.rpc_ingester"]
+          env:
+            - name: INFURA_API_KEY
+              valueFrom: { secretKeyRef: { name: infura-api-key, key: api-key } }
+            - { name: KAFKA_BOOTSTRAP, value: "kafka:9092" }
+            - { name: REDIS_SENTINEL, value: "redis:26379" }
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: redis-credentials, key: redis-password } }
+            - { name: RPC_CONFIRMATIONS, value: "2" }
+            - { name: METRICS_PORT, value: "9109" }
+          ports:
+            - { name: metrics, containerPort: 9109 }
+          livenessProbe:
+            tcpSocket: { port: metrics }
+            initialDelaySeconds: 90
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: rpc-ingester
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: rpc-ingester }
+  podMetricsEndpoints:
+    - { port: metrics, interval: 15s }

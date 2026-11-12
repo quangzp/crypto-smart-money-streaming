@@ -1,0 +1,10 @@
+members:
+  - name: member-b
+    email: member-b@gmail.com
+    role: developer
+  - name: member-c
+    email: member-c@gmail.com
+    role: developer
+  - name: member-d
+    email: member-d@gmail.com
+    role: developer

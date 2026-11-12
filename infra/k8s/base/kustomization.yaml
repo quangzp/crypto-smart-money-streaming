@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: smart-money
+
+resources:
+  - limitrange.yaml
+  - hive-metastore/hive-metastore.yaml
+  - rbac/airflow-spark.yaml
+  - monitoring.yaml
+  - jobs/kafka-topics.yaml
+  - jobs/minio-setup.yaml
+  - jobs/hive-metastore-schema.yaml
+  - app/simulator.yaml
+  - app/ingest.yaml
+  - app/rpc-ingester.yaml
+  - app/stream.yaml
+  - app/metrics-api.yaml
+
+configurations:
+  - app/kustomizeconfig.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app.kubernetes.io/part-of: smart-money-platform
+
+configMapGenerator:
+  - name: hive-metastore-config
+    files:
+      - hive-metastore/core-site.xml
+      - hive-metastore/hive-site.xml.tmpl

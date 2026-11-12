@@ -1,0 +1,14 @@
+resources:
+  requests: { cpu: 50m, memory: 256Mi }
+  limits: { cpu: 500m, memory: 512Mi }
+persistence:
+  size: 8Gi
+service:
+  type: NodePort
+  nodePorts:
+    api: 31000
+console:
+  service:
+    type: NodePort
+    nodePorts:
+      http: 31001

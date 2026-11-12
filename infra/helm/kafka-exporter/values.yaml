@@ -1,0 +1,9 @@
+kafkaServer:
+  - kafka.smart-money.svc.cluster.local:9092
+prometheus:
+  serviceMonitor:
+    enabled: true
+    namespace: monitoring
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { cpu: 200m, memory: 96Mi }

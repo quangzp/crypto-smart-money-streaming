@@ -1,72 +1,74 @@
-"""Load test Data API v1 — đo events/s khi server chạy ở speed cao (AC T2.2: ≥1000).
+"""Load test Data API v3 — đo events/s khi server chạy ở speed cao (AC T2.2: ≥1000).
 
 Chạy THỦ CÔNG khi mock server đang chạy (control plane: POST /control/speed 100):
     python simulator/scripts/loadtest_data_api.py \
-        --base-url http://localhost:8000 \
-        --addresses config/seed_addresses.yaml \
-        --seconds 10 --window-blocks 500
+        --base-url http://localhost:8000 --seconds 10 --window-blocks 5000 --parallel 8
 
-Mỗi vòng: mọi address pull song song cửa sổ [head-window, head] với pagination
-``next_cursor``; in tổng events, số request và events/s.
+Mỗi vòng: cửa sổ ``[head − window, head]`` chia thành ``--parallel`` dải block kéo
+song song qua ``/v3/transfers`` (phân trang bằng ``next_cursor``) — đúng cách batch
+ingest (T3.0b) kéo; in tổng events, số request và events/s.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
 import time
-from pathlib import Path
 
 import httpx
-import yaml
 
 TARGET_EVENTS_PER_SEC = 1000.0
+PAGE_LIMIT = 5000
 
 
-async def drain_address(
+async def drain_range(
     client: httpx.AsyncClient,
     base_url: str,
-    address: str,
     from_block: int,
     to_block: int,
-    limit: int,
     stats: dict,
 ) -> None:
-    cursor: int | None = from_block
-    while cursor is not None and cursor <= to_block:
-        response = await client.get(
-            f"{base_url}/v1/transfers",
-            params={
-                "address": address,
-                "from_block": cursor,
-                "to_block": to_block,
-                "limit": limit,
-            },
-        )
+    cursor: str | None = None
+    while True:
+        params: dict[str, int | str] = {
+            "from_block": from_block,
+            "to_block": to_block,
+            "limit": PAGE_LIMIT,
+        }
+        if cursor:
+            params["cursor"] = cursor
+        response = await client.get(f"{base_url}/v3/transfers", params=params)
         response.raise_for_status()
         body = response.json()
         stats["events"] += len(body["transfers"])
         stats["requests"] += 1
         cursor = body["next_cursor"]
+        if cursor is None:
+            return
 
 
-async def run_load(base_url: str, addresses: list[str], seconds: float, window_blocks: int) -> None:
-    limit = 5000
+def split_ranges(from_block: int, to_block: int, parts: int) -> list[tuple[int, int]]:
+    size = max(1, (to_block - from_block + 1 + parts - 1) // parts)
+    return [
+        (start, min(start + size - 1, to_block)) for start in range(from_block, to_block + 1, size)
+    ]
+
+
+async def run_load(base_url: str, seconds: float, window_blocks: int, parallel: int) -> None:
     stats = {"events": 0, "requests": 0}
     async with httpx.AsyncClient(timeout=30.0) as client:
-        head = (await client.get(f"{base_url}/v1/head")).json()["head_block"]
+        head = (await client.get(f"{base_url}/v3/head")).json()["head_block"]
         from_block = max(0, head - window_blocks)
+        ranges = split_ranges(from_block, head, parallel)
         print(
-            f"pull window [{from_block}, {head}] trên {len(addresses)} address trong {seconds:.0f}s"
+            f"pull window [{from_block}, {head}] = {len(ranges)} dải song song trong {seconds:.0f}s"
         )
         begin = time.perf_counter()
         deadline = begin + seconds
         while time.perf_counter() < deadline:
             await asyncio.gather(
-                *(
-                    drain_address(client, base_url, address, from_block, head, limit, stats)
-                    for address in addresses
-                )
+                *(drain_range(client, base_url, lo, hi, stats) for lo, hi in ranges)
             )
         elapsed = time.perf_counter() - begin
 
@@ -82,19 +84,16 @@ async def run_load(base_url: str, addresses: list[str], seconds: float, window_b
 
 
 def main() -> int:
+    # Windows console (cp1252) không in được glyph ✓/⚠ trong output — chuyển UTF-8
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://localhost:8000")
-    parser.add_argument("--addresses", type=Path, default=Path("config/seed_addresses.yaml"))
     parser.add_argument("--seconds", type=float, default=10.0)
-    parser.add_argument("--window-blocks", type=int, default=500)
-    parser.add_argument(
-        "--max-addresses", type=int, default=32, help="số address pull song song mỗi vòng"
-    )
+    parser.add_argument("--window-blocks", type=int, default=5000)
+    parser.add_argument("--parallel", type=int, default=8, help="số dải block kéo song song")
     args = parser.parse_args()
-
-    doc = yaml.safe_load(args.addresses.read_text(encoding="utf-8"))
-    addresses = [entry["address"] for entry in doc["addresses"][: args.max_addresses]]
-    asyncio.run(run_load(args.base_url, addresses, args.seconds, args.window_blocks))
+    asyncio.run(run_load(args.base_url, args.seconds, args.window_blocks, args.parallel))
     return 0
 
 

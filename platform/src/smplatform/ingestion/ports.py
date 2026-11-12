@@ -1,0 +1,13 @@
+from __future__ import annotations
+
+from typing import Protocol
+
+
+class CursorStore(Protocol):
+    def get(self, address: str) -> int | None: ...
+    def set(self, address: str, block: int) -> None: ...
+
+
+class Sink(Protocol):
+    def send(self, topic: str, key: str, value: dict) -> None: ...
+    def flush(self) -> None: ...

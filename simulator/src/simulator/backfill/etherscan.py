@@ -1,9 +1,3 @@
-"""Etherscan REST client + transform về format canonical của simulator.
-
-Đây là thành phần DUY NHẤT của cả project chạm wire format Etherscan thật.
-Mọi thành phần khác chỉ làm việc với Data API v1 (mock server) hoặc Transfer nội bộ Bài 2.
-"""
-
 from __future__ import annotations
 
 import os
@@ -17,18 +11,18 @@ from tenacity import (
     wait_exponential,
 )
 
-from simulator.db import TOKEN_WHITELIST
+from simulator.storage.sqlite import TOKEN_CONTRACTS, TOKEN_WHITELIST
 
-DEFAULT_BASE_URL = os.environ.get("ETHERSCAN_API_BASE", "https://api.etherscan.io/api")
+# Etherscan V1 bị ngừng (deprecated 2025) — V2 thêm `chainid`, giữ nguyên module/action/envelope.
+DEFAULT_BASE_URL = os.environ.get("ETHERSCAN_API_BASE", "https://api.etherscan.io/v2/api")
+CHAIN_ID = int(os.environ.get("ETHERSCAN_CHAIN_ID", "1"))
+NO_DATA_MESSAGES = ("No transactions found", "No records found", "No token transfers found")
 
 
-class EtherscanError(RuntimeError):
-    """Envelope lỗi không mong muốn từ Etherscan."""
+class EtherscanError(RuntimeError): ...
 
 
 class TokenBucket:
-    """Pace tối đa: rate request/giây (AC T2.1: ≤5 req/s)."""
-
     def __init__(self, rate_per_sec: float) -> None:
         self._min_interval = 1.0 / rate_per_sec
         self._last = 0.0
@@ -61,12 +55,31 @@ class EtherscanClient:
     )
     def _get(self, params: dict) -> dict:
         self._bucket.wait()
-        response = self._client.get(self._base_url, params={**params, "apikey": self._api_key})
+        response = self._client.get(
+            self._base_url, params={"chainid": CHAIN_ID, **params, "apikey": self._api_key}
+        )
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict) or str(payload.get("status")) not in {"0", "1"}:
             raise EtherscanError(f"unexpected envelope: {payload!r}")
+        if str(payload.get("status")) == "0" and not str(payload.get("message", "")).startswith(
+            NO_DATA_MESSAGES
+        ):
+            raise EtherscanError(
+                f"Etherscan lỗi: {payload.get('message')} — {payload.get('result')}"
+            )
         return payload
+
+    def block_by_time(self, timestamp: int) -> int:
+        payload = self._get(
+            {
+                "module": "block",
+                "action": "getblocknobytime",
+                "timestamp": timestamp,
+                "closest": "before",
+            }
+        )
+        return int(payload["result"])
 
     def account_txs(
         self, address: str, start_block: int, end_block: int, page: int, offset: int
@@ -85,12 +98,20 @@ class EtherscanClient:
         )
 
     def token_transfers(
-        self, address: str, start_block: int, end_block: int, page: int, offset: int
+        self,
+        address: str,
+        start_block: int,
+        end_block: int,
+        page: int,
+        offset: int,
+        contract: str | None = None,
     ) -> dict:
+        params = {"contractaddress": contract} if contract else {}
         return self._get(
             {
                 "module": "account",
                 "action": "tokentx",
+                **params,
                 "address": address,
                 "startblock": start_block,
                 "endblock": end_block,
@@ -100,9 +121,21 @@ class EtherscanClient:
             }
         )
 
+    def head_block(self) -> int:
+        """Block cao nhất hiện tại của chain (proxy eth_blockNumber)."""
+        self._bucket.wait()
+        payload_params = {
+            "chainid": CHAIN_ID,
+            "module": "proxy",
+            "action": "eth_blockNumber",
+            "apikey": self._api_key,
+        }
+        response = self._client.get(self._base_url, params=payload_params)
+        response.raise_for_status()
+        return int(response.json()["result"], 16)
+
 
 def transform_tx(entry: dict) -> dict | None:
-    """Native ETH transfer từ `action=txlist`. Bỏ qua contract call (value = 0)."""
     value = int(entry.get("value") or 0)
     if value <= 0:
         return None
@@ -122,9 +155,9 @@ def transform_tx(entry: dict) -> dict | None:
 
 
 def transform_token_tx(entry: dict) -> dict | None:
-    """ERC-20 transfer từ `action=tokentx`. Lọc theo whitelist token v1."""
     symbol = (entry.get("tokenSymbol") or "").upper()
-    if symbol not in TOKEN_WHITELIST:
+    contract = (entry.get("contractAddress") or "").lower()
+    if symbol not in TOKEN_WHITELIST or TOKEN_CONTRACTS.get(symbol) != contract:
         return None
     to_address = (entry.get("to") or "").lower() or None
     return {
@@ -135,7 +168,7 @@ def transform_token_tx(entry: dict) -> dict | None:
         "from_address": entry["from"].lower(),
         "to_address": to_address,
         "token_symbol": symbol,
-        "token_address": (entry.get("contractAddress") or "").lower() or None,
+        "token_address": contract,
         "amount_raw": str(int(entry.get("value") or 0)),
         "decimals": int(entry.get("tokenDecimal") or 0),
     }

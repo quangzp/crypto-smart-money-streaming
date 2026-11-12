@@ -1,52 +1,135 @@
-# Dev stack — KHÔNG cần kind/K8s (xem docs/design/infra-ram.md).
-#   Bài 1 (simulator, owner A): KHÔNG cần service nào — SQLite local.
-#       backfill:  ETHERSCAN_API_KEY=... python -m simulator.backfill.cli --addresses config/seed_addresses.yaml
-#       serve:     uvicorn simulator.server.app:data_app --port 8000
-#                  uvicorn simulator.server.app:control_app --port 8001
-#   Bài 2 (platform):  docker compose --profile platform up -d
-# Version pinned KHỚP với cluster kind (T1.4): Kafka 4.0.0 · MinIO 2025.7.23 · Postgres 17.4.
+# Dev stack local — runbook: docs/design/local-run.md (luồng Batching) · Doc/APP.md, scripts/local-streaming.sh (luồng Real-time)
+#
+#   Simulator: chạy trên host, không cần service nào (SQLite local):
+#       python -m simulator.server --db simulator.db      # :8000 data · :8001 control
+#   Profile `platform`: kafka, minio (+ minio-init tạo bucket lakehouse), postgres.
+#   Profile `streaming`: kafka, redis, cassandra (+ schema) cho luồng Real-time.
+#   Luồng Batching: batch ingest + publish chạy trên HOST; job Spark (silver, registry + gold) chạy trong
+#   container `spark-job` (Java 17, image batch/Dockerfile.spark) khai báo ở batch/compose.batch.yml:
+#       docker compose -f docker-compose.dev.yml --profile platform up -d
+#       docker compose -f docker-compose.dev.yml -f batch/compose.batch.yml --profile jobs run --rm spark-job -m smbatch.silver.job ...
+#
+# Delta trên MinIO (bucket lakehouse): Real-time ghi lake/{bronze,silver,gold}, Batching ghi lake/batch/... —
+# mỗi bảng Delta đúng 1 job ghi.
 services:
+  # Kafka 1 node (KRaft). Hai listener: INTERNAL cho container trong compose (kafka:29092),
+  # EXTERNAL cho tiến trình chạy trên host (localhost:9092 — poller, Spark local).
   kafka:
     image: apache/kafka:4.0.0
     container_name: kafka
-    profiles: [platform]
+    profiles: [platform, streaming]
     ports:
       - "9092:9092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    mem_limit: 1g
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"]
       interval: 10s
       timeout: 10s
       retries: 10
 
+  # Cùng danh sách topic / partition với infra/k8s/base/jobs/kafka-topics.yaml; RF=1 vì 1 broker.
   kafka-init:
     image: apache/kafka:4.0.0
-    profiles: [platform]
+    profiles: [platform, streaming]
     depends_on:
       kafka:
         condition: service_healthy
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic transfers.v1 --partitions 3 --replication-factor 1
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic transfers.v1.dlq --partitions 1 --replication-factor 1
+        set -euo pipefail
+        mk() { /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
+                 --topic "$$1" --partitions "$$2" --replication-factor 1 --config min.insync.replicas=1 "$${@:3}"; }
+        mk transfers.v1 12
+        mk transfers.v1.dlq 3 --config retention.ms=2592000000
+        mk market.v1 3
+        mk audit.v1 3 --config retention.ms=7776000000
+        mk infra.smoke.v1 3 --config retention.ms=86400000
+        mk infra.drill.v1 3 --config retention.ms=86400000
+        mk infra.drill.eo.v1 6 --config retention.ms=86400000
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --describe --topic transfers.v1 | head -1
 
+  # Cursor của poller (poller:cursor:<ví>) — restart poller không đẩy lại lịch sử lên Kafka.
+  redis:
+    image: redis:7-alpine
+    container_name: smart-money-redis
+    profiles: [streaming]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "64mb"]
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Serving store cho speed layer: 1 node, DC "dc1" trùng local_dc của CassandraRepository.
+  cassandra:
+    image: cassandra:5.0.5
+    container_name: cassandra
+    profiles: [streaming]
+    ports:
+      - "9042:9042"
+    environment:
+      CASSANDRA_CLUSTER_NAME: smart-money-dev
+      CASSANDRA_DC: dc1
+      CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+      MAX_HEAP_SIZE: 768M
+      HEAP_NEWSIZE: 128M
+    volumes:
+      - cassandra-data:/var/lib/cassandra
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'DESCRIBE KEYSPACES' >/dev/null"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 40s
+
+  cassandra-init:
+    image: cassandra:5.0.5
+    profiles: [streaming]
+    depends_on:
+      cassandra:
+        condition: service_healthy
+    volumes:
+      - ./platform/src/smplatform/serving/repositories/schema.cql:/schema.cql:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        cqlsh cassandra -e "CREATE KEYSPACE IF NOT EXISTS smart_money WITH replication = {'class': 'NetworkTopologyStrategy', 'dc1': 1};"
+        cqlsh cassandra -f /schema.cql
+        echo "schema OK"
+
+  # MinIO ngừng phát hành image trên Docker Hub/quay (minio/minio:RELEASE.2025-07-23… không
+  # còn kéo được) → dùng catalog `bitnamilegacy` đã đóng băng — cùng MinIO 2025.7.23 mà
+  # CP1 chạy trên kind. Entrypoint Bitnami tự chạy `minio server` (API :9000, console :9001).
   minio:
-    image: minio/minio:RELEASE.2025-07-23T15-54-02Z
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r3
     container_name: minio
     profiles: [platform]
-    command: server /data --console-address ":9001"
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -54,19 +137,36 @@ services:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
     volumes:
-      - minio-data:/data
+      - minio-data:/bitnami/minio/data
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/live"]
       interval: 10s
       timeout: 5s
       retries: 10
 
+  # Bucket `lakehouse` — delta-rs và s3a không tự tạo bucket. Luồng Batching ghi dưới
+  # lake/batch/{raw,bronze,silver,gold}; luồng Real-time ghi lake/{bronze,silver,gold}.
+  minio-init:
+    image: bitnamilegacy/minio-client:2025.7.21-debian-12-r2
+    profiles: [platform]
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mc alias set local http://minio:9000 minioadmin minioadmin
+        mc mb --ignore-existing local/lakehouse
+        mc ls local
+
   postgres:
     image: postgres:17.4-alpine
     container_name: postgres
     profiles: [platform]
     ports:
-      - "5432:5432"
+      # POSTGRES_PORT: đổi cổng host khi máy đã có Postgres chiếm 5432 (đặt POSTGRES_DSN tương ứng)
+      - "${POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: smart_money
       POSTGRES_PASSWORD: smart_money_dev
@@ -79,6 +179,11 @@ services:
       timeout: 10s
       retries: 10
 
+  # Job Spark của luồng Batching (`spark-job`) khai báo riêng ở batch/compose.batch.yml.
+
 volumes:
+  kafka-data:
+  cassandra-data:
+  redis-data:
   minio-data:
   pgdata:

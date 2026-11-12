@@ -1,0 +1,61 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-setup
+  labels: { app.kubernetes.io/component: bootstrap }
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: { app: minio-setup }
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mc
+          image: bitnamilegacy/minio-client:2025.7.21-debian-12-r2
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              export MC_CONFIG_DIR=/tmp/.mc
+              until mc alias set sm http://minio:9000 "$ROOT_USER" "$ROOT_PASSWORD" >/dev/null 2>&1; do
+                echo "chờ MinIO"; sleep 5
+              done
+              until mc ready sm >/dev/null 2>&1; do echo "chờ quorum MinIO"; sleep 5; done
+              for b in lakehouse cassandra-backup airflow-logs; do mc mb --ignore-existing "sm/$b"; done
+              mc version enable sm/lakehouse
+              mc ilm rule ls sm/lakehouse --json 2>/dev/null | grep -q NoncurrentVersionExpiration \
+                || mc ilm rule add sm/lakehouse --noncurrent-expire-days 7
+              cat > /tmp/lakehouse-rw.json <<'JSON'
+              {"Version": "2012-10-17", "Statement": [
+                {"Effect": "Allow", "Action": ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"],
+                 "Resource": ["arn:aws:s3:::lakehouse"]},
+                {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject",
+                  "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
+                 "Resource": ["arn:aws:s3:::lakehouse/*"]}]}
+              JSON
+              mc admin policy create sm lakehouse-rw /tmp/lakehouse-rw.json
+              mc admin user add sm "$LAKEHOUSE_KEY" "$LAKEHOUSE_SECRET"
+              mc admin policy attach sm lakehouse-rw --user "$LAKEHOUSE_KEY" 2>/dev/null || true
+              mc admin info sm
+              mc ls sm
+          env:
+            - name: ROOT_USER
+              valueFrom: { secretKeyRef: { name: minio-credentials, key: root-user } }
+            - name: ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: minio-credentials, key: root-password } }
+            - name: LAKEHOUSE_KEY
+              valueFrom: { secretKeyRef: { name: lakehouse-s3, key: access-key } }
+            - name: LAKEHOUSE_SECRET
+              valueFrom: { secretKeyRef: { name: lakehouse-s3, key: secret-key } }
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }

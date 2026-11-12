@@ -1,0 +1,127 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: hive-metastore-jmx
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: hive-metastore }
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: smart-money-storage
+spec:
+  groups:
+    - name: minio
+      rules:
+        - alert: MinioDriveOffline
+          expr: max(minio_cluster_drive_offline_total) > 0
+          for: 2m
+          labels: { severity: warning }
+          annotations:
+            summary: "MinIO có {{ $value }} drive offline — còn chịu thêm được tối đa 1 drive trước khi mất quyền ghi"
+        - alert: MinioWriteQuorumLost
+          expr: max(minio_cluster_drive_online_total) < 3
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: "MinIO chỉ còn {{ $value }}/4 drive online → mất write quorum, lakehouse chỉ đọc"
+        - alert: MinioCapacityLow
+          expr: max(minio_cluster_capacity_usable_free_bytes) / max(minio_cluster_capacity_usable_total_bytes) < 0.15
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: "MinIO còn < 15% dung lượng dùng được (VACUUM Delta / ILM bản cũ / tăng PVC)"
+    - name: kafka
+      rules:
+        - alert: KafkaConsumerLagHigh
+          expr: sum by (consumergroup, topic) (kafka_consumergroup_lag) > 10000
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "Consumer group {{ $labels.consumergroup }} tụt hậu > 10k message trên {{ $labels.topic }}"
+        - alert: KafkaUnderMinIsr
+          expr: sum(kafka_topic_partition_under_replicated_partition) > 0
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "Có partition Kafka thiếu bản sao in-sync"
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: smart-money-pipeline
+spec:
+  groups:
+    - name: ingest
+      rules:
+        - alert: RpcIngesterStalled
+          expr: sum(increase(rpc_records_total[10m])) == 0
+          for: 10m
+          labels: { severity: critical }
+          annotations:
+            summary: "rpc-ingester không đẩy giao dịch nào vào Kafka trong 10 phút (mạng ETH ~12s/block nên đây là bất thường)"
+        - alert: RpcIngesterDown
+          expr: absent(rpc_last_block)
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: "Không thu được metric từ rpc-ingester — pod chết hoặc crash loop"
+        - alert: RpcLagHigh
+          expr: max(rpc_lag_blocks) > 50
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "rpc-ingester chậm {{ $value }} block so với đầu chuỗi"
+        - alert: RpcErrorsHigh
+          expr: sum by (kind) (rate(rpc_errors_total[5m])) > 0.2
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "Gọi RPC lỗi liên tục ({{ $labels.kind }}): kiểm tra Infura key / hạn mức"
+    - name: stream
+      rules:
+        - alert: StreamDriverDown
+          expr: absent(stream_query_up)
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: "Không thu được metric của pipeline Spark — driver chết hoặc đang restart liên tục"
+        - alert: StreamQueryDown
+          expr: stream_query_up == 0
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: "Query {{ $labels.query }} đã dừng"
+        - alert: StreamQueryStalled
+          expr: time() - stream_last_activity_timestamp_seconds > 300
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: "Query {{ $labels.query }} không báo hoạt động > 5 phút (treo ở MERGE / ghi Cassandra?)"
+        - alert: StreamLagHigh
+          expr: max by (query) (stream_kafka_lag_offsets) > 50000
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "Query {{ $labels.query }} tụt {{ $value }} offset so với Kafka — tăng executor hoặc MAX_OFFSETS_PER_TRIGGER"
+        - alert: StreamBatchSlow
+          expr: histogram_quantile(0.9, sum by (le, query) (rate(stream_batch_duration_seconds_bucket[10m]))) > 15
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "Query {{ $labels.query }}: p90 một lô > 15s (chậm hơn trigger, lag sẽ tăng dần)"
+        - alert: PipelineBatchFailed
+          expr: increase(pipeline_batch_errors_total[10m]) > 0
+          labels: { severity: critical }
+          annotations:
+            summary: "Lô silver/gold bị lỗi — Spark sẽ thử lại từ checkpoint, xem log driver"
+        - alert: PipelineNoNewTransactions
+          expr: increase(pipeline_new_transactions_total[30m]) == 0 and on() increase(rpc_records_total[30m]) > 0
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: "Ingest đang đẩy giao dịch nhưng silver không nhận thêm dòng nào trong 30 phút"

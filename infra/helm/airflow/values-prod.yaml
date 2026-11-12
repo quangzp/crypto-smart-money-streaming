@@ -1,0 +1,32 @@
+images:
+  airflow:
+    repository: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/airflow
+
+env:
+  - name: AIRFLOW_CONN_KUBERNETES_DEFAULT
+    value: '{"conn_type": "kubernetes", "extra": {"in_cluster": true}}'
+  - name: AIRFLOW_VAR_SPARK_IMAGE
+    value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark:3.5.9-2
+  - name: AIRFLOW_VAR_SPARK_JOBS_IMAGE
+    value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark-jobs:0.3.0-2
+
+apiServer:
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+scheduler:
+  resources:
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+dagProcessor:
+  resources:
+    requests: { cpu: 100m, memory: 320Mi }
+    limits: { cpu: "1", memory: 768Mi }
+triggerer:
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+workers:
+  resources:
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { cpu: "1", memory: 1Gi }

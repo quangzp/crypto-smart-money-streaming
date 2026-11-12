@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from smplatform.contracts import parse_transfer
+from smplatform.core.transfer import parse_transfer
 
 FIXTURES = Path(__file__).parent / "fixtures" / "transfer_v1"
 VALID = sorted((FIXTURES / "valid").glob("*.json"))

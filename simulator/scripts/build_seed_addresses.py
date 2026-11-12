@@ -1,16 +1,3 @@
-"""Build config/seed_addresses.yaml from the dawsbot/eth-labels dataset.
-
-T1.3 (Owner A): curate >=100 labeled seed addresses (funds/MM + CEX hot/deposit)
-mapped to FUND_MM | CEX | OTHER, deterministic output.
-
-Usage:
-    python simulator/scripts/build_seed_addresses.py --csv <path to accounts.csv>
-        [--out config/seed_addresses.yaml]  (default: <repo root>/config/seed_addresses.yaml)
-
-Dataset: https://github.com/dawsbot/eth-labels (branch v1), file data/csv/accounts.csv,
-filtered to chainId=1. The CSV is not committed (12 MB); re-run this script to regenerate.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -37,11 +24,18 @@ SOURCE_NOTES = (
 
 ADDRESS_RE = re.compile(r"^0x[0-9a-f]{40}$")
 
+SPELLBOOK_DATASET = "duneanalytics/spellbook"
+SPELLBOOK_COMMIT = "e98fc1f2aa08bb84bb87768e6e12fc5c183d28a4"
+SPELLBOOK_URL = (
+    "https://raw.githubusercontent.com/duneanalytics/spellbook/"
+    f"{SPELLBOOK_COMMIT}/dbt_subprojects/hourly_spellbook/models/_sector/cex/addresses/chains/"
+    "cex_evms_addresses.sql"
+)
+DEFAULT_HOT_WALLETS = Path(__file__).resolve().parents[2] / "config" / "cex_hot_wallets.txt"
+
 Rule = tuple[str, str, "re.Pattern[str]", int]
 
-# (entity_name, entity_type, nameTag regex on rows already filtered by label, cap)
 RULES: list[tuple[str, str, str, str, int]] = [
-    # --- CEX: hot / deposit / cold wallets ---
     ("Binance", "CEX", "bilaxy", r"^Binance Dep:", 12),
     ("Binance", "CEX", "cold-wallet", r"^Binance 7$", 1),
     (
@@ -61,7 +55,6 @@ RULES: list[tuple[str, str, str, str, int]] = [
     ("Bithumb", "CEX", "bithumb", r"^Bithumb( \d+)?$|^Bithumb: Deposit Funder( \d+)?$", 5),
     ("Upbit", "CEX", "upbit", r"^Upbit( \d+)?$|^Upbit: Cold Wallet$", 5),
     ("Bitget", "CEX", "bitget", r"^Bitget(?! Dep)( \d+)?$", 5),
-    # --- Funds / market makers ---
     ("Alameda Research", "FUND_MM", "alameda-research", r"^Alameda Research", 28),
     ("Alameda Research", "FUND_MM", "fund", r"^Alameda Research", 28),
     ("Wintermute", "FUND_MM", "wintermute", r"^Wintermute", 8),
@@ -87,7 +80,6 @@ RULES: list[tuple[str, str, str, str, int]] = [
     ("Fasanara Capital", "FUND_MM", "fund", r"^Fasanara Capital", 1),
     ("Infinity Ventures Crypto", "FUND_MM", "fund", r"^Infinity Ventures Crypto$", 1),
     ("Taureon Capital", "FUND_MM", "fund", r"^Taureon Capital$", 1),
-    # --- OTHER: labeled but neither fund/MM nor CEX wallet ---
     ("Bybit Exploiter", "OTHER", "bybit-exploit", r"^[Bb]y[Bb]it Exploiter", 4),
 ]
 
@@ -143,6 +135,33 @@ def curate(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return selected
 
 
+def load_hot_wallets(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        address, cex, name = line.split("\t")[:3]
+        out.append(
+            {
+                "address": address.strip().lower(),
+                "entity_name": cex.strip(),
+                "entity_type": "CEX",
+                "source_label": "dune-spellbook",
+                "source_tag": name.strip(),
+            }
+        )
+    return out
+
+
+def merge(entries: list[dict[str, str]], extra: list[dict[str, str]]) -> list[dict[str, str]]:
+    seen = {entry["address"] for entry in entries}
+    merged = entries + [e for e in extra if e["address"] not in seen]
+    merged.sort(key=lambda e: (ENTITY_TYPE_ORDER[e["entity_type"]], e["entity_name"], e["address"]))
+    return merged
+
+
 def validate(entries: list[dict[str, str]]) -> None:
     errors: list[str] = []
     if len(entries) < 100:
@@ -190,6 +209,14 @@ def render(entries: list[dict[str, str]]) -> str:
         "  notes: >-",
     ]
     lines += ["    " + line for line in textwrap.wrap(SOURCE_NOTES, width=92)]
+    if any(entry["source_label"] == "dune-spellbook" for entry in entries):
+        lines += [
+            "extra_sources:",
+            f"  - dataset: {SPELLBOOK_DATASET}",
+            f"    commit: {SPELLBOOK_COMMIT}",
+            f"    url: {SPELLBOOK_URL}",
+            "    selection: config/cex_hot_wallets.txt (simulator/scripts/scan_cex_activity.py)",
+        ]
     lines += [
         "entity_types:",
         "  - FUND_MM",
@@ -216,9 +243,12 @@ def main() -> None:
         type=Path,
         default=Path(__file__).resolve().parents[2] / "config" / "seed_addresses.yaml",
     )
+    parser.add_argument(
+        "--hot-wallets", type=Path, default=DEFAULT_HOT_WALLETS, help="allowlist ví nóng sàn"
+    )
     args = parser.parse_args()
 
-    entries = curate(load_rows(args.csv))
+    entries = merge(curate(load_rows(args.csv)), load_hot_wallets(args.hot_wallets))
     validate(entries)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)

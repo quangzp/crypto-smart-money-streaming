@@ -1,5 +1,3 @@
-"""Seeding deterministic + ground truth khớp DB + phục vụ qua HTTP (không network)."""
-
 from __future__ import annotations
 
 import json
@@ -8,7 +6,6 @@ from pathlib import Path
 import yaml
 from fastapi.testclient import TestClient
 
-from simulator.db import connect, fetch_scenario_transfers
 from simulator.seeding.cli import run
 from simulator.seeding.scenarios import (
     ALERT_AMOUNT_USD,
@@ -17,6 +14,7 @@ from simulator.seeding.scenarios import (
     pick_roles,
 )
 from simulator.server.app import SimulatorState, create_data_app
+from simulator.storage.sqlite import connect, fetch_scenario_transfers
 
 ROOT = Path(__file__).parents[2]
 SEED_YAML = ROOT / "config" / "seed_addresses.yaml"
@@ -29,6 +27,7 @@ def _seed(tmp_path: Path, name: str, seed: int) -> None:
         seed=seed,
         addresses_path=SEED_YAML,
         out_path=tmp_path / f"{name}.json",
+        stream_path=tmp_path / f"{name}.jsonl",
         start_block=START_BLOCK,
     )
 
@@ -86,11 +85,36 @@ def test_internal_transfer_marked_must_filter(tmp_path) -> None:
     assert all(t["expectation"] == "MUST_FILTER" for t in internal)
 
 
-def test_intermediary_only_cex_leg_is_alert(tmp_path) -> None:
+def test_intermediary_has_deposit_history_and_fund_leg_is_alert(tmp_path) -> None:
+    """③ (T3.0f): X là ví không nhãn, có ≥ 3 lần chuyển tiếp vào hot wallet của MỘT sàn
+    trong 24h trước khi quỹ chuyển $5M vào X ⇒ đích: leg FUND_MM → X = ALERT."""
     _seed(tmp_path, "s", 42)
-    tags = fetch_scenario_transfers(connect(tmp_path / "s.db"))
-    legs = {t["expectation"] for t in tags if t["scenario_id"] == "dump_via_intermediary"}
-    assert legs == {"NO_ALERT", "ALERT"}
+    conn = connect(tmp_path / "s.db")
+    rows = conn.execute(
+        """
+        SELECT st.expectation, t.from_address, t.to_address, t.block_time, t.amount_raw
+        FROM scenario_transfers st JOIN transfers t USING (tx_hash, log_index)
+        WHERE st.scenario_id = 'dump_via_intermediary' ORDER BY t.block_number, t.tx_hash
+        """
+    ).fetchall()
+    seed = {
+        e["address"] for e in yaml.safe_load(SEED_YAML.read_text(encoding="utf-8"))["addresses"]
+    }
+    roles = pick_roles(yaml.safe_load(SEED_YAML.read_text(encoding="utf-8"))["addresses"])
+    alert = [r for r in rows if r["expectation"] == "ALERT"]
+    assert len(alert) == 1 and alert[0]["from_address"] == roles.fund
+    intermediary = alert[0]["to_address"]
+    assert intermediary not in seed, "ví trung gian phải chưa có nhãn"
+    forwards = [
+        r
+        for r in rows
+        if r["expectation"] == "DEPOSIT_HISTORY" and r["from_address"] == intermediary
+    ]
+    assert len(forwards) >= 3 and {r["to_address"] for r in forwards} == {roles.cex}
+    assert forwards[2]["block_time"] - forwards[0]["block_time"] <= 24 * 3600
+    assert max(r["block_time"] for r in forwards) < alert[0]["block_time"]
+    leg2 = [r for r in rows if r["expectation"] == "NO_ALERT"]
+    assert len(leg2) == 1 and leg2[0]["from_address"] == intermediary
 
 
 def test_tagged_rows_exist_in_transfers(tmp_path) -> None:

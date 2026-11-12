@@ -1,0 +1,40 @@
+global:
+  security:
+    allowInsecureImages: true
+image:
+  repository: bitnamilegacy/minio
+  tag: 2025.7.23-debian-12-r3
+clientImage:
+  repository: bitnamilegacy/minio-client
+  tag: 2025.7.21-debian-12-r2
+console:
+  image:
+    repository: bitnamilegacy/minio-object-browser
+    tag: 2.0.2-debian-12-r3
+auth:
+  existingSecret: minio-credentials
+mode: distributed
+statefulset:
+  replicaCount: 4
+  drivesPerNode: 1
+  podManagementPolicy: Parallel
+priorityClassName: smart-money-critical
+podAntiAffinityPreset: soft
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels: { app.kubernetes.io/name: minio, app.kubernetes.io/instance: minio }
+pdb:
+  create: true
+  maxUnavailable: 1
+metrics:
+  enabled: true
+  prometheusAuthType: public
+  serviceMonitor:
+    enabled: true
+volumePermissions:
+  image:
+    repository: bitnamilegacy/os-shell
+    tag: 12-debian-12-r50

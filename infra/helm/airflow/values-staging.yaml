@@ -1,0 +1,50 @@
+images:
+  airflow:
+    repository: localhost:5001/smart-money/airflow
+
+env:
+  - name: AIRFLOW_CONN_KUBERNETES_DEFAULT
+    value: '{"conn_type": "kubernetes", "extra": {"in_cluster": true}}'
+  - name: AIRFLOW_VAR_SPARK_IMAGE
+    value: localhost:5001/smart-money/spark:3.5.9-2
+  - name: AIRFLOW_VAR_SPARK_JOBS_IMAGE
+    value: localhost:5001/smart-money/spark-jobs:0.3.0-2
+
+apiServer:
+  service:
+    type: NodePort
+    ports:
+      - name: api-server
+        port: 8080
+        nodePort: 30880
+  resources:
+    requests: { cpu: 100m, memory: 448Mi }
+    limits: { cpu: "1", memory: 1Gi }
+scheduler:
+  resources:
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { cpu: "1", memory: 1Gi }
+dagProcessor:
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 640Mi }
+triggerer:
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+statsd:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { cpu: 100m, memory: 96Mi }
+workers:
+  resources:
+    requests: { cpu: 100m, memory: 320Mi }
+    limits: { cpu: "1", memory: 1Gi }
+migrateDatabaseJob:
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { cpu: "1", memory: 768Mi }
+createUserJob:
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { cpu: "1", memory: 768Mi }

@@ -1,0 +1,47 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hive-metastore-schema
+  labels: { app.kubernetes.io/component: bootstrap }
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: { app: hive-metastore-schema }
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: wait-postgres
+          image: smart-money/hive-metastore
+          command: ["bash", "-c", "until nc -z -w 2 postgresql 5432; do echo 'chờ postgres'; sleep 3; done"]
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      containers:
+        - name: schema
+          image: smart-money/hive-metastore
+          args: ["schema"]
+          env:
+            - name: HIVE_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: postgresql-credentials, key: hive-password } }
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: hive-config, mountPath: /config/core-site.xml, subPath: core-site.xml, readOnly: true }
+            - { name: hive-config, mountPath: /config/hive-site.xml.tmpl, subPath: hive-site.xml.tmpl, readOnly: true }
+      volumes:
+        - name: hive-config
+          configMap: { name: hive-metastore-config }

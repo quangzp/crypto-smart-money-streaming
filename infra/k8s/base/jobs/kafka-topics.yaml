@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topics-init
+  labels: { app.kubernetes.io/component: bootstrap }
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: { app: kafka-topics-init }
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: kafka-topics
+          image: bitnamilegacy/kafka:4.0.0-debian-12-r10
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              BS=kafka:9092
+              until kafka-broker-api-versions.sh --bootstrap-server $BS >/dev/null 2>&1; do echo "chờ Kafka"; sleep 5; done
+              mk() { kafka-topics.sh --bootstrap-server $BS --create --if-not-exists --topic "$1" \
+                       --partitions "$2" --replication-factor 3 --config min.insync.replicas=2 "${@:3}"; }
+              mk transfers.v1 12
+              mk transfers.v1.dlq 3 --config retention.ms=2592000000
+              mk market.v1 3
+              mk audit.v1 3 --config retention.ms=7776000000
+              mk infra.smoke.v1 3 --config retention.ms=86400000
+              mk infra.drill.v1 3 --config retention.ms=86400000
+              mk infra.drill.eo.v1 6 --config retention.ms=86400000
+              kafka-topics.sh --bootstrap-server $BS --describe --topic transfers.v1
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }

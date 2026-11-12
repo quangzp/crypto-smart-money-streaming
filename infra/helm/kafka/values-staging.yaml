@@ -1,0 +1,7 @@
+controller:
+  heapOpts: -Xms384m -Xmx384m
+  resources:
+    requests: { cpu: 150m, memory: 640Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  persistence:
+    size: 4Gi

@@ -1,0 +1,31 @@
+# Job Spark của luồng Batching — chạy theo lệnh (`run --rm`), không phải service thường trực.
+# Dùng kèm compose gốc (hạ tầng chung: minio, postgres):
+#   docker compose -f docker-compose.dev.yml -f batch/compose.batch.yml --profile jobs run --rm spark-job -m <module> <args>
+# Mount mã nguồn + config (sửa code không cần build lại); ivy cache giữ jar Delta/hadoop-aws.
+services:
+  spark-job:
+    build:
+      context: .
+      dockerfile: batch/Dockerfile.spark
+    image: smbatch:0.1.0-spark
+    profiles: [jobs]   # cần stack `platform` (minio, postgres) đã chạy — không depends_on để chạy riêng profile jobs
+    entrypoint: ["python"]
+    working_dir: /app
+    environment:
+      PYTHONPATH: /app/batch/src
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      POSTGRES_DSN: postgresql://smart_money:smart_money_dev@postgres:5432/smart_money
+      SPARK_EXTRA_PACKAGES: org.apache.hadoop:hadoop-aws:3.3.4
+      SPARK_MASTER: local[2]
+      SPARK_UI_ENABLED: "true"
+    ports:
+      - "4040:4040"   # Spark UI (một job tại một thời điểm)
+    volumes:
+      - ./batch/src:/app/batch/src:ro
+      - ./config:/app/config:ro
+      - ivy-cache:/root/.ivy2
+
+volumes:
+  ivy-cache:

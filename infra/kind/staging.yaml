@@ -1,0 +1,34 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: smart-money
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.34.0
+    labels:
+      topology.kubernetes.io/zone: zone-cp
+    extraPortMappings:
+      - { containerPort: 30300, hostPort: 30300, protocol: TCP }
+      - { containerPort: 30880, hostPort: 30880, protocol: TCP }
+      - { containerPort: 30942, hostPort: 30942, protocol: TCP }
+      - { containerPort: 31000, hostPort: 31000, protocol: TCP }
+      - { containerPort: 31001, hostPort: 31001, protocol: TCP }
+      - { containerPort: 31432, hostPort: 31432, protocol: TCP }
+  - role: worker
+    image: kindest/node:v1.34.0
+    labels:
+      topology.kubernetes.io/zone: zone-a
+      smart-money.io/pool: data
+  - role: worker
+    image: kindest/node:v1.34.0
+    labels:
+      topology.kubernetes.io/zone: zone-b
+      smart-money.io/pool: data
+  - role: worker
+    image: kindest/node:v1.34.0
+    labels:
+      topology.kubernetes.io/zone: zone-c
+      smart-money.io/pool: data

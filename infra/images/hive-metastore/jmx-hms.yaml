@@ -1,0 +1,12 @@
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+rules:
+  - pattern: 'metrics<name=(\w+)><>(Count|Value|Mean|99thPercentile)'
+    name: hive_metastore_$1_$2
+    type: GAUGE
+  - pattern: 'Hadoop<service=(\w+), name=(\w+)><>(\w+): (\d+)'
+    name: hadoop_$1_$2_$3
+    type: GAUGE
+  - pattern: 'java.lang<type=Memory><HeapMemoryUsage>(\w+): (\d+)'
+    name: jvm_heap_$1_bytes
+    type: GAUGE
