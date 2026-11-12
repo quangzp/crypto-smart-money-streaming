@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 from pyspark.sql import SparkSession
 
-from smplatform.spark import configure_jars, extra_packages
+from smbatch.spark import configure_jars, extra_packages
 
 KAFKA_PKG = "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.1"
 AWS_PKG = "org.apache.hadoop:hadoop-aws:3.3.4"

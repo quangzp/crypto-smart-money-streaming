@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 
-from smplatform.ingest.bronze import UNKNOWN_DATE, bronze_rows_from_page, read_bronze
-from smplatform.ingest.bronze_loader import BronzeLoader
-from smplatform.ingest.ranges import PostgresRangeStore
-from smplatform.ingest.rawzone import RawZone
+from smbatch.ingest.bronze import UNKNOWN_DATE, bronze_rows_from_page, read_bronze
+from smbatch.ingest.bronze_loader import BronzeLoader
+from smbatch.ingest.ranges import PostgresRangeStore
+from smbatch.ingest.rawzone import RawZone
 
 GOOD = {
     "tx_hash": "0x" + "a" * 64,

@@ -22,10 +22,10 @@ from pathlib import Path
 import pytest
 from deltalake import DeltaTable
 
-from smplatform.batch.gold.job import run_gold_batch
-from smplatform.batch.silver.sink import write_batch
-from smplatform.rules.quality import PRICES_SCHEMA, classify, parse_raw
-from smplatform.rules.schema import load_config, load_registry
+from smbatch.gold.job import run_gold_batch
+from smbatch.rules.quality import PRICES_SCHEMA, classify, parse_raw
+from smbatch.rules.schema import load_config, load_registry
+from smbatch.silver.sink import write_batch
 
 REPO_ROOT = Path(__file__).parents[2]
 SEED_PATH = REPO_ROOT / "config" / "seed_addresses.yaml"
@@ -196,7 +196,7 @@ def _sorted(rows: list[dict]) -> list[dict]:
 
 def test_gold_publishes_final_to_postgres(gold_env, pg):
     """Gold thật (Spark) → Postgres: ``final`` khớp bảng Delta; publish lại không đổi."""
-    from smplatform.batch.gold.publish import publish_gold
+    from smbatch.gold.publish import publish_gold
 
     gold_uri = gold_env["gold_uri"]
     sent = publish_gold(pg, gold_uri)
@@ -231,8 +231,8 @@ def _flow_df(spark, rows):
 def test_netflow_event_joins_exactly_the_windows_that_contain_it(spark, ts):
     """Cửa sổ trượt [start, start+W): sự kiện tại ts thuộc đúng W/step cửa sổ, và MỌI cửa sổ
     nó thuộc phải chứa nó (ts ∈ [start, start+W)) — kể cả khi ts không nằm đúng lưới."""
-    from smplatform.rules.schema import load_config
-    from smplatform.rules.transform import build_netflow
+    from smbatch.rules.schema import load_config
+    from smbatch.rules.transform import build_netflow
 
     config = load_config(GOLD_CONFIG)
     step, window = config.step_seconds, config.window_seconds
@@ -293,7 +293,7 @@ def test_gold_retracts_alert_when_threshold_rises_and_restores_it(spark, gold_en
 
 
 def _prev_alert(alert_id: str, price_usd: float = 1.0):
-    from smplatform.rules.schema import G_ALERTS_SCHEMA
+    from smbatch.rules.schema import G_ALERTS_SCHEMA
 
     tx_hash, log_index = alert_id.split(":")
     row = {f.name: None for f in G_ALERTS_SCHEMA.fields}
@@ -312,8 +312,8 @@ def test_retract_alerts_assigns_reason_from_current_data(spark):
     """Lý do theo thứ tự rule xét, dựa trên giao dịch trong dữ liệu mới (đã enrich)."""
     from pyspark.sql.types import StructType
 
-    from smplatform.batch.gold.retract import retract_alerts
-    from smplatform.rules.schema import G_ALERTS_SCHEMA
+    from smbatch.gold.retract import retract_alerts
+    from smbatch.rules.schema import G_ALERTS_SCHEMA
 
     nullable = StructType([f.__class__(f.name, f.dataType, True) for f in G_ALERTS_SCHEMA.fields])
     ids = ["0xgone:0", "0xlabel:0", "0xsame:0", "0xnotcex:0", "0xprice:0", "0xthr:0", "0xkept:0"]
@@ -350,7 +350,7 @@ def test_retract_alerts_assigns_reason_from_current_data(spark):
 
 
 def test_retract_windows_marks_missing_windows(spark):
-    from smplatform.batch.gold.retract import retract_windows
+    from smbatch.gold.retract import retract_windows
 
     schema = (
         "entity_key string, window_start_ts long, netflow_usd double, signal_state string,"
@@ -377,7 +377,7 @@ def test_retract_windows_marks_missing_windows(spark):
 
 def test_write_gold_adds_columns_to_tables_created_before_t33c(spark, tmp_path):
     """Bảng gold cũ chưa có ``retract_reason`` ⇒ ``write_gold`` thêm cột rồi MERGE được."""
-    from smplatform.batch.gold.job import write_gold
+    from smbatch.gold.job import write_gold
 
     uri = str(tmp_path / "netflow")
     spark.createDataFrame(

@@ -6,15 +6,16 @@ Nguồn là **bronze v2 Delta** (đọc tăng dần, AD9; giữ mọi bản ghi,
 lại silver identical từ bronze, không cần Kafka. Sửa giá ⇒ chạy lại price job rồi dựng lại silver.
 
 Chạy:
-    python -m smplatform.batch.silver.job --source-uri s3://bronze/transfers \
-        --prices-uri s3://gold/prices_daily --silver-uri s3://silver/transfers --available-now
+    python -m smbatch.silver.job --source-uri s3://lakehouse/lake/batch/bronze/transfers \
+        --prices-uri s3://lakehouse/lake/batch/gold/prices_daily \
+        --silver-uri s3://lakehouse/lake/batch/silver/transfers --available-now
 
 Cấu hình qua CLI hoặc env (12-factor): ``BRONZE_URI`` (hoặc ``STREAM_SOURCE_URI``),
 ``STREAM_SOURCE_FORMAT`` (``delta`` | ``synthetic``), ``PRICES_URI``, ``SILVER_URI``,
 ``STREAM_CHECKPOINT_URI``, ``STREAM_QUARANTINE_URI``, ``MAX_FILES_PER_TRIGGER``,
 ``STREAM_TRIGGER_INTERVAL``, ``STREAM_AVAILABLE_NOW``.
 
-Spark session + jars Delta + MinIO: ``smplatform.spark``.
+Spark session + jars Delta + MinIO: ``smbatch.spark``.
 """
 
 from __future__ import annotations
@@ -27,17 +28,17 @@ from pathlib import Path
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.streaming import StreamingQuery
 
-from smplatform.batch.silver.sink import make_batch_writer
-from smplatform.batch.silver.source import DELTA_FORMAT, SYNTHETIC_FORMAT, StreamSourceConfig
-from smplatform.rules.quality import PRICES_SCHEMA
-from smplatform.rules.quarantine_monitor import QuarantineThresholds
-from smplatform.rules.schema import DEFAULT_CONFIG_PATH, load_config
-from smplatform.spark import build_spark_session, to_spark_uri
+from smbatch.rules.quality import PRICES_SCHEMA
+from smbatch.rules.quarantine_monitor import QuarantineThresholds
+from smbatch.rules.schema import DEFAULT_CONFIG_PATH, load_config
+from smbatch.silver.sink import make_batch_writer
+from smbatch.silver.source import DELTA_FORMAT, SYNTHETIC_FORMAT, StreamSourceConfig
+from smbatch.spark import build_spark_session, to_spark_uri
 
-DEFAULT_SILVER_URI = "data/silver/transfers"
-DEFAULT_CHECKPOINT_URI = "data/checkpoints/stream-silver"
-DEFAULT_QUARANTINE_URI = "data/silver/quarantine"
-DEFAULT_PRICES_URI = "data/gold/prices_daily"
+DEFAULT_SILVER_URI = "data/lake/batch/silver/transfers"
+DEFAULT_CHECKPOINT_URI = "data/checkpoints/batch/silver"
+DEFAULT_QUARANTINE_URI = "data/lake/batch/silver/quarantine"
+DEFAULT_PRICES_URI = "data/lake/batch/gold/prices_daily"
 
 
 def load_prices(spark: SparkSession, prices_uri: str) -> DataFrame:
@@ -67,7 +68,7 @@ def run_stream_job(
     thresholds: QuarantineThresholds | None = None,
 ) -> StreamingQuery:
     """Dựng và chạy streaming query; trả về StreamingQuery đã start."""
-    from smplatform.batch.silver.source import build_source
+    from smbatch.silver.source import build_source
 
     writer = make_batch_writer(
         spark,
@@ -99,7 +100,7 @@ def run_stream_job(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="smplatform.batch.silver.job",
+        prog="smbatch.silver.job",
         description="Bronze v2 → silver (Spark Structured Streaming)",
     )
     parser.add_argument(

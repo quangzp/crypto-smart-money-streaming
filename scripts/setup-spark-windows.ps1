@@ -1,13 +1,13 @@
 # Setup Spark dev runtime cho Windows (T2.3).
 #
 # Tải winutils/hadoop.dll (bắt buộc để Spark ghi local FS trên Windows) và
-# delta jars vào ~/.smplatform, để chạy pytest Spark không cần mạng/Ivy.
+# delta jars vào ~/.smbatch, để chạy pytest Spark không cần mạng/Ivy.
 # CI (linux) không cần script này.
 #
 # Chạy: powershell -File scripts/setup-spark-windows.ps1
 
 $ErrorActionPreference = "Stop"
-$root = Join-Path $env:USERPROFILE ".smplatform"
+$root = Join-Path $env:USERPROFILE ".smbatch"
 
 $bin = Join-Path $root "hadoop-3.3.6\bin"
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
@@ -25,8 +25,8 @@ foreach ($file in @("winutils.exe", "hadoop.dll")) {
 $jars = Join-Path $root "delta-jars"
 New-Item -ItemType Directory -Force -Path $jars | Out-Null
 $pins = @{
-    "delta-spark_2.12-3.2.1.jar" = "https://repo1.maven.org/maven2/io/delta/delta-spark_2.12/3.2.1/delta-spark_2.12-3.2.1.jar"
-    "delta-storage-3.2.1.jar"    = "https://repo1.maven.org/maven2/io/delta/delta-storage/3.2.1/delta-storage-3.2.1.jar"
+    "delta-spark_2.12-3.3.2.jar" = "https://repo1.maven.org/maven2/io/delta/delta-spark_2.12/3.3.2/delta-spark_2.12-3.3.2.jar"
+    "delta-storage-3.3.2.jar"    = "https://repo1.maven.org/maven2/io/delta/delta-storage/3.3.2/delta-storage-3.3.2.jar"
 }
 foreach ($name in $pins.Keys) {
     $target = Join-Path $jars $name

@@ -32,7 +32,7 @@ from pyspark.sql.types import (
     StructType,
 )
 
-from smplatform.rules.quarantine_monitor import QuarantineThresholds
+from smbatch.rules.quarantine_monitor import QuarantineThresholds
 
 DEFAULT_CONFIG_PATH = "config/gold.yaml"
 DEFAULT_SEED_PATH = "config/seed_addresses.yaml"

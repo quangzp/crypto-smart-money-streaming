@@ -3,7 +3,7 @@
 > Môi trường chính từ 2026-10-14 tới phase K8s (plan.md AD4 cập nhật): chốt luồng dữ
 > liệu đúng trước, đóng gói lên K8s sau. Stateful services trong docker compose; simulator, batch
 > ingest và publish chạy **trên host**; **job Spark** (silver, label registry + gold) chạy trong container
-> `spark-job` (image `platform/Dockerfile.spark`: Python 3.12 + Java 17 — cùng image dùng cho K8s), đọc/ghi
+> `spark-job` (image `batch/Dockerfile.spark`: Python 3.12 + Java 17 — cùng image dùng cho K8s), đọc/ghi
 > thẳng MinIO qua `s3a://`.
 >
 > **Thứ tự tích hợp:** luồng dữ liệu (local) → K8s (T4.0a/b) → **observability cuối cùng**
@@ -16,7 +16,7 @@
 > chưa làm (T3.0s/T3.0d/T3.1) — runbook sẽ thêm §3.x khi đó (`architecture.md` §10.5).
 >
 > Khôi phục khi tới phase tương ứng:
-> - K8s (T4.0a): `git checkout 9dffb0f -- infra/k8s infra/helm scripts/cluster-up.ps1 scripts/cluster-up.sh scripts/cluster-down.ps1 scripts/cluster-down.sh docs/design/infra-ram.md` (`platform/Dockerfile.spark` đã khôi phục 2026-10-15)
+> - K8s (T4.0a): `git checkout 9dffb0f -- infra/k8s infra/helm scripts/cluster-up.ps1 scripts/cluster-up.sh scripts/cluster-down.ps1 scripts/cluster-down.sh docs/design/infra-ram.md` (`batch/Dockerfile.spark` đã khôi phục 2026-10-15)
 > - Dashboard + cấu hình Prometheus/Grafana (T4.8): `git checkout 35ab93e -- infra/grafana infra/prometheus`
 
 ## 1. Sơ đồ chạy
@@ -25,7 +25,7 @@
 HOST                                                    DOCKER COMPOSE (profile platform)
 simulator.server.run  :8000 data / :8001 control
         │ HTTP  GET /v3/head · /v3/transfers (khoảng block, cursor)
-ingest.batch_ingest_cli ── response gốc ──────────────► minio    localhost:9000  raw/  (s3://raw/transfers_v3/…)
+ingest.batch_ingest_cli ── response gốc ──────────────► minio    localhost:9000  raw/  (s3://lakehouse/lake/batch/raw/transfers_v3/…)
         ├── bronze (delta-rs) ────────────────────────► minio                    bronze/
         └── con trỏ + lease (dải block) ──────────────► postgres localhost:5433 (host) → 5432 (container)
                                                         spark-job (profile jobs, Java 17, run --rm):
@@ -38,10 +38,10 @@ batch.gold.publish       ── gold → kho phục vụ final ─► postgres (
 ## 2. Chuẩn bị (1 lần)
 
 - Python 3.12, Docker Desktop. **Không cần Java trên host** cho runbook này (Spark chạy trong `spark-job`).
-- `pip install -e "./simulator[dev]"` và `pip install -e "./platform[dev]"`.
-- Build image job Spark (lại khi đổi dependency): `docker compose -f docker-compose.dev.yml --profile jobs build spark-job`.
+- `pip install -e "./simulator[dev]"` và `pip install -e "./batch[dev]"`.
+- Build image job Spark (lại khi đổi dependency): `docker compose -f docker-compose.dev.yml -f batch/compose.batch.yml --profile jobs build spark-job`.
 - Chạy test Spark của platform trên host vẫn cần Java 11/17 (`JAVA_HOME`); Windows: `scripts/setup-spark-windows.ps1`
-  (winutils + delta jars → `~/.smplatform`).
+  (winutils + delta jars → `~/.smbatch`).
 - `simulator.db` đã có dữ liệu backfill + synthetic (T2.1/T2.2). Synthetic dùng `block_time` cùng thang với
   dữ liệu thật; nguồn đáp án duy nhất: `config/expected_outputs.json` + `config/synthetic_stream.jsonl`
   (sinh lại: `python -m simulator.seeding.cli --db simulator.db --seed 42 --start-block 26181892`).
@@ -53,7 +53,7 @@ batch.gold.publish       ── gold → kho phục vụ final ─► postgres (
 # Máy đã có Postgres chiếm cổng 5432 (dịch vụ Windows)? → đổi cổng host:
 $env:POSTGRES_PORT = "5433"
 docker compose -f docker-compose.dev.yml --profile platform up -d postgres minio minio-init
-docker compose -f docker-compose.dev.yml ps        # postgres/minio healthy; minio-init Exited (0), tạo bucket raw/bronze/silver/gold
+docker compose -f docker-compose.dev.yml ps        # postgres/minio healthy; minio-init Exited (0), tạo bucket lakehouse (batch ghi dưới lake/batch/)
 
 # 3.2 Bài 1 — mock Data API (1 process, 2 port, chung clock)
 python -m simulator.server.run --db simulator.db
@@ -69,42 +69,42 @@ $env:MINIO_ENDPOINT = "http://localhost:9000"      # kèm scheme (delta-rs); m�
 ```powershell
 # 3.3 Batch ingest (landing) — /v3/transfers tới head − N → raw zone (không lọc, không Kafka)
 # --start-block chỉ cần ở lần chạy đầu của một --stream (sau đó con trỏ nằm trong Postgres).
-python -m smplatform.ingest.batch_ingest_cli --stream transfers_v3 --start-block 25706193 `
-  --api-base-url http://localhost:8000 --raw-uri s3://raw `
+python -m smbatch.ingest.batch_ingest_cli --stream transfers_v3 --start-block 25706193 `
+  --api-base-url http://localhost:8000 --raw-uri s3://lakehouse/lake/batch/raw `
   --confirmations 2 --range-blocks 1000          # bỏ --once ⇒ chạy liên tục mỗi --interval giây
 ```
 
 ```powershell
 # 3.3b Loader raw → bronze v2 — mỗi dải `done` được nạp một lần (bảng Postgres bronze_loads); giữ mọi bản ghi
-python -m smplatform.ingest.bronze_loader_cli --stream transfers_v3 `
-  --raw-uri s3://raw --bronze-uri s3://bronze/transfers --once
+python -m smbatch.ingest.bronze_loader_cli --stream transfers_v3 `
+  --raw-uri s3://lakehouse/lake/batch/raw --bronze-uri s3://lakehouse/lake/batch/bronze/transfers --once
 
 # 3.3c Bảng giá ngày prices_daily (Binance, có cache) — silver join để tính value_usd; chạy lại khi sửa giá
-python -m smplatform.batch.prices.job --prices-uri s3://gold/prices_daily --days 90
+python -m smbatch.prices.job --prices-uri s3://lakehouse/lake/batch/gold/prices_daily --days 90
 ```
 
 ```powershell
 # 3.4 Silver — đọc bronze v2 tăng dần → kiểm tra (rules/quality.py) + gắn giá + dedup (checkpoint trên MinIO), trong container Java 17.
 # Lần đầu Spark tải jar Delta + hadoop-aws từ Maven (~300MB) vào volume ivy-cache; các lần sau dùng lại.
 # Spark UI: http://localhost:4040 trong lúc job chạy.
-docker compose -f docker-compose.dev.yml --profile jobs run --rm --service-ports spark-job `
-  -m smplatform.batch.silver.job --source-uri s3://bronze/transfers `
-  --prices-uri s3://gold/prices_daily --silver-uri s3://silver/transfers --checkpoint-uri s3://silver/checkpoints/silver `
-  --quarantine-uri s3://silver/quarantine --available-now
+docker compose -f docker-compose.dev.yml -f batch/compose.batch.yml --profile jobs run --rm --service-ports spark-job `
+  -m smbatch.silver.job --source-uri s3://lakehouse/lake/batch/bronze/transfers `
+  --prices-uri s3://lakehouse/lake/batch/gold/prices_daily --silver-uri s3://lakehouse/lake/batch/silver/transfers --checkpoint-uri s3://lakehouse/lake/batch/silver/checkpoints/silver `
+  --quarantine-uri s3://lakehouse/lake/batch/silver/quarantine --available-now
 ```
 
 ```powershell
 # 3.5 Gold batch — làm mới label registry (seed + config/manual_labels.yaml + deposit address suy ra,
-#     SCD2 tại s3://gold/label_registry) rồi silver → gold (MERGE idempotent; chạy lại bao nhiêu lần cũng được)
-docker compose -f docker-compose.dev.yml --profile jobs run --rm spark-job `
-  -m smplatform.batch.gold.job --silver-uri s3://silver/transfers --gold-uri s3://gold `
+#     SCD2 tại s3://lakehouse/lake/batch/gold/label_registry) rồi silver → gold (MERGE idempotent; chạy lại bao nhiêu lần cũng được)
+docker compose -f docker-compose.dev.yml -f batch/compose.batch.yml --profile jobs run --rm spark-job `
+  -m smbatch.gold.job --silver-uri s3://lakehouse/lake/batch/silver/transfers --gold-uri s3://lakehouse/lake/batch/gold `
   --registry config/seed_addresses.yaml --config config/gold.yaml
 
 # 3.6 Publish — gold final/retracted → Postgres (provisional không ghi đè được final/retracted); delta-rs, không cần JVM, chạy trên host
-python -m smplatform.batch.gold.publish --gold-uri s3://gold
+python -m smbatch.gold.publish --gold-uri s3://lakehouse/lake/batch/gold
 
 # 3.7 Đối soát (T3.3c) — provisional mồ côi → retracted, reliability % + recall → bảng reconcile_runs; delta-rs, trên host
-python -m smplatform.batch.gold.reconcile --silver-uri s3://silver/transfers --config config/gold.yaml
+python -m smbatch.gold.reconcile --silver-uri s3://lakehouse/lake/batch/silver/transfers --config config/gold.yaml
 ```
 
 Điều khiển clock (load test / demo): `POST http://localhost:8001/control/speed {"speed": 100}`, `/control/loop`, `/control/seek`, `GET /control/status`.
@@ -133,7 +133,7 @@ python -m smplatform.batch.gold.reconcile --silver-uri s3://silver/transfers --c
 from deltalake import DeltaTable
 opts = {"AWS_ENDPOINT_URL": "http://localhost:9000", "AWS_ACCESS_KEY_ID": "minioadmin",
         "AWS_SECRET_ACCESS_KEY": "minioadmin", "AWS_ALLOW_HTTP": "true", "AWS_REGION": "us-east-1"}
-for uri in ["s3://bronze/transfers", "s3://silver/transfers", "s3://gold/alerts", "s3://gold/netflow"]:
+for uri in ["s3://lakehouse/lake/batch/bronze/transfers", "s3://lakehouse/lake/batch/silver/transfers", "s3://lakehouse/lake/batch/gold/alerts", "s3://lakehouse/lake/batch/gold/netflow"]:
     df = DeltaTable(uri, storage_options=opts).to_pandas()
     print(uri, len(df))
 ```
@@ -145,7 +145,7 @@ docker compose -f docker-compose.dev.yml --profile platform down      # giữ vo
 docker compose -f docker-compose.dev.yml --profile platform down -v   # xóa sạch MinIO/Postgres
 ```
 
-Reset luồng Batching: dựng lại **silver** từ bronze = xóa `s3://silver/transfers` + checkpoint `s3://silver/checkpoints/silver` rồi chạy lại §3.4
+Reset luồng Batching: dựng lại **silver** từ bronze = xóa `s3://lakehouse/lake/batch/silver/transfers` + checkpoint `s3://lakehouse/lake/batch/silver/checkpoints/silver` rồi chạy lại §3.4
 (kết quả identical — bronze là nguồn sự thật). Chạy lại ingest từ đầu một luồng: dùng `--stream` mới (con trỏ và `start_block` của
 một luồng bất biến sau lần chạy đầu), hoặc `delete from ingest_ranges where stream = '…'`.
 
@@ -153,7 +153,7 @@ một luồng bất biến sau lần chạy đầu), hoặc `delete from ingest_
 
 | Chủ đề | Local (hiện tại) | K8s (Phase 4) |
 |---|---|---|
-| Job Spark | `docker compose run spark-job` (image `smplatform:0.1.0-spark`, `local[2]`) | cùng image qua `SparkApplication` / CronJob (T4.0b) |
+| Job Spark | `docker compose run spark-job` (image `smbatch:0.1.0-spark`, `local[2]`) | cùng image qua `SparkApplication` / CronJob (T4.0b) |
 | Postgres | `localhost:5433` (cổng host đổi qua `POSTGRES_PORT`) | `postgres:5432` (Service DNS) |
 | MinIO endpoint | `http://localhost:9000` | `http://minio:9000` |
 | MinIO image | `bitnamilegacy/minio` (upstream `minio/minio` đã gỡ) — `versions.md` §7 | cùng catalog `bitnamilegacy` (chart Bitnami) |

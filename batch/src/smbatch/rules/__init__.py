@@ -3,8 +3,8 @@
 Thiết kế: ``docs/design/gold.md``. Ngưỡng: ``config/gold.yaml`` (AD8-2).
 """
 
-from smplatform.rules.baseline import apply_z_score
-from smplatform.rules.schema import (
+from smbatch.rules.baseline import apply_z_score
+from smbatch.rules.schema import (
     G_ALERTS_SCHEMA,
     G_BASELINE_SCHEMA,
     G_NETFLOW_BY_TOKEN_SCHEMA,
@@ -15,7 +15,7 @@ from smplatform.rules.schema import (
     load_registry,
     normalize_entity_key,
 )
-from smplatform.rules.transform import (
+from smbatch.rules.transform import (
     SuppressedStats,
     build_alerts,
     build_netflow,

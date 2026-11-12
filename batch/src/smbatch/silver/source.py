@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from smplatform.spark import to_spark_uri
+from smbatch.spark import to_spark_uri
 
 DELTA_FORMAT = "delta"
 SYNTHETIC_FORMAT = "synthetic"

@@ -14,12 +14,12 @@ from pyspark.sql import SparkSession
 def _setup_windows_spark_env() -> None:
     """Windows: trỏ HADOOP_HOME (winutils) + SPARK_DELTA_JARS vào cache máy dev.
 
-    Cache do ``scripts/setup-spark-windows.ps1`` tạo tại ``~/.smplatform``.
+    Cache do ``scripts/setup-spark-windows.ps1`` tạo tại ``~/.smbatch``.
     CI (linux) không cần — delta jars đi qua configure_spark_with_delta_pip.
     """
     if sys.platform != "win32":
         return
-    home = Path.home() / ".smplatform"
+    home = Path.home() / ".smbatch"
     hadoop = home / "hadoop-3.3.6"
     if hadoop.is_dir():
         os.environ.setdefault("HADOOP_HOME", str(hadoop))
@@ -36,7 +36,7 @@ _setup_windows_spark_env()
 
 @pytest.fixture(scope="session")
 def spark() -> Iterator[SparkSession]:
-    from smplatform.spark import build_spark_session
+    from smbatch.spark import build_spark_session
 
     session = build_spark_session("sm-platform-tests")
     yield session
@@ -52,7 +52,7 @@ def pg() -> Iterator[object]:
     """
     import uuid
 
-    from smplatform.postgres import connect
+    from smbatch.postgres import connect
 
     schema = f"t_{uuid.uuid4().hex[:12]}"
     try:

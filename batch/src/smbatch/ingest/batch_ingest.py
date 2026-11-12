@@ -20,10 +20,10 @@ import socket
 import time
 from dataclasses import dataclass
 
-from smplatform.ingest.api import DataApiClient
-from smplatform.ingest.metrics import IngestMetrics
-from smplatform.ingest.ranges import Range, RangeStore
-from smplatform.ingest.rawzone import RawZone
+from smbatch.ingest.api import DataApiClient
+from smbatch.ingest.metrics import IngestMetrics
+from smbatch.ingest.ranges import Range, RangeStore
+from smbatch.ingest.rawzone import RawZone
 
 logger = logging.getLogger(__name__)
 

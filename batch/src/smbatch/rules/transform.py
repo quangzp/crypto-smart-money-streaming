@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
-from smplatform.rules.baseline import apply_z_score
-from smplatform.rules.schema import (
+from smbatch.rules.baseline import apply_z_score
+from smbatch.rules.schema import (
     G_ALERTS_SCHEMA,
     G_NETFLOW_BY_TOKEN_SCHEMA,
     G_NETFLOW_SCHEMA,

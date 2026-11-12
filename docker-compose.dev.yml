@@ -5,9 +5,9 @@
 #       python -m simulator.server.run --db simulator.db      # :8000 data · :8001 control
 #   Bài 2 (platform): stateful services trong compose; batch ingest + publish chạy trên HOST;
 #   job Spark (silver, label registry + gold) chạy trong container `spark-job` (Java 17 — image
-#   platform/Dockerfile.spark, cùng image dùng cho K8s):
+#   batch/Dockerfile.spark, cùng image dùng cho K8s), khai báo ở batch/compose.batch.yml:
 #       docker compose -f docker-compose.dev.yml --profile platform up -d
-#       docker compose -f docker-compose.dev.yml --profile jobs run --rm spark-job -m smplatform.batch.silver.job ...
+#       docker compose -f docker-compose.dev.yml -f batch/compose.batch.yml --profile jobs run --rm spark-job -m smbatch.silver.job ...
 #
 # Observability (Prometheus/Grafana/kafka-exporter) KHÔNG có ở đây — tích hợp cuối cùng,
 # sau K8s (plan.md T4.8). Cấu hình local cũ khôi phục từ commit 35ab93e nếu cần.
@@ -79,7 +79,8 @@ services:
       timeout: 5s
       retries: 10
 
-  # Bucket raw + medallion (bronze/silver/gold) — delta-rs và s3a không tự tạo bucket.
+  # Bucket `lakehouse` — delta-rs và s3a không tự tạo bucket. Luồng Batching ghi dưới
+  # lake/batch/{raw,bronze,silver,gold}; luồng Real-time ghi lake/{bronze,silver,gold}.
   minio-init:
     image: bitnamilegacy/minio-client:2025.7.21-debian-12-r2
     profiles: [platform]
@@ -91,7 +92,7 @@ services:
       - |
         set -e
         mc alias set local http://minio:9000 minioadmin minioadmin
-        mc mb --ignore-existing local/raw local/bronze local/silver local/gold
+        mc mb --ignore-existing local/lakehouse
         mc ls local
 
   postgres:
@@ -113,34 +114,8 @@ services:
       timeout: 10s
       retries: 10
 
-  # Job Spark của luồng Batching — chạy theo lệnh (`run --rm`), không phải service thường trực.
-  # Entry point là `python`: `docker compose --profile jobs run --rm spark-job -m <module> <args>`.
-  # Mount mã nguồn + config (sửa code không cần build lại); ivy cache giữ jar Delta/hadoop-aws.
-  spark-job:
-    build:
-      context: .
-      dockerfile: platform/Dockerfile.spark
-    image: smplatform:0.1.0-spark
-    profiles: [jobs]   # cần stack `platform` (minio, postgres) đã chạy — không depends_on để chạy riêng profile jobs
-    entrypoint: ["python"]
-    working_dir: /app
-    environment:
-      PYTHONPATH: /app/platform/src
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-      POSTGRES_DSN: postgresql://smart_money:smart_money_dev@postgres:5432/smart_money
-      SPARK_EXTRA_PACKAGES: org.apache.hadoop:hadoop-aws:3.3.4
-      SPARK_MASTER: local[2]
-      SPARK_UI_ENABLED: "true"
-    ports:
-      - "4040:4040"   # Spark UI (một job tại một thời điểm)
-    volumes:
-      - ./platform/src:/app/platform/src:ro
-      - ./config:/app/config:ro
-      - ivy-cache:/root/.ivy2
+  # Job Spark của luồng Batching (`spark-job`) khai báo riêng ở batch/compose.batch.yml.
 
 volumes:
   minio-data:
   pgdata:
-  ivy-cache:

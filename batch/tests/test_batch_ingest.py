@@ -11,10 +11,10 @@ from __future__ import annotations
 import pytest
 from prometheus_client import generate_latest
 
-from smplatform.ingest.batch_ingest import BatchIngestWorker
-from smplatform.ingest.metrics import IngestMetrics
-from smplatform.ingest.ranges import InMemoryRangeStore
-from smplatform.ingest.rawzone import RawZone
+from smbatch.ingest.batch_ingest import BatchIngestWorker
+from smbatch.ingest.metrics import IngestMetrics
+from smbatch.ingest.ranges import InMemoryRangeStore
+from smbatch.ingest.rawzone import RawZone
 
 USDT = "0xdac17f958d2ee523a2206206994597c13d831ec7"
 START = 1000

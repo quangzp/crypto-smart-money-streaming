@@ -3,8 +3,8 @@
 #
 # - python:3.12 (project yêu cầu >= 3.12) + Java 17: pin bookworm vì `default-jre-headless` của
 #   bookworm là OpenJDK 17 (Spark 3.5 hỗ trợ chính thức Java 8/11/17; trixie đã lên Java 21).
-# - Cài sẵn smplatform[spark] (pyspark + delta-spark + deps). Ở local, compose mount
-#   platform/src + config đè lên bản cài (PYTHONPATH đứng trước site-packages) ⇒ sửa code không
+# - Cài sẵn smbatch[spark] (pyspark + delta-spark + deps). Ở local, compose mount
+#   batch/src + config đè lên bản cài (PYTHONPATH đứng trước site-packages) ⇒ sửa code không
 #   cần build lại; chỉ build lại khi đổi dependency.
 # - Jar Delta + hadoop-aws (s3a) resolve qua Maven lúc khởi động Spark (SPARK_EXTRA_PACKAGES),
 #   cache ở /root/.ivy2 (compose gắn volume để không tải lại).
@@ -21,8 +21,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY config/ config/
-COPY platform/ platform/
+COPY batch/ batch/
 
-RUN pip install --no-cache-dir "./platform[spark]" && rm -rf /app/platform
+RUN pip install --no-cache-dir "./batch[spark]" && rm -rf /app/batch
 
-CMD ["sh", "-c", "java -version 2>&1 | head -1 && python -c \"import pyspark, smplatform; print('spark image ok', pyspark.__version__)\""]
+CMD ["sh", "-c", "java -version 2>&1 | head -1 && python -c \"import pyspark, smbatch; print('spark image ok', pyspark.__version__)\""]

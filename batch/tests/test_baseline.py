@@ -11,11 +11,11 @@ from pathlib import Path
 import pytest
 from deltalake import DeltaTable
 
-from smplatform.batch.baseline.job import compute_baseline, refresh_baseline
-from smplatform.rules.baseline import apply_z_score
-from smplatform.rules.quality import SILVER_SCHEMA
-from smplatform.rules.schema import G_BASELINE_SCHEMA, Label, load_config
-from smplatform.rules.transform import build_alerts, enrich
+from smbatch.baseline.job import compute_baseline, refresh_baseline
+from smbatch.rules.baseline import apply_z_score
+from smbatch.rules.quality import SILVER_SCHEMA
+from smbatch.rules.schema import G_BASELINE_SCHEMA, Label, load_config
+from smbatch.rules.transform import build_alerts, enrich
 
 CONFIG = load_config(Path(__file__).parents[2] / "config" / "gold.yaml")
 DAY = 86_400

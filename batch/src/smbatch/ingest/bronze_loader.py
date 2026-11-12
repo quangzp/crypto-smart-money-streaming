@@ -15,8 +15,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from smplatform.ingest.bronze import BRONZE_V2_SCHEMA, bronze_rows_from_page, write_bronze
-from smplatform.ingest.rawzone import RawZone
+from smbatch.ingest.bronze import BRONZE_V2_SCHEMA, bronze_rows_from_page, write_bronze
+from smbatch.ingest.rawzone import RawZone
 
 logger = logging.getLogger(__name__)
 

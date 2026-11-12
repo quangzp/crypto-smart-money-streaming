@@ -12,16 +12,16 @@ import uuid
 import pytest
 from test_batch_ingest import START, FakeApi, _dataset, _raw
 
-from smplatform.ingest.batch_ingest import BatchIngestWorker
-from smplatform.ingest.bronze import (
+from smbatch.ingest.batch_ingest import BatchIngestWorker
+from smbatch.ingest.bronze import (
     BRONZE_V2_SCHEMA,
     bronze_rows_from_page,
     read_bronze,
     storage_options_from_env,
     write_bronze,
 )
-from smplatform.ingest.ranges import InMemoryRangeStore
-from smplatform.ingest.rawzone import RawZone
+from smbatch.ingest.ranges import InMemoryRangeStore
+from smbatch.ingest.rawzone import RawZone
 
 
 @pytest.fixture()

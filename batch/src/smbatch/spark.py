@@ -94,7 +94,7 @@ def apply_minio_conf(builder: SparkSession.Builder) -> SparkSession.Builder:
     return builder
 
 
-def build_spark_session(app_name: str = "smplatform") -> SparkSession:
+def build_spark_session(app_name: str = "smbatch") -> SparkSession:
     # python worker của JVM phải đúng interpreter đang chạy (Windows hay dính
     # stub "python" của Microsoft Store trên PATH)
     os.environ.setdefault("PYSPARK_PYTHON", sys.executable)

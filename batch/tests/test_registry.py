@@ -11,10 +11,10 @@ from dataclasses import replace
 import pytest
 import yaml
 
-from smplatform.batch.registry.heuristic import deposit_labels
-from smplatform.batch.registry.job import refresh_registry, scd2_merge
-from smplatform.rules.schema import load_config
-from smplatform.rules.transform import enrich
+from smbatch.registry.heuristic import deposit_labels
+from smbatch.registry.job import refresh_registry, scd2_merge
+from smbatch.rules.schema import load_config
+from smbatch.rules.transform import enrich
 
 HOT_BINANCE = "0x" + "b1" * 20
 HOT_COINBASE = "0x" + "c1" * 20
@@ -203,7 +203,7 @@ def test_refresh_registry_is_idempotent_and_enrich_is_as_of(spark, tmp_path) -> 
 
 
 def test_enrich_still_accepts_plain_label_list(spark) -> None:
-    from smplatform.rules.schema import Label
+    from smbatch.rules.schema import Label
 
     label = Label(HOT_BINANCE, "Binance 14", "CEX", "Binance", "binance", "Binance 14", 1)
     silver = _silver(spark, [(FUND, HOT_BINANCE, T0)])

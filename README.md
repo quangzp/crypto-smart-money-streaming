@@ -41,14 +41,12 @@ flowchart TB
 | `server/` | Mock Data API (FastAPI/uvicorn) + virtual clock — hiện chạy v1 (`/v1/head`, `/v1/transfers`); đích v3.1: `/v3/transfers` + `WS /v3/stream` (T3.0/T3.0s); control plane speed/seek/loop |
 | `config/seed_addresses.yaml` | Danh sách 50 ví để backfill (seed v2, từ `eth-labels`); tới phase K8s cũng tạm làm **nguồn nhãn gốc** của label registry (cùng `config/manual_labels.yaml` + deposit address suy ra — sau thay bằng eth-labels đầy đủ) |
 
-### 2. `platform/` — Data Platform (local docker compose; K8s ở Phase 4)
-| Thành phần | Vai trò |
+### 2. `batch/` — Luồng Batching (package `smbatch`; local docker compose)
+| Thành phần (`batch/src/smbatch/`) | Vai trò |
 |---|---|
-| `contracts/` | Schema pydantic `Transfer` v1 (nội bộ Platform) |
-| `ingest/` | **Batch ingest** (`/v3/transfers` tới `head − N` → raw zone, con trỏ/lease Postgres) + **loader raw → bronze** (bronze v2, không lọc) — đã chạy. Đích còn lại: **listener real-time** (`WS /v3/stream` → Kafka — T3.0d) |
+| `ingest/` | **Batch ingest** (`/v3/transfers` tới `head − N` → raw zone, con trỏ/lease Postgres) + **loader raw → bronze** (bronze v2, không lọc). Delta dưới `lakehouse/lake/batch/` |
 | `rules/` | Rule nghiệp vụ dùng chung cho 2 luồng: alert Whale-to-Exchange + severity, NetFlow cửa sổ trượt 10p/1p, config `gold.yaml`, label registry |
-| `realtime/` | Luồng Real-time (AD9, T3.1 — chưa có): Kafka → `rules` → Postgres `provisional` + `alerts.v1` |
-| `batch/` | Luồng Batching (AD9): `silver/` (làm sạch + dedup, exactly-once qua checkpoint + foreachBatch idempotent) → `registry/` (label registry v2: seed + nhãn tay + deposit address suy ra, SCD2 theo event-time) → `gold/` (`final` + GE validation); sau này alpha, benchmark tuning (AQE/CBO) |
+| `silver/` `registry/` `gold/` `baseline/` `prices/` | Luồng Batching (AD9): `silver/` (làm sạch + dedup, exactly-once qua checkpoint + foreachBatch idempotent) → `registry/` (label registry v2: seed + nhãn tay + deposit address suy ra, SCD2 theo event-time) → `gold/` (`final` + GE validation); sau này alpha, benchmark tuning (AQE/CBO) |
 | `spark.py` | Spark session dùng chung (Delta, jars, MinIO) |
 | `serve/` | Serving: Postgres (hot, 30 ngày) + Streamlit dashboard |
 
@@ -76,9 +74,9 @@ flowchart TB
 ├── simulator/          # Bài 1 — Data Simulator (chạy trên host, không Docker)
 │   ├── src/simulator/  # backfill · seeding · server · clock · db
 │   └── tests/          # golden fixtures data_api_v1
-├── platform/           # Bài 2 — Data Platform (local compose; K8s ở Phase 4)
-│   ├── src/smplatform/ # ingest · rules · batch (silver, registry, gold) · serve · contracts
-│   └── tests/          # golden fixtures transfer_v1
+├── batch/              # Luồng Batching (package smbatch, compose.batch.yml, Dockerfile*)
+│   ├── src/smbatch/    # ingest · rules · silver · prices · registry · gold · baseline · serve
+│   └── tests/          # golden fixtures transfer_raw
 ├── config/             # seed_addresses.yaml (danh bạ ví dùng chung), gold.yaml
 ├── docs/design/        # architecture · boundary-contract · local-run · gold · streaming · ingestion
 ├── scripts/            # setup-spark-windows, build fixtures

@@ -17,11 +17,11 @@ import pytest
 from deltalake import DeltaTable
 from test_batch_ingest import START, _raw
 
-from smplatform.batch.prices.job import build_price_rows, write_prices
-from smplatform.batch.silver.job import run_stream_job
-from smplatform.batch.silver.source import DELTA_FORMAT, StreamSourceConfig
-from smplatform.ingest.bronze import BRONZE_V2_SCHEMA, bronze_rows_from_page, write_bronze
-from smplatform.ingest.prices import PriceTable
+from smbatch.ingest.bronze import BRONZE_V2_SCHEMA, bronze_rows_from_page, write_bronze
+from smbatch.ingest.prices import PriceTable
+from smbatch.prices.job import build_price_rows, write_prices
+from smbatch.silver.job import run_stream_job
+from smbatch.silver.source import DELTA_FORMAT, StreamSourceConfig
 
 DAY = "2024-09-25"  # ngày UTC của block_time trong _raw
 

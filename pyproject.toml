@@ -7,4 +7,4 @@ extend-exclude = ["docs"]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["smplatform", "simulator"]
+known-first-party = ["smbatch", "smplatform", "simulator"]

@@ -66,7 +66,7 @@ flowchart LR
 
     subgraph SLOW["③b Luồng BATCHING — định kỳ · final"]
         direction LR
-        RAW[("RAW ZONE<br/>response gốc của API<br/><i>MinIO s3://raw</i>")]
+        RAW[("RAW ZONE<br/>response gốc của API<br/><i>MinIO s3://lakehouse/lake/batch/raw</i>")]
         BR[("🥉 BRONZE v2<br/>mọi bản ghi, kể cả hỏng<br/>append-only · có thể trùng<br/><i>Delta Lake · MinIO</i>")]
         SLJ["Làm sạch<br/>kiểm tra + gắn giá + loại trùng<br/><i>Spark · đọc bronze tăng dần<br/>rules/quality.py · MERGE dedup_key</i>"]
         SL[("🥈 SILVER<br/>giao dịch sạch<br/>không trùng<br/><i>Delta Lake · MinIO</i>")]
@@ -141,7 +141,7 @@ flowchart LR
 
 Ghi chú (cập nhật 2026-10-14):
 - **Hai luồng thu thập độc lập (§10.5):** listener real-time (đẩy, chưa chốt) chỉ phục vụ luồng Real-time; batch ingest (kéo, đã chốt — `to_block = head − N`, `N` cấu hình qua `BATCH_CONFIRMATIONS`, mặc định 2) là **nguồn duy nhất** của lakehouse. Kafka `transfers.v1` chỉ thuộc luồng Real-time. Hai nguồn độc lập ⇒ đối soát `provisional` (websocket) vs `final` (dữ liệu đã chốt) là phép đo thật.
-- **Raw zone chỉ ở luồng Batching**, lưu response gốc của `/v3/transfers` lên MinIO `s3://raw/` (thay thư mục cục bộ/PVC của poller cũ). Luồng Real-time không lưu raw — dấu vết của những gì đã cảnh báo là bản `provisional` trong Postgres + Kafka retention.
+- **Raw zone chỉ ở luồng Batching**, lưu response gốc của `/v3/transfers` lên MinIO `s3://lakehouse/lake/batch/raw/` (thay thư mục cục bộ/PVC của poller cũ). Luồng Real-time không lưu raw — dấu vết của những gì đã cảnh báo là bản `provisional` trong Postgres + Kafka retention.
 - **Medallion thật (chốt 2026-10-16, T3.0g):** batch ingest chỉ *landing* vào raw zone. **Bronze suy ra từ raw** (loader `bronze_loader`, 1 dòng/transfer, giữ **mọi** bản ghi kể cả bản hỏng và contract creation, append-only, có thể trùng khi chạy lại một dải). **Silver suy ra từ bronze** (Spark đọc bronze tăng dần, áp `rules/quality.py` — kiểm tra + join bảng giá `prices_daily` → `value_usd` — rồi MERGE `dedup_key`; bản hỏng hoặc thiếu giá → quarantine kèm lý do). Dựng lại bronze = nạp lại từ raw; dựng lại silver = xóa checkpoint, chạy lại trên bronze; sửa giá = chạy lại job giá rồi dựng lại silver. Trước đây silver đọc thẳng Kafka (T2.3) và bronze chỉ giữ bản qua gate.
 - **Stream không ghi gold.** Gold chỉ chứa kết quả `final` do batch tạo + bảng tham chiếu + phân tích; bản `provisional` chỉ nằm ở kho phục vụ → ranh giới nhanh / chính xác rõ ràng.
 - **Stream chỉ đọc gold ở bảng tham chiếu** (nhãn + baseline): driver đọc lúc khởi động và làm mới định kỳ (10–15 phút hoặc khi version Delta đổi), broadcast xuống executor. **Không dùng stream-static join** (Delta đọc lại bảng tĩnh mỗi micro-batch).
@@ -375,7 +375,7 @@ Hai kiểu nguồn có tính chất khác nhau nên được tách thành hai lu
 | Kênh | `WS /v3/stream` (đẩy) | `GET /v3/transfers` (kéo) |
 | Dữ liệu | Block mới nhất, **chưa chốt** (production: có thể reorg, có thể rớt khi mất kết nối) | Khoảng block tới `head − N` — **đã chốt**; `N` = `BATCH_CONFIRMATIONS`, mặc định **2**, cấu hình được |
 | Thành phần Bài 2 | Listener (1 replica) → Kafka `transfers.v1` (chỉ chuyển tiếp) | Batch ingest worker (song song theo dải block) → raw zone; loader raw → bronze (1 writer) |
-| Lưu raw | **Không** (ưu tiên độ trễ; dấu vết = `provisional` trong Postgres + Kafka retention) | **Có** — response gốc lên MinIO `s3://raw/` |
+| Lưu raw | **Không** (ưu tiên độ trễ; dấu vết = `provisional` trong Postgres + Kafka retention) | **Có** — response gốc lên MinIO `s3://lakehouse/lake/batch/raw/` |
 | Kafka | Có | **Không** — ghi thẳng vào lakehouse |
 | Bản ghi lỗi | Bỏ + log + metric `rejected_total{reason}` | Bỏ + log + metric (bản gốc còn nguyên trong raw zone) |
 | Kết quả | `provisional` | `final` / `retracted` |

@@ -2,10 +2,10 @@
 
 Đọc ba bảng gold Delta (``alerts``, ``netflow``, ``netflow_by_token``) bằng delta-rs — không
 cần JVM — rồi upsert idempotent vào Postgres, **cấm hạ cấp** ``final → provisional``
-(``smplatform.serve.store``). Chạy lại bao nhiêu lần cũng được.
+(``smbatch.serve.store``). Chạy lại bao nhiêu lần cũng được.
 
 Chạy:
-    python -m smplatform.batch.gold.publish --gold-uri s3://gold
+    python -m smbatch.gold.publish --gold-uri s3://lakehouse/lake/batch/gold
 
 Cấu hình: ``GOLD_URI``, ``POSTGRES_DSN``, ``MINIO_*``.
 """
@@ -19,13 +19,13 @@ import sys
 
 from deltalake import DeltaTable
 
-from smplatform.ingest.bronze import storage_options_from_env
-from smplatform.postgres import connect
-from smplatform.serve.store import TABLES, Table, ensure_store, upsert_rows
+from smbatch.ingest.bronze import storage_options_from_env
+from smbatch.postgres import connect
+from smbatch.serve.store import TABLES, Table, ensure_store, upsert_rows
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_GOLD_URI = "data/gold"
+DEFAULT_GOLD_URI = "data/lake/batch/gold"
 BATCH_ROWS = 50_000
 
 

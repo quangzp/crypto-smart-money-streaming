@@ -11,14 +11,14 @@ from pathlib import Path
 
 from deltalake import DeltaTable
 
-from smplatform.batch.silver.sink import report_batch, write_batch
-from smplatform.rules.quality import PRICES_SCHEMA, classify, parse_raw
-from smplatform.rules.quarantine_monitor import (
+from smbatch.rules.quality import PRICES_SCHEMA, classify, parse_raw
+from smbatch.rules.quarantine_monitor import (
     QuarantineThresholds,
     evaluate_quarantine,
     late_cutoff,
 )
-from smplatform.rules.schema import load_config
+from smbatch.rules.schema import load_config
+from smbatch.silver.sink import report_batch, write_batch
 
 FIXTURES = Path(__file__).parent / "fixtures" / "transfer_raw"
 CONFIG = Path(__file__).parents[2] / "config" / "gold.yaml"

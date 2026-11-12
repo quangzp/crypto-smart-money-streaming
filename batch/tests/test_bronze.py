@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from smplatform.ingest.bronze import (
+from smbatch.ingest.bronze import (
     bronze_rows_from_page,
     bronze_sort_key,
     read_bronze,

@@ -18,7 +18,7 @@ Giới hạn: ``provisional`` tới sau khi batch đã chốt dòng đó bị ch
 được tính là đã có bản ``provisional`` (recall thấp hơn thực tế một chút).
 
 Chạy:
-    python -m smplatform.batch.gold.reconcile --silver-uri s3://silver/transfers
+    python -m smbatch.gold.reconcile --silver-uri s3://lakehouse/lake/batch/silver/transfers
 
 Cấu hình: ``SILVER_URI``, ``GOLD_CONFIG``, ``POSTGRES_DSN``, ``MINIO_*``.
 """
@@ -34,12 +34,12 @@ import pyarrow.compute as pc
 import pyarrow.dataset as ds
 from deltalake import DeltaTable
 
-from smplatform.ingest.bronze import storage_options_from_env
-from smplatform.postgres import connect
-from smplatform.rules.schema import load_config
-from smplatform.serve.store import ensure_store
+from smbatch.ingest.bronze import storage_options_from_env
+from smbatch.postgres import connect
+from smbatch.rules.schema import load_config
+from smbatch.serve.store import ensure_store
 
-DEFAULT_SILVER_URI = "data/silver/transfers"
+DEFAULT_SILVER_URI = "data/lake/batch/silver/transfers"
 
 
 @dataclass(frozen=True)

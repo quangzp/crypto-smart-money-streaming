@@ -13,7 +13,8 @@ cho mọi alert của lần chạy (chưa as-of theo thời điểm alert) và �
 dân số; đối soát as-of thuộc T3.3c.
 
 Chạy riêng:
-    python -m smplatform.batch.baseline.job --silver-uri data/silver/transfers --gold-uri data/gold
+    python -m smbatch.baseline.job --silver-uri data/lake/batch/silver/transfers \
+        --gold-uri data/lake/batch/gold
 (``batch.gold.job`` tự làm mới baseline sau registry, trước khi tính alert.)
 """
 
@@ -27,9 +28,9 @@ from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from smplatform.rules.baseline import SECONDS_PER_DAY, day_index, hour_of_day
-from smplatform.rules.schema import G_BASELINE_SCHEMA, GoldConfig, load_config
-from smplatform.spark import to_spark_uri
+from smbatch.rules.baseline import SECONDS_PER_DAY, day_index, hour_of_day
+from smbatch.rules.schema import G_BASELINE_SCHEMA, GoldConfig, load_config
+from smbatch.spark import to_spark_uri
 
 BASELINE_TABLE = "baseline"
 COLUMNS = tuple(f.name for f in G_BASELINE_SCHEMA.fields)
@@ -109,12 +110,12 @@ def refresh_baseline(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="smplatform.batch.baseline.job", description="Baseline z-score (median/MAD)"
+        prog="smbatch.baseline.job", description="Baseline z-score (median/MAD)"
     )
     parser.add_argument(
-        "--silver-uri", default=os.environ.get("SILVER_URI", "data/silver/transfers")
+        "--silver-uri", default=os.environ.get("SILVER_URI", "data/lake/batch/silver/transfers")
     )
-    parser.add_argument("--gold-uri", default=os.environ.get("GOLD_URI", "data/gold"))
+    parser.add_argument("--gold-uri", default=os.environ.get("GOLD_URI", "data/lake/batch/gold"))
     parser.add_argument("--registry", default=os.environ.get("SEED_ADDRESSES"))
     parser.add_argument("--manual-labels", default=os.environ.get("MANUAL_LABELS"))
     parser.add_argument("--config", default=os.environ.get("GOLD_CONFIG"))
@@ -123,9 +124,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    from smplatform.batch.registry.job import refresh_registry
-    from smplatform.rules.transform import enrich
-    from smplatform.spark import build_spark_session
+    from smbatch.registry.job import refresh_registry
+    from smbatch.rules.transform import enrich
+    from smbatch.spark import build_spark_session
 
     spark = build_spark_session("sm-baseline")
     try:

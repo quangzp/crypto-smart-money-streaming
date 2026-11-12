@@ -21,8 +21,8 @@ from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from smplatform.rules.quality import SILVER_SCHEMA, classify, parse_raw
-from smplatform.rules.quarantine_monitor import (
+from smbatch.rules.quality import SILVER_SCHEMA, classify, parse_raw
+from smbatch.rules.quarantine_monitor import (
     QualityAlert,
     QuarantineThresholds,
     evaluate_quarantine,

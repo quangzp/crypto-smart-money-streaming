@@ -7,8 +7,8 @@ from pathlib import Path
 
 from deltalake import DeltaTable
 
-from smplatform.batch.silver.sink import write_batch
-from smplatform.rules.quality import PRICES_SCHEMA, classify, parse_raw
+from smbatch.rules.quality import PRICES_SCHEMA, classify, parse_raw
+from smbatch.silver.sink import write_batch
 
 FIXTURES = Path(__file__).parent / "fixtures" / "transfer_raw"
 USDT_KEY = "0x9e1a8c8f9c9f1f5f3f0c5d2b7e6a4d8c1b2a3d4e5f60718293a4b5c6d7e8f90a:3"

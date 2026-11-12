@@ -7,8 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY config/ config/
-COPY platform/ platform/
+COPY batch/ batch/
 
-RUN pip install --no-cache-dir ./platform && rm -rf /app/platform
+RUN pip install --no-cache-dir ./batch && rm -rf /app/batch
 
-CMD ["python", "-c", "import smplatform, smplatform.contracts; print('platform image ok')"]
+CMD ["python", "-c", "import smbatch, smbatch.gold.reconcile; print('smbatch image ok')"]

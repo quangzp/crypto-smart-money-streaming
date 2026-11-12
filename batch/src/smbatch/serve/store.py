@@ -1,6 +1,6 @@
 """Kho phục vụ (Postgres) — nơi `provisional` (Real-time) và `final` (Batching) gặp nhau.
 
-Ba bảng cùng cột với gold Delta (``smplatform.rules.schema``) + ``updated_at``:
+Ba bảng cùng cột với gold Delta (``smbatch.rules.schema``) + ``updated_at``:
 ``alerts`` (khóa ``alert_id``), ``netflow`` (``entity_key, window_start_ts``),
 ``netflow_by_token`` (``entity_key, token_symbol, window_start_ts``).
 

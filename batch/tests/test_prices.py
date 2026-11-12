@@ -9,8 +9,8 @@ import httpx
 import pytest
 from tenacity import wait_none
 
-from smplatform.ingest import prices
-from smplatform.ingest.prices import MIRROR_API, PriceTable, fetch_daily_prices, load_cache
+from smbatch.ingest import prices
+from smbatch.ingest.prices import MIRROR_API, PriceTable, fetch_daily_prices, load_cache
 
 DAY_MS = 86_400_000
 # "bây giờ" = 2026-10-15 12:00 UTC → nến 2026-10-15 chưa đóng

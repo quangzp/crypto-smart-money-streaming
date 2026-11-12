@@ -9,7 +9,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from smplatform.batch.gold.validation import validate_gold_tables
+from smbatch.gold.validation import validate_gold_tables
 
 
 def _alert_row(**overrides) -> dict:

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from smplatform.ingest.ranges import InMemoryRangeStore, PostgresRangeStore, Range
+from smbatch.ingest.ranges import InMemoryRangeStore, PostgresRangeStore, Range
 
 
 class Clock:
@@ -21,7 +21,7 @@ def _memory(clock: Clock) -> InMemoryRangeStore:
 
 
 def _postgres(pg, clock: Clock, monkeypatch) -> PostgresRangeStore:
-    import smplatform.ingest.ranges as ranges_module
+    import smbatch.ingest.ranges as ranges_module
 
     monkeypatch.setattr(ranges_module.time, "time", clock)
     return PostgresRangeStore(pg, "t", start_block=100, range_blocks=10, lease_seconds=60)

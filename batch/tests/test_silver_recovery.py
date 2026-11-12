@@ -25,8 +25,8 @@ import pytest
 from deltalake import DeltaTable
 from deltalake.exceptions import TableNotFoundError
 
-from smplatform.batch.prices.job import build_price_rows, write_prices
-from smplatform.ingest.prices import PriceTable
+from smbatch.ingest.prices import PriceTable
+from smbatch.prices.job import build_price_rows, write_prices
 
 pytestmark = [pytest.mark.spark_slow]
 
@@ -87,9 +87,7 @@ def _spawn_job(args: list[str], env: dict[str, str], log_path: Path) -> subproce
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         kwargs["start_new_session"] = True
-    return subprocess.Popen(
-        [sys.executable, "-m", "smplatform.batch.silver.job", *args], env=env, **kwargs
-    )
+    return subprocess.Popen([sys.executable, "-m", "smbatch.silver.job", *args], env=env, **kwargs)
 
 
 def _kill_tree(process: subprocess.Popen) -> None:

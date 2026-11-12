@@ -1,8 +1,8 @@
 """Batch job silver → gold (T2.4): chạy tay hoặc theo lịch, MERGE idempotent.
 
 Chạy:
-    python -m smplatform.batch.gold.job --silver-uri data/silver/transfers \
-        --gold-uri data/gold
+    python -m smbatch.gold.job --silver-uri data/lake/batch/silver/transfers \
+        --gold-uri data/lake/batch/gold
 
 Chạy lại nhiều lần không sinh trùng (Delta MERGE). Bước đầu: làm mới label registry
 (seed + nhãn tay + deposit address suy ra — ``batch.registry``), enrich as-of theo event-time.
@@ -27,14 +27,14 @@ import sys
 from delta.tables import DeltaTable
 from pyspark.sql import functions as F
 
-from smplatform.rules.schema import (
+from smbatch.rules.schema import (
     G_ALERTS_SCHEMA,
     G_NETFLOW_BY_TOKEN_SCHEMA,
     G_NETFLOW_SCHEMA,
     load_config,
 )
 
-DEFAULT_GOLD_URI = "data/gold"
+DEFAULT_GOLD_URI = "data/lake/batch/gold"
 
 
 def _merge_upsert(target: DeltaTable, df, keys: str | list[str]) -> None:
@@ -102,10 +102,10 @@ def run_gold_batch(
 
     ``registry_path`` = seed list (``config/seed_addresses.yaml``) — nguồn nhãn gốc của registry.
     """
-    from smplatform.batch.baseline.job import refresh_baseline
-    from smplatform.batch.gold.retract import retract_alerts, retract_windows
-    from smplatform.batch.registry.job import refresh_registry
-    from smplatform.rules.transform import (
+    from smbatch.baseline.job import refresh_baseline
+    from smbatch.gold.retract import retract_alerts, retract_windows
+    from smbatch.registry.job import refresh_registry
+    from smbatch.rules.transform import (
         build_alerts,
         build_netflow,
         build_netflow_by_token,
@@ -188,10 +188,10 @@ def _to_spark_uri(uri: str) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="smplatform.batch.gold.job", description="Batch silver → gold (Delta)"
+        prog="smbatch.gold.job", description="Batch silver → gold (Delta)"
     )
     parser.add_argument(
-        "--silver-uri", default=os.environ.get("SILVER_URI", "data/silver/transfers")
+        "--silver-uri", default=os.environ.get("SILVER_URI", "data/lake/batch/silver/transfers")
     )
     parser.add_argument("--gold-uri", default=os.environ.get("GOLD_URI", DEFAULT_GOLD_URI))
     parser.add_argument("--registry", default=os.environ.get("SEED_ADDRESSES"))
@@ -202,7 +202,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    from smplatform.spark import build_spark_session
+    from smbatch.spark import build_spark_session
 
     spark = build_spark_session("sm-gold-batch")
     try:

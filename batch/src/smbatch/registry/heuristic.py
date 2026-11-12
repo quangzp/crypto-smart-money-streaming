@@ -14,7 +14,7 @@ from __future__ import annotations
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
-from smplatform.rules.schema import GoldConfig
+from smbatch.rules.schema import GoldConfig
 
 DEPOSIT_COLUMNS = (
     "address",

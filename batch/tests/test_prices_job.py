@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from deltalake import DeltaTable
 
-from smplatform.batch.prices.job import build_price_rows, write_prices
-from smplatform.ingest.prices import PriceTable
+from smbatch.ingest.prices import PriceTable
+from smbatch.prices.job import build_price_rows, write_prices
 
 SERIES = {
     "ETH": {"2026-10-01": 2500.0, "2026-10-04": 2600.0},  # thiếu 02, 03 ⇒ forward-fill

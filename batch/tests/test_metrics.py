@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from prometheus_client import generate_latest
 
-from smplatform.ingest.metrics import IngestMetrics
+from smbatch.ingest.metrics import IngestMetrics
 
 
 def _text(metrics: IngestMetrics) -> str:

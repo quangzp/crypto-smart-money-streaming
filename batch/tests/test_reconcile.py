@@ -13,8 +13,8 @@ from decimal import Decimal
 import pyarrow as pa
 from deltalake import write_deltalake
 
-from smplatform.batch.gold.reconcile import reconcile, silver_through_ts
-from smplatform.serve.store import ALERTS, NETFLOW, ensure_store, upsert_rows
+from smbatch.gold.reconcile import reconcile, silver_through_ts
+from smbatch.serve.store import ALERTS, NETFLOW, ensure_store, upsert_rows
 
 THROUGH = 1_000
 WINDOW = 600

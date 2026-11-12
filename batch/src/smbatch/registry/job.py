@@ -15,7 +15,8 @@ Mốc đổi nhãn theo **event-time**: deposit dùng thời điểm đạt ngư
 và chỉ ghi khi nội dung đổi — stream nạp lại theo version Delta (T3.1) không bị đánh thức thừa.
 
 Chạy riêng:
-    python -m smplatform.batch.registry.job --silver-uri data/silver/transfers --gold-uri data/gold
+    python -m smbatch.registry.job --silver-uri data/lake/batch/silver/transfers \
+        --gold-uri data/lake/batch/gold
 (``batch.gold.job`` tự làm mới registry trước khi tính gold.)
 """
 
@@ -30,8 +31,8 @@ from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from smplatform.batch.registry.heuristic import deposit_labels
-from smplatform.rules.schema import (
+from smbatch.registry.heuristic import deposit_labels
+from smbatch.rules.schema import (
     G_LABEL_REGISTRY_SCHEMA,
     GoldConfig,
     Label,
@@ -39,7 +40,7 @@ from smplatform.rules.schema import (
     load_manual_labels,
     load_registry,
 )
-from smplatform.spark import to_spark_uri
+from smbatch.spark import to_spark_uri
 
 REGISTRY_TABLE = "label_registry"
 VERSIONED = ("entity_key", "entity_name", "entity_type", "label_source")
@@ -170,12 +171,12 @@ def refresh_registry(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="smplatform.batch.registry.job", description="Label registry v2 (SCD2)"
+        prog="smbatch.registry.job", description="Label registry v2 (SCD2)"
     )
     parser.add_argument(
-        "--silver-uri", default=os.environ.get("SILVER_URI", "data/silver/transfers")
+        "--silver-uri", default=os.environ.get("SILVER_URI", "data/lake/batch/silver/transfers")
     )
-    parser.add_argument("--gold-uri", default=os.environ.get("GOLD_URI", "data/gold"))
+    parser.add_argument("--gold-uri", default=os.environ.get("GOLD_URI", "data/lake/batch/gold"))
     parser.add_argument("--registry", default=os.environ.get("SEED_ADDRESSES"))
     parser.add_argument("--manual-labels", default=os.environ.get("MANUAL_LABELS"))
     parser.add_argument("--config", default=os.environ.get("GOLD_CONFIG"))
@@ -184,7 +185,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    from smplatform.spark import build_spark_session
+    from smbatch.spark import build_spark_session
 
     spark = build_spark_session("sm-label-registry")
     try:

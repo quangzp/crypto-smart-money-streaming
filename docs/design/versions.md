@@ -55,11 +55,11 @@ dependency từ đó phải qua review cả team.
 
 | Thành phần | Pin | Nơi khai báo |
 |---|---|---|
-| pyspark | `>=3.5.1,<3.6` (dev build thực tế 3.5.9) | `platform/pyproject.toml` extras `spark` + `dev` |
-| delta-spark | `>=3.2,<3.3` (3.2.1) | như trên |
+| pyspark | `>=3.5.3,<3.6` (dev build thực tế 3.5.9; Delta 3.3 cần ≥3.5.3) | `batch/pyproject.toml` extras `spark` + `dev` |
+| delta-spark | `==3.3.2` (2026-11-12, thống nhất với nhánh Real-time; trước đó 3.2.1) | như trên |
 | Java (dev host) | 11.0.0.2 (JAVA_HOME sẵn có) — Spark 3.5 hỗ trợ 8/11/17 | cluster image sẽ dùng 17 |
-| winutils/hadoop.dll | cdarlint hadoop-3.3.6 → `~/.smplatform/hadoop-3.3.6` | chỉ Windows dev (`scripts/setup-spark-windows.ps1`) |
-| delta jars local | Maven Central → `~/.smplatform/delta-jars` (SPARK_DELTA_JARS) | chỉ Windows dev; CI/cluster resolve qua `configure_spark_with_delta_pip` (Maven) |
+| winutils/hadoop.dll | cdarlint hadoop-3.3.6 → `~/.smbatch/hadoop-3.3.6` | chỉ Windows dev (`scripts/setup-spark-windows.ps1`) |
+| delta jars local | Maven Central → `~/.smbatch/delta-jars` (SPARK_DELTA_JARS) | chỉ Windows dev; CI/cluster resolve qua `configure_spark_with_delta_pip` (Maven) |
 
 - Catalog class Delta 3.x: `spark.sql.catalog.spark_catalog =
   org.apache.spark.sql.delta.catalog.DeltaCatalog` (class cũ
@@ -67,7 +67,7 @@ dependency từ đó phải qua review cả team.
 - Protocol tương thích 2 chiều với delta-rs 1.6.6 — đã test: silver (Spark
   ghi) đọc bằng delta-rs, bronze (delta-rs ghi) đọc bằng Spark (T2.3).
 - hadoop-aws (checkpoint `s3a://` thật) thêm tại CP1 khi chạy trên MinIO;
-  `s3://` → `s3a://` chuẩn hóa sẵn trong `smplatform.spark`.
+  `s3://` → `s3a://` chuẩn hóa sẵn trong `smbatch.spark`.
 
 ## 5. CI (`.github/workflows/ci.yml`)
 
@@ -77,8 +77,8 @@ dependency từ đó phải qua review cả team.
 | `actions/setup-python` | v5 |
 | `python-version` | "3.12" |
 | lint job | `pip install "ruff==0.14.8"` + `ruff check .` + `ruff format --check .` |
-| test jobs | pytest trong `simulator/` và `platform/` |
-| docker job | build `platform/Dockerfile` |
+| test jobs | pytest trong `simulator/` và `batch/` |
+| docker job | build `batch/Dockerfile` |
 
 ## 6. Monitoring stack (chốt tại T2.5, 2026-10-13) — *tích hợp cuối cùng, sau K8s (T4.8)*
 
@@ -110,7 +110,7 @@ File: `docker-compose.dev.yml` · runbook: `docs/design/local-run.md`. Chỉ sta
 | minio | `bitnamilegacy/minio:2025.7.23-debian-12-r3` | platform | MinIO 2025.7.23 — `minio/minio` upstream đã gỡ khỏi Docker Hub/quay nên dùng catalog `bitnamilegacy` (như K8s CP1); data `/bitnami/minio/data` |
 | minio-init | `bitnamilegacy/minio-client:2025.7.21-debian-12-r2` | platform | bucket `raw`, `bronze`, `silver`, `gold` |
 | postgres | `postgres:17.4-alpine` | platform | db `smart_money` |
-| spark-job | `smplatform:0.1.0-spark` (build `platform/Dockerfile.spark` — base `python:3.12-slim-bookworm` + `default-jre-headless` = OpenJDK 17) | jobs | job Spark silver / registry + gold, `s3a` qua `hadoop-aws:3.3.4`; cùng image cho K8s (T4.0b) |
+| spark-job | `smbatch:0.1.0-spark` (build `batch/Dockerfile.spark` — base `python:3.12-slim-bookworm` + `default-jre-headless` = OpenJDK 17) | jobs | job Spark silver / registry + gold, `s3a` qua `hadoop-aws:3.3.4`; cùng image cho K8s (T4.0b) |
 
 Kafka/MinIO/Postgres cùng version app với chart §2 → hành vi khớp khi lên K8s.
 

@@ -11,7 +11,7 @@ Ghi đè nguyên khối (delta-rs, không cần JVM) và **chỉ ghi khi nội d
 này rồi dựng lại silver.
 
 Chạy:
-    python -m smplatform.batch.prices.job --prices-uri s3://gold/prices_daily --days 90
+    python -m smbatch.prices.job --prices-uri s3://lakehouse/lake/batch/gold/prices_daily --days 90
 """
 
 from __future__ import annotations
@@ -25,11 +25,11 @@ from datetime import UTC, date, datetime, timedelta
 import pyarrow as pa
 from deltalake import DeltaTable, write_deltalake
 
-from smplatform.ingest.bronze import storage_options_from_env
-from smplatform.ingest.prices import DEFAULT_CACHE, PriceTable, fetch_daily_prices
-from smplatform.rules.quality import TOKEN_WHITELIST
+from smbatch.ingest.bronze import storage_options_from_env
+from smbatch.ingest.prices import DEFAULT_CACHE, PriceTable, fetch_daily_prices
+from smbatch.rules.quality import TOKEN_WHITELIST
 
-DEFAULT_PRICES_URI = "data/gold/prices_daily"
+DEFAULT_PRICES_URI = "data/lake/batch/gold/prices_daily"
 PRICES_ARROW_SCHEMA = pa.schema(
     [("token_symbol", pa.string()), ("date", pa.string()), ("price_usd", pa.float64())]
 )

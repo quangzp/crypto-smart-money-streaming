@@ -1,7 +1,7 @@
 """CLI Batch ingest (landing → raw zone) — luồng Batching (T3.0b).
 
 Chạy (host, local — MinIO + Postgres từ ``docker-compose.dev.yml``):
-    python -m smplatform.ingest.batch_ingest_cli --start-block 26181379 --once
+    python -m smbatch.ingest.batch_ingest_cli --start-block 26181379 --once
 
 Cấu hình qua CLI hoặc env (12-factor): ``API_BASE_URL``, ``BATCH_CONFIRMATIONS`` (N, mặc
 định 2), ``BATCH_RANGE_BLOCKS`` (kích thước dải, mặc định 1000), ``BATCH_STREAM`` (tên
@@ -18,12 +18,12 @@ import os
 import sys
 import time
 
-from smplatform.ingest.api import DataApiClient
-from smplatform.ingest.batch_ingest import BatchIngestWorker
-from smplatform.ingest.metrics import IngestMetrics, start_metrics_server
-from smplatform.ingest.ranges import PostgresRangeStore
-from smplatform.ingest.rawzone import RawZone
-from smplatform.postgres import connect
+from smbatch.ingest.api import DataApiClient
+from smbatch.ingest.batch_ingest import BatchIngestWorker
+from smbatch.ingest.metrics import IngestMetrics, start_metrics_server
+from smbatch.ingest.ranges import PostgresRangeStore
+from smbatch.ingest.rawzone import RawZone
+from smbatch.postgres import connect
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--api-base-url", default=os.environ.get("API_BASE_URL", "http://localhost:8000")
     )
-    parser.add_argument("--raw-uri", default=os.environ.get("RAW_ZONE_URI", "data/raw"))
+    parser.add_argument("--raw-uri", default=os.environ.get("RAW_ZONE_URI", "data/lake/batch/raw"))
     parser.add_argument(
         "--start-block",
         type=int,

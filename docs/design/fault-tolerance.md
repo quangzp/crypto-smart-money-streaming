@@ -2,7 +2,7 @@
 
 > Tạo 2026-10-15. Rà soát thiết kế (`architecture.md` §3/§10, `boundary-contract.md` v3.1,
 > `ingestion.md`, `streaming.md`, `gold.md`, `tasks/plan.md`) đối chiếu với code hiện có
-> (`platform/src/smplatform/`, `docker-compose.dev.yml`). Phục vụ rubric #11 (Fault Tolerance),
+> (`batch/src/smbatch/`, `docker-compose.dev.yml`). Phục vụ rubric #11 (Fault Tolerance),
 > #5 (retry/circuit breaker), #8 (scaling dưới tải).
 >
 > **Trạng thái:** mọi số RPO/RTO ở §6 là **mục tiêu đề xuất, chưa đo**. Các lỗ hổng ở §5 chưa sửa.

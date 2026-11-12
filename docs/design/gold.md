@@ -2,8 +2,8 @@
 
 > Thiết kế layer gold theo `plan.md` (T2.4, T3.1–T3.3, T4.6–T4.7), `BUSINESS.md` §3–§4/§7,
 > `architecture.md` §3/§9.2/§10. Quyết định ở §6. Code hiện có:
-> `platform/src/smplatform/rules/` (rule + schema + config, dùng chung 2 luồng) ·
-> `platform/src/smplatform/batch/gold/` (T2.4 — batch job + GE suite).
+> `batch/src/smbatch/rules/` (rule + schema + config, dùng chung 2 luồng) ·
+> `batch/src/smbatch/gold/` (T2.4 — batch job + GE suite).
 >
 > **Cập nhật 2026-10-14:** gold là đầu ra **duy nhất của luồng Batching** — chỉ batch ghi;
 > stream **không ghi** gold và **chỉ đọc** nhóm bảng tham chiếu (§1B). Bản `provisional`
@@ -23,7 +23,7 @@ silver ─► Spark batch ─► GOLD ─┬─► (A) Kết quả final ──�
                                └─► (C) Phân tích ──────► Postgres + báo cáo   [bài toán 3 — làm sau]
 ```
 
-| Bảng (`s3://gold/…`) | Nhóm | Batch ghi | Stream đọc | Postgres nhận | Task |
+| Bảng (`s3://lakehouse/lake/batch/gold/…`) | Nhóm | Batch ghi | Stream đọc | Postgres nhận | Task |
 |---|---|---|---|---|---|
 | `alerts` | A | ✓ | ✗ | ✓ `final` / `retracted` | T2.4 → T3.3c |
 | `netflow`, `netflow_by_token` | A | ✓ | ✗ | ✓ `final` / `retracted` | T2.4 → T3.3c |
@@ -122,7 +122,7 @@ Nguồn đích: toàn bộ ví đã gán nhãn trong eth-labels (tái dùng logi
 > (`config/seed_addresses.yaml`, `label_source = seed` — đứng chỗ `eth-labels`) + **nhãn tay**
 > (`config/manual_labels.yaml`, ưu tiên cao nhất; thiếu nhãn thì bổ sung ở đây — nguồn sẵn có: seed v1
 > 170 ví ở commit `e8b67f1`). Thay bằng eth-labels sau. Bảng lưu tại `<gold-uri>/label_registry`, do
-> `batch.gold.job` làm mới trước khi tính gold (hoặc chạy riêng `python -m smplatform.batch.registry.job`).
+> `batch.gold.job` làm mới trước khi tính gold (hoặc chạy riêng `python -m smbatch.registry.job`).
 
 | cột | ghi chú |
 |---|---|
@@ -294,7 +294,7 @@ Nguồn sự thật: `config/expected_outputs.json` (T1.5). Test đọc trực t
 
 ## 5. Bố cục lưu trữ
 
-`s3://gold/` (MinIO, Delta): `alerts` (partition `date`) · `netflow` · `netflow_by_token` ·
+`s3://lakehouse/lake/batch/gold/` (MinIO, Delta): `alerts` (partition `date`) · `netflow` · `netflow_by_token` ·
 `label_registry` · `prices_daily` · `baseline` · *(sau)* `prices` · `alpha` · `threshold_sweep`. Đường dẫn
 `label_registry`/`baseline`/`prices`/`alpha` chốt khi code T3.3a/T3.3b/T4.6/T4.7.
 

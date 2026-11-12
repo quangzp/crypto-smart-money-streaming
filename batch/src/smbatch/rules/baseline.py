@@ -18,7 +18,7 @@ from __future__ import annotations
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
-from smplatform.rules.schema import GoldConfig
+from smbatch.rules.schema import GoldConfig
 
 MAD_TO_SIGMA = 1.4826
 SECONDS_PER_DAY = 86_400

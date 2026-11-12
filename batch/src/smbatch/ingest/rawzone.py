@@ -1,7 +1,8 @@
 """Raw zone — lưu response Data API thô (gzip JSON), bước landing của batch ingest.
 
 Mục đích: dựng lại bronze khi loader/luật đổi mà không phụ thuộc nguồn; audit
-(mỗi file = 1 lần fetch). Root là thư mục local (dev/test) hoặc ``s3://raw`` (MinIO,
+(mỗi file = 1 lần fetch). Root là thư mục local (dev/test) hoặc\
+`s3://lakehouse/lake/batch/raw` (MinIO,
 cấu hình bằng cùng biến ``MINIO_*`` với bronze).
 
 Layout batch ingest (T3.0b, deterministic — fetch lại cùng trang ghi đè cùng file,
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from pyarrow import fs as pafs
 
-DEFAULT_ROOT = os.environ.get("RAW_ZONE_DIR", "data/raw")
+DEFAULT_ROOT = os.environ.get("RAW_ZONE_DIR", "data/lake/batch/raw")
 
 
 def _s3_filesystem(env: Mapping[str, str] | None = None) -> pafs.S3FileSystem:

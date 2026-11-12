@@ -10,13 +10,13 @@ import pyarrow as pa
 import pytest
 from deltalake import write_deltalake
 
-from smplatform.batch.gold.publish import publish_gold
-from smplatform.rules.schema import (
+from smbatch.gold.publish import publish_gold
+from smbatch.rules.schema import (
     G_ALERTS_SCHEMA,
     G_NETFLOW_BY_TOKEN_SCHEMA,
     G_NETFLOW_SCHEMA,
 )
-from smplatform.serve.store import (
+from smbatch.serve.store import (
     ALERTS,
     NETFLOW,
     NETFLOW_BY_TOKEN,
@@ -245,7 +245,7 @@ def test_publish_skips_missing_gold_tables(pg, tmp_path) -> None:
 
 @pytest.mark.parametrize("table", [ALERTS, NETFLOW, NETFLOW_BY_TOKEN])
 def test_upsert_sql_guards_downgrade(table) -> None:
-    from smplatform.serve.store import upsert_sql
+    from smbatch.serve.store import upsert_sql
 
     sql = upsert_sql(table)
     assert "signal_state = 'provisional' OR EXCLUDED.signal_state <> 'provisional'" in sql

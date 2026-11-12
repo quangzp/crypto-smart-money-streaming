@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from smplatform.ingest.prices import PriceTable
-from smplatform.rules.quality import PRICES_SCHEMA, SILVER_SCHEMA, classify, parse_raw
+from smbatch.ingest.prices import PriceTable
+from smbatch.rules.quality import PRICES_SCHEMA, SILVER_SCHEMA, classify, parse_raw
 
 FIXTURES = Path(__file__).parent / "fixtures" / "transfer_raw"
 

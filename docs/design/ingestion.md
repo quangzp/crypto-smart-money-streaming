@@ -1,6 +1,6 @@
 # Ingestion Design — Backfill + Batch ingest (T2.1, T3.0b)
 
-> Code: `simulator/src/simulator/backfill/` (Bài 1) · `platform/src/smplatform/ingest/` (Bài 2).
+> Code: `simulator/src/simulator/backfill/` (Bài 1) · `batch/src/smbatch/ingest/` (Bài 2).
 > Hợp đồng biên giới: `boundary-contract.md` v2.0. Cập nhật: 2026-10-10.
 >
 > **2026-10-15:** poller REST v1 đã **gỡ**, thay bằng **batch ingest** `/v3/transfers` tới `head − N` →
@@ -19,7 +19,7 @@ Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canon
                                                               │ HTTP GET /v3/head · /v3/transfers (khoảng block, cursor)
                                                               ▼
         Batch ingest (landing): target = head − N → claim dải block (lease Postgres)
-          ├─ raw zone (gzip JSON, s3://raw/transfers_v3/…)  — response gốc, ghi đè khi fetch lại
+          ├─ raw zone (gzip JSON, s3://lakehouse/lake/batch/raw/transfers_v3/…)  — response gốc, ghi đè khi fetch lại
           └─ complete dải SAU khi ghi xong mọi trang (at-least-once) — Kafka KHÔNG tham gia
                           │ (dải `done` trong Postgres)
                           ▼
@@ -47,7 +47,7 @@ Etherscan V2 API ──(pace ≤5 req/s, tenacity, resume)──► SQLite canon
 - **Seed mirror**: CLI mirror `config/seed_addresses.yaml` vào bảng `seed_addresses`
   (mock Data API validate address theo bảng này).
 
-## 3. Batch ingest (Bài 2) — `smplatform.ingest` (T3.0b, thay poller từ 2026-10-15)
+## 3. Batch ingest (Bài 2) — `smbatch.ingest` (T3.0b, thay poller từ 2026-10-15)
 
 Đường **chính xác** (AD9): kéo dữ liệu đã chốt, ghi thẳng vào lakehouse, **không qua Kafka**.
 Poller v1 (kéo theo ví qua `/v1`) đã gỡ — so với batch ingest trên cùng cửa sổ 25,722,000–25,723,498
@@ -84,7 +84,7 @@ của block dày hơn `limit`).
   Dựng lại bronze: `--bronze-uri` mới, hoặc xoá dòng `bronze_loads` của stream + bảng bronze rồi chạy lại.
 - **Raw zone** (`rawzone.py`): response gốc gzip, đường dẫn **deterministic**
   `transfers_v3/{from}-{to}/page-{n:05d}.json.gz` → fetch lại ghi đè cùng file (không sinh file thừa); root là
-  thư mục local hoặc `s3://raw` (MinIO, qua `pyarrow.fs`, cùng biến `MINIO_*` với bronze).
+  thư mục local hoặc `s3://lakehouse/lake/batch/raw` (MinIO, qua `pyarrow.fs`, cùng biến `MINIO_*` với bronze).
 - **Giá** (`prices.py`): Binance Spot API `GET /api/v3/klines` (`interval=1d`,
   public, không cần API key) — giá ngày = **close** của nến daily (nến 1d mở 00:00
   UTC, khớp ngày UTC của `block_time`). Map whitelist: ETH→`ETHUSDT`, WBTC→`BTCUSDT`
@@ -97,7 +97,7 @@ của block dày hơn `limit`).
   Base đổi qua env `BINANCE_API_BASE`; `api.binance.com` trả 451 (chặn theo vùng) →
   tự chuyển sang mirror market data `data-api.binance.vision`. Retry backoff chỉ với
   lỗi transport/429/5xx — 418 không retry.
-- **Bronze** (`bronze.py` từ T1.6, schema v2 từ T3.0g): append-only Delta trên MinIO `s3://bronze/transfers`,
+- **Bronze** (`bronze.py` từ T1.6, schema v2 từ T3.0g): append-only Delta trên MinIO `s3://lakehouse/lake/batch/bronze/transfers`,
   partition `date` (UTC của block_time). Đọc lại bằng cả delta-rs lẫn Spark; là **nguồn của silver** (streaming.md).
 - **Kafka** (`sink.py`): `kafka-python` idempotent producer, `acks=all` — chỉ còn dùng cho **listener
   real-time** (T3.0d, luồng Real-time). Batch ingest không đụng Kafka.
@@ -131,7 +131,7 @@ của block dày hơn `limit`).
   lịch sử ví hyper-active (VD Binance 7 `0xbe0eb53f…` chỉ trả 3 records/window).
   → Đúng Risk #2 trong plan.md; cần team quyết: mở rộng seed list theo ví đang hoạt
   động / hạ kỳ vọng xuống "dataset span ≥8 tuần" (đã đạt: 63.2 ngày).
-- Poller in-cluster (Deployment `smart-money/poller`, image `smplatform:0.1.0`):
+- Poller in-cluster (Deployment `smart-money/poller`, image `smbatch:0.1.0`):
   pass ~1-3s/170 address, produce vào Kafka 12 partitions, bronze ghi được đọc lại
   qua delta-rs (3,384+ rows, top value_usd $34.1M USDC), DLQ bắt đúng 3 bản ghi lỗi
   schema kèm lý do (row null từ race trước fix + amount=0).
@@ -146,8 +146,8 @@ uvicorn simulator.server.app:data_app --host 0.0.0.0 --port 8000
 
 # Bài 2 (local): xem docs/design/local-run.md §3.3
 # Bài 2 (cluster, Phase 4 — manifest khôi phục từ commit 9dffb0f):
-docker build -f platform/Dockerfile -t smplatform:0.1.0 .
-kind load docker-image smplatform:0.1.0 --name smart-money
+docker build -f batch/Dockerfile -t smbatch:0.1.0 .
+kind load docker-image smbatch:0.1.0 --name smart-money
 kubectl apply -f infra/k8s/poller-data-pvc.yaml -f infra/k8s/poller-deployment.yaml
 ```
 
