@@ -11,4 +11,4 @@ COPY batch/ batch/
 
 RUN pip install --no-cache-dir ./batch && rm -rf /app/batch
 
-CMD ["python", "-c", "import smbatch, smbatch.gold.reconcile; print('smbatch image ok')"]
+CMD ["python", "-c", "import smbatch.ingest.batch_ingest_cli, smbatch.ingest.bronze_loader_cli, smbatch.gold.publish; print('smbatch image ok')"]
