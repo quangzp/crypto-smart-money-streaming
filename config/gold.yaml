@@ -1,0 +1,26 @@
+# Gold config (T2.4, AD8) — mọi ngưỡng nghiệp vụ đọc từ đây, không hard-code.
+alerts:
+  threshold_usd: 1000000        # rule Problem 1: FUND_MM -> CEX >= nguong nay moi alert
+  absolute_critical_usd: 5000000  # severity CRITICAL khi value_usd >= moc nay (AD8-2)
+  z_critical: 3.0               # ... hoac z-score >= moc nay (adaptive, WS4)
+netflow:
+  window_minutes: 10            # Delta t — BUSINESS.md 4.2
+  step_minutes: 1               # buoc truot
+registry:
+  # Heuristic deposit address (T3.3a, gold.md §1B.1): ví không nhãn chuyển tiếp vào hot wallet
+  # của MỘT sàn >= deposit_min_forwards lần trong deposit_window_hours giờ => nhãn CEX của sàn đó.
+  # Giá trị tạm chọn (2026-10-15) để luồng chạy được; hiệu chỉnh khi có eth-labels + sample tay.
+  deposit_min_forwards: 3       # N
+  deposit_window_hours: 24      # T
+baseline:
+  # Ngưỡng động z-score (T3.3b, gold.md §1B.2): median/MAD tổng USD FUND_MM -> CEX theo giờ-trong-ngày
+  # per entity, tính trên baseline.window_days ngày gần nhất. Entity-giờ có ít hơn min_sample_days ngày
+  # dữ liệu ⇒ không phát z_score (null ⇒ severity chỉ theo băng tuyệt đối). Giá trị tạm chọn 2026-10-16.
+  window_days: 60
+  min_sample_days: 7
+quality:
+  # Giám sát silver (T3.4, fault-tolerance.md G4): cảnh báo, không dừng job (gốc còn ở bronze + raw).
+  quarantine_max_ratio: 0.05         # tổng quarantine / (silver + quarantine) của một micro-batch
+  quarantine_reason_max_ratio: 0.02  # riêng một lý do (vd. unexpected_field = nguồn đổi schema)
+  quarantine_min_records: 100        # batch nhỏ hơn bỏ qua (nhiễu)
+  late_allowed_hours: 24             # block_time cũ hơn max đã có ở silver quá mức này = dữ liệu muộn

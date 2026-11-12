@@ -170,7 +170,6 @@ def dump_totals(alerts: DataFrame) -> DataFrame:
 
 
 def wallet_legs(enriched: DataFrame) -> DataFrame:
-
     def side(me: str, other: str, direction: str) -> DataFrame:
         o = "to" if other == "to_address" else "from"
         return enriched.select(

@@ -1,0 +1,9 @@
+# Nhãn tay (label_source = manual) — ưu tiên cao nhất trong label registry (T3.3a, gold.md §1B.1).
+# Giai đoạn tới phase K8s: registry chỉ dùng dữ liệu seed (config/seed_addresses.yaml); thiếu nhãn
+# nào thì bổ sung ở đây (cùng shape với seed list), sau này thay bằng eth-labels.
+# Ví dụ:
+#   - address: "0x…"
+#     entity_name: "Binance 7"
+#     entity_type: CEX          # FUND_MM | CEX | OTHER
+#     source_label: "manual"
+addresses: []

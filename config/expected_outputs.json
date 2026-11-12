@@ -1,0 +1,133 @@
+{
+  "schema_version": "v2",
+  "seed": 42,
+  "start_block": 26181892,
+  "time_anchor": {
+    "block_number": 26181379,
+    "block_time": 1791868103
+  },
+  "scenarios": [
+    {
+      "scenario_id": "dump_direct",
+      "expected_flag": "ALERT",
+      "transfers": [
+        {
+          "tx_hash": "0x2352ef1d8dd1b31553e69fe0a5f8a815e20b7c4b2d653af211ce2dca5f7f4020",
+          "log_index": 0,
+          "expectation": "ALERT"
+        }
+      ]
+    },
+    {
+      "scenario_id": "internal_transfer",
+      "expected_flag": "MUST_FILTER",
+      "transfers": [
+        {
+          "tx_hash": "0x934bc10302e63327c38f92935947df87e251071fbab7310449fab2fcc2c25f38",
+          "log_index": 0,
+          "expectation": "MUST_FILTER"
+        }
+      ]
+    },
+    {
+      "scenario_id": "dump_via_intermediary",
+      "expected_flag": "ALERT",
+      "transfers": [
+        {
+          "tx_hash": "0x598a1d09bdead56bc248f6fa6d68a333c026e9f5316e7fc98f2602afacd26ddd",
+          "log_index": 0,
+          "expectation": "DEPOSIT_HISTORY"
+        },
+        {
+          "tx_hash": "0x6b48e833d66960b8319837a5611814cb9f8167c07e4fd63d31fcb6c8298aa62c",
+          "log_index": 0,
+          "expectation": "DEPOSIT_HISTORY"
+        },
+        {
+          "tx_hash": "0xabc9c98649112d7707af14b7b0621780126f06f47f4bde123974c5d2075ecded",
+          "log_index": 0,
+          "expectation": "DEPOSIT_HISTORY"
+        },
+        {
+          "tx_hash": "0xadb82e193410be1d166173bc8b85fcab88e8691822b9687ab98188a7dcbf54c3",
+          "log_index": 0,
+          "expectation": "DEPOSIT_HISTORY"
+        },
+        {
+          "tx_hash": "0x95c7ae2d099d89241f0f8b742f8fe21ee8222e9ab4ba595f7e612d66da63b6e6",
+          "log_index": 0,
+          "expectation": "DEPOSIT_HISTORY"
+        },
+        {
+          "tx_hash": "0x156a13cc393e6c7243eb18837c043e7df5c928180dccfe0caf60c527522e9c47",
+          "log_index": 0,
+          "expectation": "DEPOSIT_HISTORY"
+        },
+        {
+          "tx_hash": "0xd9e2aaa6244f19016b57c489ed0cd9305a76b04b1683272c906b22e8075ddb19",
+          "log_index": 0,
+          "expectation": "DEPOSIT_HISTORY"
+        },
+        {
+          "tx_hash": "0xe21c4199347859a6ee4726e87025fd14136780a05d9294d9b9039acc8249d611",
+          "log_index": 0,
+          "expectation": "DEPOSIT_HISTORY"
+        },
+        {
+          "tx_hash": "0xada48946c77cb4e6d11b5b7b0b7bc2b9e2afd7741da17d5bc14c651a1ff13a42",
+          "log_index": 0,
+          "expectation": "ALERT"
+        },
+        {
+          "tx_hash": "0x09816ca030747aa230e3710e00c2d8a7c9b33bd748931772d11b3a094979b819",
+          "log_index": 0,
+          "expectation": "NO_ALERT"
+        }
+      ]
+    },
+    {
+      "scenario_id": "mixed_flow",
+      "expected_flag": "NETFLOW",
+      "transfers": [
+        {
+          "tx_hash": "0xac4f7b8041f2360fe61fa96f4ea318ae9d18eee1af157c7b1c91410885a521e3",
+          "log_index": 0,
+          "expectation": "NETFLOW_IN"
+        },
+        {
+          "tx_hash": "0xf60c86cc3c50942a3c28916ef2c71ae07110eb8a16d2f6f59a4bed52692af129",
+          "log_index": 0,
+          "expectation": "NETFLOW_OUT"
+        },
+        {
+          "tx_hash": "0x04bd255451e6b8e13caf3762bd36fd9064b247e074494a585d2533c0eba21e1e",
+          "log_index": 0,
+          "expectation": "NETFLOW_IN"
+        },
+        {
+          "tx_hash": "0x5cd03fafba4a3296ac06a4bbc60592f8bf971dce0d5991111cd69a02fe479055",
+          "log_index": 0,
+          "expectation": "NETFLOW_OUT"
+        }
+      ],
+      "netflow_windows": [
+        {
+          "window_index": 1,
+          "from_block_time": 1791877859,
+          "to_block_time": 1791878458,
+          "inflow_usd": 2000000,
+          "outflow_usd": 500000,
+          "netflow_usd": 1500000
+        },
+        {
+          "window_index": 2,
+          "from_block_time": 1791878459,
+          "to_block_time": 1791879058,
+          "inflow_usd": 300000,
+          "outflow_usd": 1500000,
+          "netflow_usd": -1200000
+        }
+      ]
+    }
+  ]
+}

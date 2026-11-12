@@ -19,6 +19,7 @@ class FakeEtherscan:
         blocks = list(range(start_block, LAST_BLOCK + 1))[(page - 1) * offset : page * offset]
         if not blocks:
             return {"status": "0", "message": "No transactions found", "result": []}
+        # data thật chỉ tồn tại đến LAST_BLOCK (mỗi block 1 entry)
         entries = [
             {
                 "hash": f"0x{block:064x}",
