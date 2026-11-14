@@ -13,7 +13,7 @@ tasks
 infra
 scripts
 tests
-platform/tests
+batch/tests
 *.md
 docker-compose.dev.yml
 .gitignore
@@ -23,3 +23,8 @@ platform/web/dist
 *.db
 .cache
 Doc
+# dữ liệu / tool local — không gửi vào build context
+simulator.db*
+data
+.claude
+.pgdev

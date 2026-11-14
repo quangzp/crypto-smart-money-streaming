@@ -29,6 +29,8 @@ CREATE INDEX IF NOT EXISTS idx_transfers_to_block
     ON transfers (to_address, block_number);
 CREATE INDEX IF NOT EXISTS idx_transfers_block
     ON transfers (block_number, log_index);
+CREATE INDEX IF NOT EXISTS idx_transfers_total_key
+    ON transfers (block_number, log_index, tx_hash);
 CREATE TABLE IF NOT EXISTS raw_etherscan (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     address      TEXT    NOT NULL,
@@ -140,12 +142,25 @@ def _copy_legacy_raw(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE raw_etherscan_v1")
 
 
-def upsert_transfers(conn: sqlite3.Connection, rows: list[dict]) -> int:
+def upsert_transfers(conn: sqlite3.Connection, rows: list[dict], update: bool = False) -> int:
+    """Ghi transfer theo PK (tx_hash, log_index); ``update=True`` ghi đè field của bản
+    ghi đã có (re-seed synthetic khi đổi ``block_time``), mặc định giữ bản cũ."""
     if not rows:
         return 0
+    on_conflict = (
+        """DO UPDATE SET
+            block_number = excluded.block_number, block_time = excluded.block_time,
+            from_address = excluded.from_address, to_address = excluded.to_address,
+            token_symbol = excluded.token_symbol, token_address = excluded.token_address,
+            amount_raw = excluded.amount_raw, decimals = excluded.decimals"""
+        if update
+        else "DO NOTHING"
+    )
     before = conn.total_changes
+    # ON CONFLICT mục tiêu (không dùng INSERT OR IGNORE) để CHECK whitelist token
+    # vẫn raise IntegrityError thay vì bị nuốt như một conflict.
     conn.executemany(
-        """
+        f"""
         INSERT INTO transfers (
             tx_hash, log_index, block_number, block_time,
             from_address, to_address, token_symbol, token_address,
@@ -155,7 +170,7 @@ def upsert_transfers(conn: sqlite3.Connection, rows: list[dict]) -> int:
             :from_address, :to_address, :token_symbol, :token_address,
             :amount_raw, :decimals
         )
-        ON CONFLICT(tx_hash, log_index) DO NOTHING
+        ON CONFLICT(tx_hash, log_index) {on_conflict}
         """,
         rows,
     )
@@ -262,6 +277,26 @@ def fetch_scenario_transfers(conn: sqlite3.Connection) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def real_time_anchor(conn: sqlite3.Connection, before_block: int) -> tuple[int, int] | None:
+    """Block thật (không thuộc kịch bản synthetic) lớn nhất ``< before_block`` cùng
+    ``block_time`` — neo thời gian cho synthetic (contract §3.5)."""
+    row = conn.execute(
+        """
+        SELECT t.block_number AS block, MIN(t.block_time) AS time
+        FROM transfers t
+        WHERE t.block_number = (
+            SELECT MAX(block_number) FROM transfers
+            WHERE block_number < :before
+              AND (tx_hash, log_index) NOT IN (SELECT tx_hash, log_index FROM scenario_transfers)
+        )
+        """,
+        {"before": before_block},
+    ).fetchone()
+    if row is None or row["block"] is None:
+        return None
+    return int(row["block"]), int(row["time"])
+
+
 def block_range(conn: sqlite3.Connection) -> tuple[int, int]:
     row = conn.execute(
         "SELECT MIN(block_number) AS lo, MAX(block_number) AS hi FROM transfers"
@@ -269,6 +304,57 @@ def block_range(conn: sqlite3.Connection) -> tuple[int, int]:
     lo = row["lo"] if row and row["lo"] is not None else 0
     hi = row["hi"] if row and row["hi"] is not None else 0
     return int(lo), int(hi)
+
+
+_TRANSFER_COLUMNS = """
+    tx_hash, log_index, block_number, block_time,
+    from_address, to_address, token_symbol, token_address,
+    amount_raw, decimals
+"""
+
+
+def block_time_of(conn: sqlite3.Connection, block_number: int) -> int | None:
+    row = conn.execute(
+        "SELECT MIN(block_time) AS t FROM transfers WHERE block_number = ?", (block_number,)
+    ).fetchone()
+    return int(row["t"]) if row and row["t"] is not None else None
+
+
+def fetch_whole_blocks(
+    conn: sqlite3.Connection,
+    from_block: int,
+    to_block: int,
+    min_rows: int,
+) -> list[dict]:
+    """Bản ghi của các block vật lý ``[from_block, to_block]``, ít nhất ``min_rows`` dòng
+    (nếu còn), luôn gồm **trọn** block cuối — cho phép sort lại trong từng block mà không
+    bỏ sót bản ghi (Data API v3, tx_hash phục vụ có thể khác tx_hash gốc)."""
+    rows = conn.execute(
+        f"""
+        SELECT {_TRANSFER_COLUMNS}
+        FROM transfers
+        WHERE block_number >= :from_block AND block_number <= :to_block
+        ORDER BY block_number ASC, log_index ASC, tx_hash ASC
+        LIMIT :limit
+        """,
+        {"from_block": from_block, "to_block": to_block, "limit": min_rows},
+    ).fetchall()
+    result = [dict(row) for row in rows]
+    if len(result) < min_rows or not result:
+        return result
+    last_block = result[-1]["block_number"]
+    tail = conn.execute(
+        f"""
+        SELECT {_TRANSFER_COLUMNS}
+        FROM transfers
+        WHERE block_number = :block
+        ORDER BY log_index ASC, tx_hash ASC
+        """,
+        {"block": last_block},
+    ).fetchall()
+    return [row for row in result if row["block_number"] != last_block] + [
+        dict(row) for row in tail
+    ]
 
 
 def fetch_transfers(

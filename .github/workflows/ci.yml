@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install ruff
-        run: python -m pip install --upgrade pip ruff
+        run: python -m pip install --upgrade pip "ruff==0.14.8"
       - name: Lint
         run: |
           ruff check .
@@ -81,3 +81,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build platform image
         run: docker build -f platform/Dockerfile -t smart-money/platform:ci .
+
+  # Test + image của luồng Batching (smbatch): .github/workflows/batch.yml

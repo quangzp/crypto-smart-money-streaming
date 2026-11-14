@@ -13,8 +13,9 @@ from tenacity import (
 
 from simulator.storage.sqlite import TOKEN_CONTRACTS, TOKEN_WHITELIST
 
+# Etherscan V1 bị ngừng (deprecated 2025) — V2 thêm `chainid`, giữ nguyên module/action/envelope.
 DEFAULT_BASE_URL = os.environ.get("ETHERSCAN_API_BASE", "https://api.etherscan.io/v2/api")
-CHAIN_ID = 1
+CHAIN_ID = int(os.environ.get("ETHERSCAN_CHAIN_ID", "1"))
 NO_DATA_MESSAGES = ("No transactions found", "No records found", "No token transfers found")
 
 
@@ -119,6 +120,19 @@ class EtherscanClient:
                 "sort": "asc",
             }
         )
+
+    def head_block(self) -> int:
+        """Block cao nhất hiện tại của chain (proxy eth_blockNumber)."""
+        self._bucket.wait()
+        payload_params = {
+            "chainid": CHAIN_ID,
+            "module": "proxy",
+            "action": "eth_blockNumber",
+            "apikey": self._api_key,
+        }
+        response = self._client.get(self._base_url, params=payload_params)
+        response.raise_for_status()
+        return int(response.json()["result"], 16)
 
 
 def transform_tx(entry: dict) -> dict | None:
