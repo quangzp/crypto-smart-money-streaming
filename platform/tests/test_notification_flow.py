@@ -13,17 +13,31 @@ from smplatform.processing.streaming import alert_relay
 
 def test_gold_row_to_discord_and_restart_dedup(tmp_path):
     """Cross-module flow; Kafka and Discord transports are simulated, not external."""
-    key, payload = alert_relay.row_to_kafka_record({
-        "tx_hash": "0x" + "d" * 64, "log_index": 2,
-        "ts": dt.datetime(2020, 1, 1), "_commit_timestamp": dt.datetime.now(dt.UTC),
-        "_commit_version": 4, "from_address": "0x" + "1" * 40,
-        "to_address": "0x" + "2" * 40, "from_entity": "Wintermute",
-        "to_entity": "Binance", "token": "ETH", "amount": 1500,
-        "value_usd": 4500000, "severity": "HIGH", "source_mode": "replay",
-    })
-    config = NotificationConfig(notification_mode="replay", notification_dry_run=False,
-                                discord_enabled=True, discord_channel_id="123",
-                                discord_bot_token="test-only")
+    key, payload = alert_relay.row_to_kafka_record(
+        {
+            "tx_hash": "0x" + "d" * 64,
+            "log_index": 2,
+            "ts": dt.datetime(2020, 1, 1),
+            "_commit_timestamp": dt.datetime.now(dt.UTC),
+            "_commit_version": 4,
+            "from_address": "0x" + "1" * 40,
+            "to_address": "0x" + "2" * 40,
+            "from_entity": "Wintermute",
+            "to_entity": "Binance",
+            "token": "ETH",
+            "amount": 1500,
+            "value_usd": 4500000,
+            "severity": "HIGH",
+            "source_mode": "replay",
+        }
+    )
+    config = NotificationConfig(
+        notification_mode="replay",
+        notification_dry_run=False,
+        discord_enabled=True,
+        discord_channel_id="123",
+        discord_bot_token="test-only",
+    )
     path = str(tmp_path / "ledger.sqlite3")
     requests = []
 
@@ -43,12 +57,17 @@ def test_gold_row_to_discord_and_restart_dedup(tmp_path):
             consumer = AlertConsumer(config, ledger, kafka_consumer=kafka)
             assert consumer.poll_and_process() == 1
             kafka.commit.assert_called_once_with(message, asynchronous=False)
-            worker = NotificationWorker(config, ledger=ledger, consumer=consumer,
-                discord_client=DiscordClient("test-only", client=client))
+            worker = NotificationWorker(
+                config,
+                ledger=ledger,
+                consumer=consumer,
+                discord_client=DiscordClient("test-only", client=client),
+            )
             worker.dispatch_batch()
         assert len(requests) == 1
         # Verify persistence using the model's canonical delivery key.
         from smplatform.core.alert_event import AlertEventV1
+
         event = AlertEventV1.model_validate_json(payload)
         records = ledger.get_record(event.delivery_key(config.environment, "123"))
         assert records.status == "sent"
@@ -57,10 +76,10 @@ def test_gold_row_to_discord_and_restart_dedup(tmp_path):
 
 def test_cli_disabled_send_exits_before_worker(monkeypatch):
     from smplatform.notifications import __main__ as cli
+
     worker = MagicMock()
     monkeypatch.setattr(cli, "NotificationWorker", worker)
-    assert cli.cmd_run(NotificationConfig(discord_enabled=False,
-                                          notification_dry_run=False)) == 1
+    assert cli.cmd_run(NotificationConfig(discord_enabled=False, notification_dry_run=False)) == 1
     worker.assert_not_called()
 
 

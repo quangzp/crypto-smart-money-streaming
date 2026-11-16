@@ -30,9 +30,7 @@ def evaluate_policy(
     # 2. USD threshold
     val_usd = float(event.value_usd)
     if val_usd < config.discord_min_usd:
-        return PolicyResult(
-            False, f"below_min_usd: {val_usd:.2f} < {config.discord_min_usd:.2f}"
-        )
+        return PolicyResult(False, f"below_min_usd: {val_usd:.2f} < {config.discord_min_usd:.2f}")
 
     # 3. Severity
     if event.severity not in config.discord_severities:
@@ -44,9 +42,7 @@ def evaluate_policy(
     if config.discord_tokens:
         allowed_tokens = {t.upper() for t in config.discord_tokens}
         if event.token.upper() not in allowed_tokens:
-            return PolicyResult(
-                False, f"token_not_allowed: {event.token} not in {allowed_tokens}"
-            )
+            return PolicyResult(False, f"token_not_allowed: {event.token} not in {allowed_tokens}")
 
     # 5. Entity filter
     if config.discord_entities:

@@ -1,4 +1,5 @@
 import datetime as dt
+
 from smplatform.core.alert_event import AlertEventV1
 from smplatform.notifications.config import NotificationConfig
 from smplatform.notifications.policy import evaluate_policy

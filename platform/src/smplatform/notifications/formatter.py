@@ -7,7 +7,7 @@ from smplatform.core.alert_event import AlertEventV1
 from smplatform.notifications.config import NotificationConfig
 
 COLOR_CRITICAL = 0xE74C3C  # Red
-COLOR_HIGH = 0xE67E22      # Orange/Gold
+COLOR_HIGH = 0xE67E22  # Orange/Gold
 
 
 def make_nonce(delivery_key: str) -> str:
@@ -22,9 +22,7 @@ def truncate_label(val: str | None, max_len: int = 64) -> str:
     return v[:max_len] if len(v) <= max_len else v[: max_len - 3] + "..."
 
 
-def format_discord_message(
-    event: AlertEventV1, config: NotificationConfig
-) -> tuple[dict, str]:
+def format_discord_message(event: AlertEventV1, config: NotificationConfig) -> tuple[dict, str]:
     """Format an AlertEventV1 into a Discord webhook/REST API message payload with embed."""
     delivery_key = event.delivery_key(config.environment, config.discord_channel_id)
     nonce = make_nonce(delivery_key)
@@ -56,8 +54,16 @@ def format_discord_message(
         usd_str = f"${event.value_usd}"
 
     # Safe address shortener
-    from_short = f"`{event.from_address[:6]}...{event.from_address[-4:]}`" if len(event.from_address) >= 10 else f"`{event.from_address}`"
-    to_short = f"`{event.to_address[:6]}...{event.to_address[-4:]}`" if len(event.to_address) >= 10 else f"`{event.to_address}`"
+    from_short = (
+        f"`{event.from_address[:6]}...{event.from_address[-4:]}`"
+        if len(event.from_address) >= 10
+        else f"`{event.from_address}`"
+    )
+    to_short = (
+        f"`{event.to_address[:6]}...{event.to_address[-4:]}`"
+        if len(event.to_address) >= 10
+        else f"`{event.to_address}`"
+    )
 
     fields = [
         {
@@ -93,17 +99,25 @@ def format_discord_message(
         base_url = config.dashboard_public_url.rstrip("/")
         links.append(f"[Xem trên Dashboard]({base_url}/alerts/{event.alert_id})")
 
-    fields.append({
-        "name": "🔗 Liên kết",
-        "value": " • ".join(links),
-        "inline": False,
-    })
+    fields.append(
+        {
+            "name": "🔗 Liên kết",
+            "value": " • ".join(links),
+            "inline": False,
+        }
+    )
 
-    footer_text = f"ID: {event.alert_id[:8]} • Chế độ: {event.source_mode.upper()} • Dataset: {event.dataset_id}"
+    footer_text = (
+        f"ID: {event.alert_id[:8]} • Chế độ: {event.source_mode.upper()} "
+        f"• Dataset: {event.dataset_id}"
+    )
 
     embed = {
         "title": "🚨 Cảnh báo Cá voi nạp sàn (Whale-to-Exchange)",
-        "description": "Phát hiện quỹ chuyển tài sản lên sàn giao dịch.\n*(Lưu ý: Quỹ nạp tài sản lên sàn, không đồng nghĩa giao dịch đã được bán ngay)*",
+        "description": (
+            "Phát hiện quỹ chuyển tài sản lên sàn giao dịch.\n"
+            "*(Lưu ý: Quỹ nạp tài sản lên sàn, không đồng nghĩa giao dịch đã được bán ngay)*"
+        ),
         "color": color,
         "fields": fields,
         "footer": {"text": footer_text},

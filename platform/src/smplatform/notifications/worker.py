@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import logging
@@ -40,9 +41,7 @@ class NotificationWorker:
     ) -> None:
         self.config = config
         self.ledger = ledger or DeliveryLedger(config.notification_ledger_path)
-        self.discord_client = discord_client or DiscordClient(
-            bot_token=config.discord_bot_token
-        )
+        self.discord_client = discord_client or DiscordClient(bot_token=config.discord_bot_token)
         self.consumer = consumer or AlertConsumer(config, self.ledger)
         self._dlq_producer = dlq_producer
 
@@ -102,7 +101,12 @@ class NotificationWorker:
             self.ledger.mark_sent(record.delivery_key, f"dry_run_{event.alert_id[:12]}")
             self.record_sent_timestamp()
             NOTIFICATIONS_SENT.labels(severity=event.severity).inc()
-            log.info("[DRY RUN] Đã mô phỏng gửi thành công alert: %s (%s $ %s)", event.alert_id[:8], event.severity, event.value_usd)
+            log.info(
+                "[DRY RUN] Đã mô phỏng gửi thành công alert: %s (%s $ %s)",
+                event.alert_id[:8],
+                event.severity,
+                event.value_usd,
+            )
             return
 
         # Live dispatch
@@ -116,15 +120,15 @@ class NotificationWorker:
             NOTIFICATIONS_SENT.labels(severity=event.severity).inc()
 
             # Measure latency
-            try:
+            with contextlib.suppress(Exception):
                 det_dt = dt.datetime.fromisoformat(event.detected_at.replace("Z", "+00:00"))
                 latency = (dt.datetime.now(dt.UTC) - det_dt).total_seconds()
                 if latency >= 0:
                     DELIVERY_LATENCY.observe(latency)
-            except Exception:
-                pass
 
-            log.info("Đã gửi thành công Discord alert %s (message ID: %s)", event.alert_id[:8], msg_id)
+            log.info(
+                "Đã gửi thành công Discord alert %s (message ID: %s)", event.alert_id[:8], msg_id
+            )
             return
 
         # 429 Rate limited
@@ -134,7 +138,9 @@ class NotificationWorker:
             RATE_LIMIT_WAIT.inc(retry_wait)
             NOTIFICATIONS_RETRIED.labels(status_code="429").inc()
             self.ledger.mark_retry(record.delivery_key, next_at, "Rate limited (429)")
-            log.warning("Rate limit từ Discord: hoãn lại alert %s đến %s", record.delivery_key, next_at)
+            log.warning(
+                "Rate limit từ Discord: hoãn lại alert %s đến %s", record.delivery_key, next_at
+            )
             time.sleep(min(retry_wait, 5.0))
             return
 
@@ -154,14 +160,20 @@ class NotificationWorker:
         if resp.status_code == 400:
             NOTIFICATIONS_DEAD.labels(reason="400_bad_request").inc()
             self.ledger.mark_dead(record.delivery_key, "400_bad_request", resp.error_message)
-            log.error("Discord từ chối payload (400) cho alert %s -> Chuyển vào DLQ", record.delivery_key)
+            log.error(
+                "Discord từ chối payload (400) cho alert %s -> Chuyển vào DLQ", record.delivery_key
+            )
             return
 
         # Uncertain timeout
         if resp.is_uncertain:
             NOTIFICATIONS_UNCERTAIN.inc()
-            self.ledger.mark_uncertain(record.delivery_key, resp.error_message or "Timeout / uncertain")
-            log.warning("Trạng thái uncertain cho alert %s: %s", record.delivery_key, resp.error_message)
+            self.ledger.mark_uncertain(
+                record.delivery_key, resp.error_message or "Timeout / uncertain"
+            )
+            log.warning(
+                "Trạng thái uncertain cho alert %s: %s", record.delivery_key, resp.error_message
+            )
             return
 
         # 5xx or connection error: exponential backoff
@@ -169,15 +181,25 @@ class NotificationWorker:
         if attempts >= 8:
             NOTIFICATIONS_DEAD.labels(reason="max_retries_exceeded").inc()
             self.ledger.mark_dead(record.delivery_key, "max_retries_exceeded", resp.error_message)
-            log.error("Vượt quá số lần thử lại (8) cho alert %s -> Đưa vào DLQ", record.delivery_key)
+            log.error(
+                "Vượt quá số lần thử lại (8) cho alert %s -> Đưa vào DLQ", record.delivery_key
+            )
             return
 
         # Backoff: 2s -> 4s -> 8s -> 16s... + jitter, cap 300s
-        backoff_sec = min(300.0, (2.0 ** attempts) + random.uniform(0.5, 2.0))
+        backoff_sec = min(300.0, (2.0**attempts) + random.uniform(0.5, 2.0))
         next_at = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=backoff_sec)
         NOTIFICATIONS_RETRIED.labels(status_code=str(resp.status_code)).inc()
-        self.ledger.mark_retry(record.delivery_key, next_at, resp.error_message or "Transient error")
-        log.info("Lỗi tạm thời (%d), thử lại alert %s lần %d vào %s", resp.status_code, record.delivery_key, attempts, next_at)
+        self.ledger.mark_retry(
+            record.delivery_key, next_at, resp.error_message or "Transient error"
+        )
+        log.info(
+            "Lỗi tạm thời (%d), thử lại alert %s lần %d vào %s",
+            resp.status_code,
+            record.delivery_key,
+            attempts,
+            next_at,
+        )
 
     def dispatch_batch(self, batch_size: int = 5) -> int:
         """Fetch and dispatch eligible pending alerts from ledger."""
@@ -185,7 +207,10 @@ class NotificationWorker:
             return 0
 
         if self.is_rate_limited_locally():
-            log.debug("Đạt giới hạn gửi cục bộ (%d msg/phút), chờ...", self.config.discord_max_messages_per_minute)
+            log.debug(
+                "Đạt giới hạn gửi cục bộ (%d msg/phút), chờ...",
+                self.config.discord_max_messages_per_minute,
+            )
             return 0
 
         pending_records = self.ledger.claim_pending_records(limit=batch_size)
@@ -212,14 +237,16 @@ class NotificationWorker:
         count = 0
         for entry in uncommitted:
             try:
-                dlq_payload = json.dumps({
-                    "delivery_key": entry.delivery_key,
-                    "alert_id": entry.alert_id,
-                    "payload": entry.payload,
-                    "reason": entry.reason,
-                    "error_detail": entry.error_detail,
-                    "created_at": entry.created_at.isoformat(),
-                })
+                dlq_payload = json.dumps(
+                    {
+                        "delivery_key": entry.delivery_key,
+                        "alert_id": entry.alert_id,
+                        "payload": entry.payload,
+                        "reason": entry.reason,
+                        "error_detail": entry.error_detail,
+                        "created_at": entry.created_at.isoformat(),
+                    }
+                )
                 producer.produce(
                     topic=self.config.kafka_alert_dlq_topic,
                     key=entry.alert_id.encode("utf-8"),

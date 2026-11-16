@@ -1,5 +1,5 @@
 import datetime as dt
-import json
+
 import httpx
 
 from smplatform.core.alert_event import AlertEventV1
@@ -87,9 +87,7 @@ def test_worker_retry_on_server_error(tmp_path):
     mock_client = httpx.Client(transport=httpx.MockTransport(handler))
     discord = DiscordClient(bot_token="test_token", client=mock_client)
 
-    worker = NotificationWorker(
-        config=config, ledger=ledger, discord_client=discord
-    )
+    worker = NotificationWorker(config=config, ledger=ledger, discord_client=discord)
 
     event = create_sample_event(3)
     key = event.delivery_key(config.environment, config.discord_channel_id)
@@ -117,9 +115,7 @@ def test_worker_dead_on_max_retries(tmp_path):
     mock_client = httpx.Client(transport=httpx.MockTransport(handler))
     discord = DiscordClient(bot_token="test_token", client=mock_client)
 
-    worker = NotificationWorker(
-        config=config, ledger=ledger, discord_client=discord
-    )
+    worker = NotificationWorker(config=config, ledger=ledger, discord_client=discord)
 
     event = create_sample_event(4)
     key = event.delivery_key(config.environment, config.discord_channel_id)

@@ -5,7 +5,7 @@ import hashlib
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 
 def compute_alert_id(chain_id: int, tx_hash: str, log_index: int, alert_type: str) -> str:

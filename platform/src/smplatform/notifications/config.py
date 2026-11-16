@@ -2,60 +2,76 @@ from __future__ import annotations
 
 import os
 from typing import Literal
+
 from pydantic import BaseModel, Field
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default)
+
+
+def _env_bool(name: str, default: str) -> bool:
+    return _env(name, default).lower() in ("true", "1", "yes")
+
+
+def _env_list(name: str, default: str = "", upper: bool = False) -> list[str]:
+    items = [s.strip() for s in _env(name, default).split(",") if s.strip()]
+    return [s.upper() for s in items] if upper else items
 
 
 class NotificationConfig(BaseModel):
     # Discord credentials & target
-    discord_enabled: bool = Field(default_factory=lambda: os.environ.get("DISCORD_ENABLED", "false").lower() in ("true", "1", "yes"))
-    discord_bot_token: str = Field(default_factory=lambda: os.environ.get("DISCORD_BOT_TOKEN", ""))
-    discord_channel_id: str = Field(default_factory=lambda: os.environ.get("DISCORD_CHANNEL_ID", ""))
-    discord_guild_id: str = Field(default_factory=lambda: os.environ.get("DISCORD_GUILD_ID", ""))
+    discord_enabled: bool = Field(default_factory=lambda: _env_bool("DISCORD_ENABLED", "false"))
+    discord_bot_token: str = Field(default_factory=lambda: _env("DISCORD_BOT_TOKEN"))
+    discord_channel_id: str = Field(default_factory=lambda: _env("DISCORD_CHANNEL_ID"))
+    discord_guild_id: str = Field(default_factory=lambda: _env("DISCORD_GUILD_ID"))
 
     # Filters
-    discord_min_usd: float = Field(default_factory=lambda: float(os.environ.get("DISCORD_MIN_USD", "1000000.0")))
+    discord_min_usd: float = Field(
+        default_factory=lambda: float(_env("DISCORD_MIN_USD", "1000000.0"))
+    )
     discord_severities: list[str] = Field(
-        default_factory=lambda: [s.strip().upper() for s in os.environ.get("DISCORD_SEVERITIES", "HIGH,CRITICAL").split(",") if s.strip()]
+        default_factory=lambda: _env_list("DISCORD_SEVERITIES", "HIGH,CRITICAL", upper=True)
     )
     discord_tokens: list[str] = Field(
-        default_factory=lambda: [t.strip().upper() for t in os.environ.get("DISCORD_TOKENS", "").split(",") if t.strip()]
+        default_factory=lambda: _env_list("DISCORD_TOKENS", upper=True)
     )
-    discord_entities: list[str] = Field(
-        default_factory=lambda: [e.strip() for e in os.environ.get("DISCORD_ENTITIES", "").split(",") if e.strip()]
-    )
+    discord_entities: list[str] = Field(default_factory=lambda: _env_list("DISCORD_ENTITIES"))
 
     # Operational mode & freshness
     notification_mode: Literal["live", "replay", "demo"] = Field(
-        default_factory=lambda: os.environ.get("NOTIFICATION_MODE", "live").lower()  # type: ignore
+        default_factory=lambda: _env("NOTIFICATION_MODE", "live").lower()  # type: ignore
     )
-    notification_dataset_id: str = Field(default_factory=lambda: os.environ.get("NOTIFICATION_DATASET_ID", "ethereum-mainnet"))
+    notification_dataset_id: str = Field(
+        default_factory=lambda: _env("NOTIFICATION_DATASET_ID", "ethereum-mainnet")
+    )
     notification_ledger_path: str = Field(
-        default_factory=lambda: os.environ.get("NOTIFICATION_LEDGER_PATH", "delivery_ledger.sqlite3")
+        default_factory=lambda: _env("NOTIFICATION_LEDGER_PATH", "delivery_ledger.sqlite3")
     )
     notification_dry_run: bool = Field(
-        default_factory=lambda: os.environ.get("NOTIFICATION_DRY_RUN", "true").lower() in ("true", "1", "yes")
+        default_factory=lambda: _env_bool("NOTIFICATION_DRY_RUN", "true")
     )
     discord_max_messages_per_minute: int = Field(
-        default_factory=lambda: int(os.environ.get("DISCORD_MAX_MESSAGES_PER_MINUTE", "10"))
+        default_factory=lambda: int(_env("DISCORD_MAX_MESSAGES_PER_MINUTE", "10"))
     )
     max_event_age_seconds: int = Field(
-        default_factory=lambda: int(os.environ.get("MAX_EVENT_AGE_SECONDS", "900"))
+        default_factory=lambda: int(_env("MAX_EVENT_AGE_SECONDS", "900"))
     )
-    dashboard_public_url: str = Field(default_factory=lambda: os.environ.get("DASHBOARD_PUBLIC_URL", ""))
+    dashboard_public_url: str = Field(default_factory=lambda: _env("DASHBOARD_PUBLIC_URL"))
 
     # Kafka
-    kafka_bootstrap: str = Field(default_factory=lambda: os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092"))
-    kafka_alert_topic: str = Field(default_factory=lambda: os.environ.get("KAFKA_ALERT_TOPIC", "alerts.v1"))
+    kafka_bootstrap: str = Field(default_factory=lambda: _env("KAFKA_BOOTSTRAP", "localhost:9092"))
+    kafka_alert_topic: str = Field(default_factory=lambda: _env("KAFKA_ALERT_TOPIC", "alerts.v1"))
     kafka_alert_dlq_topic: str = Field(
-        default_factory=lambda: os.environ.get("KAFKA_ALERT_DLQ_TOPIC", "alerts.discord.dlq.v1")
+        default_factory=lambda: _env("KAFKA_ALERT_DLQ_TOPIC", "alerts.discord.dlq.v1")
     )
     kafka_alert_consumer_group: str = Field(
-        default_factory=lambda: os.environ.get("KAFKA_ALERT_CONSUMER_GROUP", "discord-notifier-v1")
+        default_factory=lambda: _env("KAFKA_ALERT_CONSUMER_GROUP", "discord-notifier-v1")
     )
 
     # General
-    environment: str = Field(default_factory=lambda: os.environ.get("ENVIRONMENT", "dev"))
-    prometheus_port: int = Field(default_factory=lambda: int(os.environ.get("PROMETHEUS_PORT", "9109")))
+    environment: str = Field(default_factory=lambda: _env("ENVIRONMENT", "dev"))
+    prometheus_port: int = Field(default_factory=lambda: int(_env("PROMETHEUS_PORT", "9109")))
 
     def masked_token(self) -> str:
         if not self.discord_bot_token:

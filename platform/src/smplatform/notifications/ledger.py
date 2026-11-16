@@ -193,9 +193,7 @@ class DeliveryLedger:
                 (discord_message_id, now, delivery_key),
             )
 
-    def mark_retry(
-        self, delivery_key: str, next_attempt_at: dt.datetime, last_error: str
-    ) -> None:
+    def mark_retry(self, delivery_key: str, next_attempt_at: dt.datetime, last_error: str) -> None:
         now = dt.datetime.now(dt.UTC).isoformat()
         with self._get_connection() as conn:
             conn.execute(
@@ -210,9 +208,7 @@ class DeliveryLedger:
                 (next_attempt_at.isoformat(), last_error, now, delivery_key),
             )
 
-    def mark_dead(
-        self, delivery_key: str, reason: str, error_detail: str | None = None
-    ) -> None:
+    def mark_dead(self, delivery_key: str, reason: str, error_detail: str | None = None) -> None:
         now = dt.datetime.now(dt.UTC).isoformat()
         with self._get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE;")
@@ -224,7 +220,8 @@ class DeliveryLedger:
                 alert_id, payload = row["alert_id"], row["payload"]
                 conn.execute(
                     """
-                    INSERT INTO dlq_outbox (delivery_key, alert_id, payload, reason, error_detail, created_at)
+                    INSERT INTO dlq_outbox
+                        (delivery_key, alert_id, payload, reason, error_detail, created_at)
                     VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     (delivery_key, alert_id, payload, reason, error_detail, now),

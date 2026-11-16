@@ -51,9 +51,7 @@ if HAVE_PROMETHEUS:
     NOTIFICATIONS_UNCERTAIN = Counter(
         "notifications_uncertain_total", "Total dispatches in uncertain state"
     )
-    NOTIFICATIONS_PENDING = Gauge(
-        "notifications_pending_count", "Current pending alerts in ledger"
-    )
+    NOTIFICATIONS_PENDING = Gauge("notifications_pending_count", "Current pending alerts in ledger")
     DELIVERY_LATENCY = Histogram(
         "notifications_delivery_latency_seconds", "Latency from detection to Discord send"
     )

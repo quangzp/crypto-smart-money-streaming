@@ -1,4 +1,5 @@
 import datetime as dt
+
 from smplatform.notifications.ledger import DeliveryLedger
 
 
@@ -60,7 +61,9 @@ def test_ledger_retry_and_dead_with_dlq(tmp_path):
     assert len(ledger.claim_pending_records(limit=10)) == 0
 
     # But claimable at future time
-    assert len(ledger.claim_pending_records(limit=10, now=future_time + dt.timedelta(seconds=1))) == 1
+    assert (
+        len(ledger.claim_pending_records(limit=10, now=future_time + dt.timedelta(seconds=1))) == 1
+    )
 
     # Mark dead -> writes into dlq_outbox atomically
     ledger.mark_dead(key, "max_retries_exceeded", "HTTP 500")

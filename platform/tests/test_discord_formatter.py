@@ -4,7 +4,6 @@ from smplatform.notifications.formatter import (
     COLOR_CRITICAL,
     COLOR_HIGH,
     format_discord_message,
-    make_nonce,
 )
 
 

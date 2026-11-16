@@ -152,7 +152,9 @@ def enable_cdf(spark: SparkSession, path: str) -> None:
         return
     props = {r.key: r.value for r in spark.sql(f"SHOW TBLPROPERTIES delta.`{path}`").collect()}
     if props.get("delta.enableChangeDataFeed") != "true":
-        spark.sql(f"ALTER TABLE delta.`{path}` SET TBLPROPERTIES (delta.enableChangeDataFeed = true)")
+        spark.sql(
+            f"ALTER TABLE delta.`{path}` SET TBLPROPERTIES (delta.enableChangeDataFeed = true)"
+        )
 
 
 def merge_alerts(spark: SparkSession, path: str, alerts: DataFrame) -> None:

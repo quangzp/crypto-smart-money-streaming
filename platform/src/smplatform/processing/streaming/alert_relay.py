@@ -88,7 +88,7 @@ def row_to_kafka_record(row: dict) -> tuple[str, str]:
 
 
 def get_latest_commit_version(spark: SparkSession, delta_path: str) -> int | None:
-    """Return the latest commit version of a Delta table, or None if table is empty or does not exist."""
+    """Return the latest commit version of a Delta table, or None when it does not exist."""
     from smplatform.processing.common.io import table_exists
 
     try:
@@ -140,6 +140,7 @@ def start_relay(
 ) -> Any:
     """Start Spark streaming query reading CDF from gold/alerts and publishing to Kafka."""
     from pyspark.sql import functions as F
+
     from smplatform.processing.common.gold import enable_cdf
     from smplatform.processing.common.io import table_exists
 
@@ -171,8 +172,15 @@ def start_relay(
         restatements = batch_df.filter(F.col("_change_type") != "insert")
 
         if not restatements.isEmpty():
-            types = [r._change_type for r in restatements.select("_change_type").distinct().collect()]
-            log.warning("Lô %d: phát hiện %d restatements CDF (loại: %s) - không gửi lại Discord", batch_id, restatements.count(), types)
+            types = [
+                r._change_type for r in restatements.select("_change_type").distinct().collect()
+            ]
+            log.warning(
+                "Lô %d: phát hiện %d restatements CDF (loại: %s) - không gửi lại Discord",
+                batch_id,
+                restatements.count(),
+                types,
+            )
 
         if inserts.isEmpty():
             return
@@ -191,20 +199,19 @@ def start_relay(
             return
 
         # Write to Kafka using Spark DataFrame
-        spark_records = spark.createDataFrame(
-            kafka_records, "key string, value string"
-        )
+        spark_records = spark.createDataFrame(kafka_records, "key string, value string")
         (
             spark_records.write.format("kafka")
             .option("kafka.bootstrap.servers", kafka_bootstrap)
             .option("topic", topic)
             .save()
         )
-        log.info("Lô %d: đã publish %d alerts lên Kafka topic %s", batch_id, len(kafka_records), topic)
+        log.info(
+            "Lô %d: đã publish %d alerts lên Kafka topic %s", batch_id, len(kafka_records), topic
+        )
 
     return (
-        cdf_stream.writeStream
-        .queryName("alert_relay")
+        cdf_stream.writeStream.queryName("alert_relay")
         .option("checkpointLocation", checkpoint_path)
         .trigger(processingTime=TRIGGER)
         .foreachBatch(publish_batch)

@@ -1,5 +1,6 @@
 import pytest
-from smplatform.core.alert_event import AlertEventV1, compute_alert_id, compute_delivery_key
+
+from smplatform.core.alert_event import AlertEventV1, compute_alert_id
 
 
 def test_alert_event_valid():

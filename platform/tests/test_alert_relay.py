@@ -1,4 +1,5 @@
 import datetime as dt
+
 from smplatform.processing.streaming.alert_relay import row_to_event_dict, row_to_kafka_record
 
 

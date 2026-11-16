@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -37,9 +38,7 @@ class DiscordClient:
             return text
         return text.replace(self.bot_token, "***")
 
-    def send_message(
-        self, channel_id: str, payload: dict[str, Any]
-    ) -> DiscordResponse:
+    def send_message(self, channel_id: str, payload: dict[str, Any]) -> DiscordResponse:
         url = f"{self.base_url}/channels/{channel_id}/messages"
         headers = {
             "Authorization": f"Bot {self.bot_token}",
@@ -53,15 +52,11 @@ class DiscordClient:
             msg = self._sanitize(f"Timeout khi gửi tới Discord: {exc}")
             log.warning(msg)
             # Timeout after request started is uncertain
-            return DiscordResponse(
-                status_code=408, error_message=msg, is_uncertain=True
-            )
+            return DiscordResponse(status_code=408, error_message=msg, is_uncertain=True)
         except httpx.RequestError as exc:
             msg = self._sanitize(f"Lỗi kết nối tới Discord: {exc}")
             log.warning(msg)
-            return DiscordResponse(
-                status_code=503, error_message=msg, is_uncertain=False
-            )
+            return DiscordResponse(status_code=503, error_message=msg, is_uncertain=False)
 
         if resp.status_code in (200, 201):
             try:
@@ -84,10 +79,8 @@ class DiscordClient:
             except Exception:
                 retry_header = resp.headers.get("Retry-After")
                 if retry_header:
-                    try:
+                    with contextlib.suppress(ValueError):
                         retry_after = float(retry_header)
-                    except ValueError:
-                        pass
             log.warning("Bị Discord giới hạn tần suất (429), retry_after=%.2fs", retry_after)
             return DiscordResponse(
                 status_code=429,
