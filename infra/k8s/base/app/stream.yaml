@@ -38,6 +38,7 @@ spec:
     spark.storage.decommission.shuffleBlocks.enabled: "true"
     spark.sql.streaming.stateStore.providerClass: org.apache.spark.sql.execution.streaming.state.RocksDBStateStoreProvider
     spark.sql.adaptive.enabled: "false"
+    spark.scheduler.mode: FAIR
     spark.ui.prometheus.enabled: "true"
   driver:
     cores: 1
@@ -58,8 +59,8 @@ spec:
       - { name: MAX_OFFSETS_PER_TRIGGER, value: "20000" }
       - { name: SHUFFLE_PARTITIONS, value: "12" }
   executor:
-    cores: 1
-    coreRequest: 250m
+    cores: 2
+    coreRequest: 500m
     memory: 1g
     priorityClassName: smart-money-streaming
     env:

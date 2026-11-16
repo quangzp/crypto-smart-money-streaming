@@ -89,6 +89,7 @@ def publish_alerts(alerts: DataFrame) -> None:
 
 
 def _query(name: str, writer):
+    SparkSession.getActiveSession().sparkContext.setLocalProperty("spark.scheduler.pool", name)
     writer = writer.option("checkpointLocation", f"{CHECKPOINTS}/stream/{name}").queryName(name)
     if AVAILABLE_NOW:
         return writer.trigger(availableNow=True)

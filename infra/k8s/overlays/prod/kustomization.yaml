@@ -16,4 +16,4 @@ images:
     newTag: 0.1.0-1
   - name: smart-money/spark-jobs
     newName: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark-jobs
-    newTag: 0.3.0-2
+    newTag: 0.3.0-3
