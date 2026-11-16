@@ -67,6 +67,8 @@ services:
         mk infra.smoke.v1 3 --config retention.ms=86400000
         mk infra.drill.v1 3 --config retention.ms=86400000
         mk infra.drill.eo.v1 6 --config retention.ms=86400000
+        mk alerts.v1 3 --config retention.ms=604800000
+        mk alerts.discord.dlq.v1 3 --config retention.ms=2592000000
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --describe --topic transfers.v1 | head -1
 
   # Cursor của poller (poller:cursor:<ví>) — restart poller không đẩy lại lịch sử lên Kafka.
@@ -180,6 +182,29 @@ services:
       timeout: 10s
       retries: 10
 
+  discord-notifier:
+    build:
+      context: .
+      dockerfile: platform/Dockerfile
+    container_name: discord-notifier
+    profiles: [streaming, notify]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: kafka:29092
+      KAFKA_ALERT_TOPIC: alerts.v1
+      KAFKA_ALERT_DLQ_TOPIC: alerts.discord.dlq.v1
+      NOTIFICATION_LEDGER_PATH: /data/delivery_ledger.sqlite3
+      DISCORD_ENABLED: "${DISCORD_ENABLED:-false}"
+      DISCORD_BOT_TOKEN: "${DISCORD_BOT_TOKEN:-}"
+      DISCORD_CHANNEL_ID: "${DISCORD_CHANNEL_ID:-}"
+      NOTIFICATION_DRY_RUN: "${NOTIFICATION_DRY_RUN:-true}"
+      NOTIFICATION_MODE: replay
+    volumes:
+      - notifier-data:/data
+    command: ["python", "-m", "smplatform.notifications", "run"]
+
   # Job Spark của luồng Batching (`spark-job`) khai báo riêng ở batch/compose.batch.yml.
 
 volumes:
@@ -188,3 +213,4 @@ volumes:
   redis-data:
   minio-data:
   pgdata:
+  notifier-data:

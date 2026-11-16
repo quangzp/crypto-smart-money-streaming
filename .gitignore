@@ -42,3 +42,6 @@ walk_errors.jsonl
 .pgdev/
 .claude/
 *.sqlite
+.test-tmp-*/
+delivery_ledger.sqlite3
+kaggle

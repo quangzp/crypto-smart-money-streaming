@@ -42,7 +42,6 @@ AVAILABLE_NOW = os.environ.get("AVAILABLE_NOW") == "1"
 REBUILD = os.environ.get("REBUILD") == "1"
 COMPACT_EVERY = int(os.environ.get("COMPACT_EVERY", "240"))
 VACUUM_RETAIN_HOURS = int(os.environ.get("VACUUM_RETAIN_HOURS", "168"))
-ALERTS_TOPIC = os.environ.get("ALERTS_TOPIC", "alerts.v1")
 OWNED_TABLES = [BRONZE, BRONZE_MARKET, SILVER, GOLD_METRICS_1H, GOLD_METRICS_1D, GOLD_ALERTS]
 
 
@@ -71,21 +70,6 @@ def source(spark: SparkSession, topic: str) -> DataFrame:
 def cassandra(df: DataFrame, table: str) -> None:
     if SINK == "cassandra":
         write_cassandra(df, table)
-
-
-def publish_alerts(alerts: DataFrame) -> None:
-    if not ALERTS_TOPIC or os.environ.get("SOURCE") == "files":
-        return
-    (
-        alerts.select(
-            F.concat_ws(":", "tx_hash", "log_index").alias("key"),
-            F.to_json(F.struct("*")).alias("value"),
-        )
-        .write.format("kafka")
-        .option("kafka.bootstrap.servers", KAFKA)
-        .option("topic", ALERTS_TOPIC)
-        .save()
-    )
 
 
 def _query(name: str, writer):
@@ -167,23 +151,27 @@ def start_ingest(spark: SparkSession) -> list:
 
 def start_refine(spark: SparkSession):
     baselines = load_baselines()
-    state = {"batches": 0, "vacuumed_at": time.monotonic()}
+    state = {"batches": 0, "vacuumed_at": time.monotonic(), "resumed": True}
 
     def process(batch: DataFrame, batch_id: int) -> None:
         with metrics.SILVER_GOLD_SECONDS.time():
             try:
-                new = gold.new_rows(spark, gold.clean(batch), SILVER).localCheckpoint(eager=True)
-                if not new.isEmpty():
-                    publish(new, batch_id)
+                resumed = state.pop("resumed", False)
+                cleaned = gold.clean(batch).localCheckpoint(eager=True)
+                new = gold.new_rows(spark, cleaned, SILVER).localCheckpoint(eager=True)
+                affected = cleaned if resumed else new
+                if not affected.isEmpty():
+                    publish(affected, new, batch_id)
                 maintain()
             except Exception:
                 metrics.BATCH_ERRORS.inc()
                 raise
 
-    def publish(new: DataFrame, batch_id: int) -> None:
-        delta_append(new, SILVER, "silver", batch_id, "date")
+    def publish(affected: DataFrame, new: DataFrame, batch_id: int) -> None:
+        if not new.isEmpty():
+            delta_append(new, SILVER, "silver", batch_id, "date")
         labels = labels_with_deposits(spark)
-        dates = [r.date for r in new.select("date").distinct().collect()]
+        dates = [r.date for r in affected.select("date").distinct().collect()]
         day0 = gold.refresh_metrics(
             spark,
             SILVER,
@@ -192,10 +180,9 @@ def start_refine(spark: SparkSession):
             baselines,
             (GOLD_METRICS_1H, GOLD_METRICS_1D),
         )
-        enriched = enrich(new, labels).cache()
+        enriched = enrich(affected, labels).cache()
         alerts = gold.alert_rows(enriched).cache()
         gold.merge_alerts(spark, GOLD_ALERTS, alerts)
-        publish_alerts(alerts)
         if SINK == "cassandra":
             for path, interval in ((GOLD_METRICS_1H, "1h"), (GOLD_METRICS_1D, "1d")):
                 pts = gold.changed_points(spark, path, day0)
@@ -207,9 +194,11 @@ def start_refine(spark: SparkSession):
             )
             write_cassandra(gold.wallet_legs(enriched), "wallet_transfers")
         n_new, n_alerts = new.count(), alerts.count()
-        metrics.NEW_TRANSACTIONS.inc(n_new)
+        if n_new > 0:
+            metrics.NEW_TRANSACTIONS.inc(n_new)
         metrics.RECOMPUTED_DAYS.inc(len(dates))
-        metrics.ALERTS.inc(n_alerts)
+        if n_alerts > 0:
+            metrics.ALERTS.inc(n_alerts)
         log.info(
             "lô %d: %d giao dịch mới, %d ngày được tính lại, %d cảnh báo",
             batch_id,
@@ -278,6 +267,7 @@ def main() -> None:
     if REBUILD:
         rebuild(spark)
     ensure_bronze(spark)
+    gold.enable_cdf(spark, GOLD_ALERTS)
     ingest = start_ingest(spark)
     if AVAILABLE_NOW:
         for q in ingest:

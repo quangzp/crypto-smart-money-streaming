@@ -5,6 +5,11 @@ _fernet() { python3 -c 'import base64,os;print(base64.urlsafe_b64encode(os.urand
 
 _has_secret() { kubectl get secret "$2" -n "$1" >/dev/null 2>&1; }
 
+_dotenv() {
+    sed -n "s/^$1=//p" "$ROOT/.env" | tail -1 | sed -E \
+        -e 's/\r$//' -e 's/^"([^"]*)".*/\1/' -e "s/^'([^']*)'.*/\1/" -e 's/[[:space:]]+#.*$//' -e 's/[[:space:]]+$//'
+}
+
 secret_value() {
     kubectl get secret "$2" -n "$1" -o "jsonpath={.data.$3}" | base64 -d
 }
@@ -70,6 +75,21 @@ CREATE DATABASE airflow OWNER airflow;
             kubectl create secret generic infura-api-key -n "$NS" \
                 --from-literal=api-key="$infura_key" >/dev/null
             info "infura-api-key (từ .env)"
+        fi
+    fi
+
+    if [ -f "$ROOT/.env" ]; then
+        local discord_token
+        discord_token="$(_dotenv DISCORD_BOT_TOKEN)"
+        if [ -n "$discord_token" ]; then
+            kubectl create secret generic discord-credentials -n "$NS" \
+                --from-literal=bot-token="$discord_token" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+            kubectl create configmap discord-config -n "$NS" \
+                --from-literal=channel-id="$(_dotenv DISCORD_CHANNEL_ID)" \
+                --from-literal=enabled="$(_dotenv DISCORD_ENABLED)" \
+                --from-literal=dry-run="$(_dotenv NOTIFICATION_DRY_RUN)" \
+                --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+            info "discord-credentials, discord-config (từ .env)"
         fi
     fi
 

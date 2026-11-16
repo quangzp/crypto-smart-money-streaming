@@ -63,6 +63,18 @@ def test_format_adds_dashboard_links_and_accepts_epoch_ts():
     assert "2026-09-10" in text
 
 
+def test_format_accepts_alert_event_v1_from_relay():
+    from smplatform.core.alert_event import AlertEventV1
+    from smplatform.processing.streaming.alert_relay import row_to_event_dict
+
+    row = {k: v for k, v in ALERT.items() if k not in ("day", "ts")}
+    event = row_to_event_dict({**row, "ts": "2026-09-10T08:23:01+00:00"})
+    AlertEventV1.model_validate(event)
+    text = format_alert(event, cfg())
+    assert "4,963.76 ETH" in text and "$12.30M" in text
+    assert "2026-09-10 08:23 UTC" in text
+
+
 def test_severity_filter():
     assert should_send(ALERT, "HIGH")
     assert not should_send({**ALERT, "severity": "HIGH"}, "CRITICAL")

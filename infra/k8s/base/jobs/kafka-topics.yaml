@@ -34,6 +34,7 @@ spec:
               mk infra.smoke.v1 3 --config retention.ms=86400000
               mk infra.drill.v1 3 --config retention.ms=86400000
               mk infra.drill.eo.v1 6 --config retention.ms=86400000
+              mk alerts.discord.dlq.v1 3 --config retention.ms=2592000000
               kafka-topics.sh --bootstrap-server $BS --describe --topic transfers.v1
           resources:
             requests: { cpu: 50m, memory: 256Mi }

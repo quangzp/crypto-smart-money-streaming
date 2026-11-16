@@ -86,7 +86,7 @@ def format_alert(alert: dict, cfg: TelegramConfig) -> str:
             f"<b>{source}</b> → <b>{target}</b>",
             f"{amount} · <b>{value}</b>",
             f"<code>{wallet}</code>",
-            f"🕒 {_time(alert['ts'])}",
+            f"🕒 {_time(alert.get('event_time') or alert['ts'])}",
             " · ".join(links),
         ]
     )
