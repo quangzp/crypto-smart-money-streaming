@@ -9,6 +9,7 @@ Bộ tài liệu tóm tắt phần đã thực hiện 05–13/10/2026 (nhánh `d
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Kiến trúc Lambda, topology K8s multi-node, luồng dữ liệu, HA/chịu lỗi, môi trường |
 | [SKILLS.md](SKILLS.md) | Kỹ năng/công nghệ thể hiện, đối chiếu yêu cầu môn học (≤ 27 dòng) |
 | [GCP.md](GCP.md) | Triển khai prod trên Google Cloud ($300): thiết kế theo ngân sách, việc bạn tự làm, các bước, dọn dẹp |
+| [R2.md](R2.md) | Lưu dữ liệu batch trên Cloudflare R2: bucket, lấy key, cấu hình `.env.r2`, chạy job, xử lý lỗi |
 | [drills/README.md](drills/README.md) | 11 kịch bản thử lỗi (Kafka, MinIO, Cassandra, Redis, mất node, Spark exactly-once, khôi phục lakehouse) |
 
 Tài liệu thiết kế gốc của nhóm vẫn ở [`docs/design/`](../docs/design/) và [`BUSINESS.md`](../BUSINESS.md).
