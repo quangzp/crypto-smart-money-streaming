@@ -1,0 +1,261 @@
+"""CLI kiểm bất biến dữ liệu — dùng sau mỗi lượt batch và ở bước *verify* của mọi drill.
+
+Chạy:
+    # kiểm I1, I2, I4, I5 trên lake + Postgres hiện tại; mã thoát 1 nếu có FAIL
+    python -m smbatch.verify check --report reports/checks.json --record
+
+    # I3: chụp dấu vân tay gold trước/sau sự cố rồi so
+    python -m smbatch.verify fingerprint --out before.json
+    python -m smbatch.verify fingerprint --out after.json
+    python -m smbatch.verify compare before.json after.json
+
+Cấu hình qua CLI hoặc env (giống các job khác): ``BRONZE_URI``, ``SILVER_URI``,
+``STREAM_QUARANTINE_URI``, ``GOLD_URI``, ``BATCH_STREAM``, ``POSTGRES_DSN``, ``MINIO_*``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from smbatch.envfile import load_env_file
+from smbatch.verify import sources
+from smbatch.verify.invariants import (
+    FAIL,
+    FINAL_STATES,
+    CheckResult,
+    check_bronze_accounted,
+    check_converged,
+    check_ingest_vs_bronze,
+    check_range_coverage,
+    check_served_matches_gold,
+    check_unique,
+    compare_fingerprints,
+    fingerprint,
+    skipped,
+)
+
+DEFAULT_STREAM = "transfers_v3"
+# bảng gold: (khóa, cột partition dùng cho dấu vân tay)
+GOLD_TABLES: dict[str, tuple[list[str], str | None]] = {
+    "alerts": (["alert_id"], "date"),
+    "netflow": (["entity_key", "window_start_ts"], None),
+    "netflow_by_token": (["entity_key", "token_symbol", "window_start_ts"], None),
+}
+
+DATA_CHECKS_DDL = """
+CREATE TABLE IF NOT EXISTS data_checks (
+    run_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    label      TEXT,
+    invariant  TEXT        NOT NULL,
+    name       TEXT        NOT NULL,
+    status     TEXT        NOT NULL,
+    detail     JSONB       NOT NULL
+);
+"""
+
+
+@dataclass(frozen=True)
+class LakePaths:
+    bronze: str
+    silver: str
+    quarantine: str
+    gold: str
+
+    def gold_table(self, name: str) -> str:
+        return f"{self.gold.rstrip('/')}/{name}"
+
+
+def run_checks(paths: LakePaths, conn=None, stream: str = DEFAULT_STREAM) -> list[CheckResult]:
+    """Chạy I1, I2, I4, I5. ``conn`` = None ⇒ các check cần Postgres báo SKIP."""
+    results: list[CheckResult] = []
+    no_pg = "không có kết nối Postgres"
+
+    bronze = sources.read_delta(paths.bronze)
+    silver = sources.read_delta(paths.silver, ["dedup_key", "block_time"])
+    quarantine = sources.read_delta(paths.quarantine, ["quarantine_key"])
+
+    # I1 — dải block + ingest ↔ bronze
+    ranges = sources.ingest_ranges(conn, stream) if conn is not None else None
+    if ranges is None:
+        results.append(skipped("I1", "range_coverage", no_pg if conn is None else "chưa có bảng"))
+        results.append(skipped("I1", "ingest_vs_bronze", no_pg if conn is None else "chưa có bảng"))
+    else:
+        items, start = ranges
+        results.append(check_range_coverage(items, start))
+        loads = sources.bronze_loads(conn, stream) or {}
+        counts = sources.bronze_counts_by_range(bronze) if bronze is not None else {}
+        ingested = {r.from_block: r.rows for r in items if r.status == "done"}
+        results.append(check_ingest_vs_bronze(ingested, loads, counts))
+
+    # I1 — bronze ↔ silver + quarantine
+    if bronze is None or silver is None:
+        results.append(skipped("I1", "bronze_accounted", "chưa có bronze hoặc silver"))
+    else:
+        quarantine_keys = (
+            set(quarantine.column("quarantine_key").to_pylist())
+            if quarantine is not None
+            else set()
+        )
+        silver_keys = set(silver.column("dedup_key").to_pylist())
+        results.append(check_bronze_accounted(bronze, silver_keys, quarantine_keys))
+
+    # I2 — duy nhất
+    if silver is None:
+        results.append(skipped("I2", "silver_unique", "chưa có silver"))
+    else:
+        results.append(check_unique(silver, ["dedup_key"], "silver_unique"))
+    gold_alerts = None
+    for name, (keys, _) in GOLD_TABLES.items():
+        table = sources.read_delta(paths.gold_table(name))
+        if table is None:
+            results.append(skipped("I2", f"gold_{name}_unique", "chưa có bảng"))
+            continue
+        results.append(check_unique(table, keys, f"gold_{name}_unique"))
+        if name == "alerts":
+            gold_alerts = table
+
+    # I4, I5 — kho phục vụ
+    served = sources.served_alerts(conn) if conn is not None else None
+    if served is None or gold_alerts is None:
+        reason = no_pg if conn is None else "chưa có gold alerts hoặc bảng alerts Postgres"
+        results.append(skipped("I4", "served_matches_gold", reason))
+        results.append(skipped("I5", "converged", reason))
+    else:
+        gold_states = dict(
+            zip(
+                gold_alerts.column("alert_id").to_pylist(),
+                gold_alerts.column("signal_state").to_pylist(),
+                strict=True,
+            )
+        )
+        results.append(
+            check_served_matches_gold(gold_states, {a: s for a, (s, _) in served.items()})
+        )
+        provisional = {a: ts for a, (s, ts) in served.items() if s not in FINAL_STATES}
+        results.append(check_converged(provisional, sources.max_block_time(silver)))
+    return results
+
+
+def gold_fingerprints(paths: LakePaths) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for name, (keys, partition) in GOLD_TABLES.items():
+        table = sources.read_delta(paths.gold_table(name))
+        if table is not None:
+            out[name] = fingerprint(table, keys, partition)
+    return out
+
+
+def compare_reports(before: dict[str, dict], after: dict[str, dict]) -> list[CheckResult]:
+    results = []
+    for name in sorted(set(before) | set(after)):
+        if name not in before or name not in after:
+            results.append(skipped("I3", f"gold_{name}_identical", "chỉ có ở một bên"))
+            continue
+        results.append(compare_fingerprints(f"gold_{name}_identical", before[name], after[name]))
+    return results
+
+
+def record(conn, results: Sequence[CheckResult], label: str | None) -> None:
+    with conn.cursor() as cur:
+        cur.execute(DATA_CHECKS_DDL)
+        for r in results:
+            cur.execute(
+                "INSERT INTO data_checks (label, invariant, name, status, detail)"
+                " VALUES (%s, %s, %s, %s, %s)",
+                (label, r.invariant, r.name, r.status, json.dumps(r.detail, default=str)),
+            )
+    conn.commit()
+
+
+def print_results(results: Sequence[CheckResult]) -> None:
+    for r in results:
+        detail = json.dumps(r.detail, ensure_ascii=False, default=str)
+        print(f"[{r.status:7}] {r.invariant} {r.name:28} {detail}", flush=True)
+    failed = sum(r.failed for r in results)
+    print(f"== {len(results)} check, {failed} FAIL", flush=True)
+
+
+def _paths(args: argparse.Namespace) -> LakePaths:
+    return LakePaths(args.bronze_uri, args.silver_uri, args.quarantine_uri, args.gold_uri)
+
+
+def _add_lake_args(parser: argparse.ArgumentParser) -> None:
+    env = os.environ.get
+    parser.add_argument("--bronze-uri", default=env("BRONZE_URI", "data/lake/batch/bronze"))
+    parser.add_argument(
+        "--silver-uri", default=env("SILVER_URI", "data/lake/batch/silver/transfers")
+    )
+    parser.add_argument(
+        "--quarantine-uri",
+        default=env("STREAM_QUARANTINE_URI", "data/lake/batch/silver/quarantine"),
+    )
+    parser.add_argument("--gold-uri", default=env("GOLD_URI", "data/lake/batch/gold"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_env_file()
+    parser = argparse.ArgumentParser(prog="python -m smbatch.verify", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    check = sub.add_parser("check", help="kiểm I1, I2, I4, I5")
+    _add_lake_args(check)
+    check.add_argument("--stream", default=os.environ.get("BATCH_STREAM", DEFAULT_STREAM))
+    check.add_argument("--no-postgres", action="store_true", help="bỏ các check cần Postgres")
+    check.add_argument("--report", type=Path, help="ghi kết quả JSON ra file")
+    check.add_argument("--record", action="store_true", help="ghi vào bảng Postgres data_checks")
+    check.add_argument("--label", help="nhãn lượt kiểm (ví dụ tên drill)")
+
+    fp = sub.add_parser("fingerprint", help="chụp dấu vân tay gold (I3)")
+    _add_lake_args(fp)
+    fp.add_argument("--out", type=Path, required=True)
+
+    cmp = sub.add_parser("compare", help="so hai dấu vân tay (I3)")
+    cmp.add_argument("before", type=Path)
+    cmp.add_argument("after", type=Path)
+
+    args = parser.parse_args(argv)
+
+    if args.command == "fingerprint":
+        report = gold_fingerprints(_paths(args))
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+        print(f"[fingerprint] {sum(len(v) for v in report.values())} partition -> {args.out}")
+        return 0
+
+    if args.command == "compare":
+        before = json.loads(args.before.read_text(encoding="utf-8"))
+        after = json.loads(args.after.read_text(encoding="utf-8"))
+        results = compare_reports(before, after)
+        print_results(results)
+        return 1 if any(r.failed for r in results) else 0
+
+    conn = None
+    if not args.no_postgres:
+        from smbatch.postgres import connect
+
+        conn = connect()
+    try:
+        results = run_checks(_paths(args), conn, args.stream)
+        if args.record and conn is not None:
+            record(conn, results, args.label)
+    finally:
+        if conn is not None:
+            conn.close()
+    print_results(results)
+    if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(
+            json.dumps([asdict(r) for r in results], indent=2, ensure_ascii=False, default=str),
+            encoding="utf-8",
+        )
+    return 1 if any(r.status == FAIL for r in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,206 @@
+# Kế hoạch chịu lỗi dữ liệu — nhánh `feature/fault-tolerance`
+
+> Tạo 2026-11-20 từ `dev_manh`. Môn Xử lý dữ liệu lớn ⇒ trọng tâm là **dữ liệu**. Khi bất kỳ chặng nào lỗi,
+> dữ liệu phải **không mất, không trùng, không sai**, và **tính lại được**. HA hạ tầng (Kafka RF=3, MinIO EC:2,
+> Cassandra RF=3) chỉ là nền độ bền lưu trữ, giữ nguyên, không mở rộng.
+> Đối chiếu code `platform/` (Real-time), `batch/` (Batching), `docs/design/fault-tolerance.md` và kết quả chạy full 2026-11-19.
+
+## 1. Lời hứa về dữ liệu (bất biến cần chứng minh)
+
+| # | Bất biến | Phát biểu kiểm được |
+|---|---|---|
+| I1 | **Đầy đủ** | Mỗi dải block: `bản ghi nguồn = silver + quarantine` (không bản ghi nào biến mất im lặng) |
+| I2 | **Duy nhất** | `count(*) = count(distinct dedup_key)` ở silver, gold alert, Cassandra, Postgres — dù nguồn/Kafka gửi trùng |
+| I3 | **Tất định** | Chạy lại cùng đầu vào (khác tốc độ replay, có crash giữa chừng, rebuild từ raw/bronze) ⇒ gold **identical** (checksum) |
+| I4 | **Không hạ cấp** | Một alert đã `final` không bao giờ quay về `provisional`; `retracted` có lý do |
+| I5 | **Hội tụ Lambda** | Sau mỗi chu kỳ batch, mọi alert `provisional` đã đối soát thành `final` hoặc `retracted`; dashboard hiển thị bản `final` |
+| I6 | **Khôi phục được** | Lỗi người (ghi đè, xoá bảng) hoặc mất lưu trữ ⇒ khôi phục về trạng thái trước sự cố, RPO đo được |
+
+Mọi drill ở §5 kết thúc bằng một job kiểm I1–I6, không chỉ kiểm "service sống lại".
+
+## 2. Đường đi của dữ liệu và cơ chế hiện có
+
+```
+Real-time (provisional):  Data API ─► poller ─► Kafka transfers.v1 ─► Spark stream ─► bronze Delta ─► silver/gold Delta ─► Cassandra ─► dashboard
+                                                                                                └► gold alerts (CDF) ─► relay ─► alerts.v1 ─► notifier
+Batching (final):         Data API v3 ─► raw zone (R2) ─► bronze Delta ─► silver ─► gold ─► Postgres ─► reconcile
+```
+
+| Chặng | Ngữ nghĩa | Cơ chế đã có | Đã kiểm? |
+|---|---|---|---|
+| Poller → Kafka | at-least-once | `acks=all` + idempotent producer; con trỏ (Redis) chỉ tiến sau `flush()` thành công; bản ghi hỏng → `transfers.v1.dlq` | test đơn vị |
+| Kafka | bền | RF=3, min ISR=2, retention 30 ngày | drill 01/02 PASS |
+| Kafka → bronze (stream) | exactly-once | checkpoint offset + Delta sink giao dịch theo batch | drill 09 chưa chạy |
+| bronze → silver/gold (stream) | effectively-once | `foreachBatch` + `txnAppId`/`txnVersion` (Delta bỏ lô đã ghi), `new_rows` left-anti theo khoá, MERGE alert, tính lại theo ngày bị ảnh hưởng | `test_kill9_restart_recovers_exactly_once` (local FS) |
+| Dữ liệu trễ / lệch thứ tự | | watermark 30 phút + `dropDuplicatesWithinWatermark` cho netflow 10 phút; refine tính lại cả ngày ⇒ gold đúng dù trễ | chưa có test |
+| State | | RocksDB state store trong checkpoint | chưa đo |
+| Mất offset Kafka | bỏ qua (`failOnDataLoss=false`) | batch bù | chưa có phát hiện |
+| Gold alert → notifier | at-least-once + dedup | CDF + `bootstrap_boundary`; ledger + DLQ | `test_gold_row_to_discord_and_restart_dedup` |
+| API → raw (batch) | at-least-once, idempotent | lease theo dải; tên file cố định `{from}-{to}/page-n` ⇒ ghi lại = ghi đè cùng nội dung; `complete` sau khi ghi xong | `test_crash_before_complete_replays_range_and_loses_nothing` |
+| raw → bronze → silver | tất định | một writer bronze; silver MERGE `dedup_key`; quarantine có lý do; giá join `prices_daily` | rebuild identical đã kiểm (T3.0g) |
+| silver → gold → Postgres | idempotent | MERGE/upsert, cấm hạ cấp `final → provisional` | |
+| Sai sót nguồn | | reorg: `head − 2`, `retracted`; schema: `unexpected_field` → quarantine; sai giá: sửa bảng giá + dựng lại silver | reorg **chưa từng test** |
+| Lỗi người | | Delta time travel / `RESTORE`; MinIO versioning; VACUUM giữ 168h | drill 10 chưa chạy |
+
+## 3. Lỗ hổng dữ liệu
+
+| # | Lỗ hổng | Bằng chứng | Vi phạm | Mức |
+|---|---|---|---|---|
+| D1 | **Lambda không hội tụ.** Real-time ghi Cassandra (+ Delta riêng); Batching publish `final` vào Postgres; dashboard chỉ đọc Cassandra; reconcile tìm `provisional` trong Postgres nhưng **không ai ghi provisional vào Postgres** ⇒ `final` không bao giờ sửa được số trên dashboard, reliability = null | `serving/repositories` chỉ có Cassandra; `platform/` không dùng Postgres; lần chạy 2026-11-19: reliability null | I5 | P0 |
+| D2 | **Hai bản cài đặt luật lệch nhau.** Silver/alert ở `platform/processing/common/gold.py` và ở `smbatch` là 2 codebase; cùng dữ liệu cho 2 alert (Real-time) và 1.271 alert (Batching) — chưa biết do phạm vi cửa sổ, severity hay sai | kết quả chạy 2026-11-19 | I5, I3 | P0 |
+| D3 | **Không có kiểm tra đầy đủ tự động.** Không job nào đối chiếu số bản ghi nguồn ↔ bronze ↔ silver + quarantine theo dải | grep | I1 | P0 |
+| D4 | **Mất dữ liệu im lặng ở Real-time.** Một ví bị 422 làm poller dừng cả vòng (đã gặp); `failOnDataLoss=false` bỏ qua offset hết hạn mà không có metric | `poller.py`, `pipeline.py` | I1 (provisional) | P1 |
+| D5 | **Gold không nhất quán giữa các bảng.** Gold ghi nhiều bảng lần lượt, publish Postgres có thể dở dang ⇒ người đọc thấy `alerts` mới, `netflow` cũ | `fault-tolerance.md` §3 | I3 | P1 |
+| D6 | **Cổng chất lượng không chặn.** Tỉ lệ quarantine vượt ngưỡng (nguồn đổi schema) chỉ cảnh báo, batch vẫn publish | `rules/quarantine_monitor.py` | I1 | P1 |
+| D7 | **Một writer/bảng Delta trên R2 chưa được cưỡng chế.** `ALLOW_UNSAFE_RENAME` đúng chỉ khi một writer; hiện chạy tay, không có gì ngăn 2 người chạy cùng job | `bronze.py`, `spark.py` | I2, I3 | P1 |
+| D8 | **Raw zone là nguồn sự thật nhưng không được bảo vệ riêng.** Chưa xác minh R2 có versioning; không bản sao | `R2.md` | I6 | P1 |
+| D9 | Trùng / trễ / lệch thứ tự **chưa có test** ở stream: trùng trong cùng một lô, trễ quá watermark, block về không theo thứ tự | tests | I2, I3 | P1 |
+| D10 | **Reorg chưa từng test** — mock không mô phỏng | `fault-tolerance.md` §2 | I4 | P2 |
+| D11 | Checkpoint stream trên `s3a://` (MinIO) chưa kiểm crash giữa commit | G8 | I2 | P2 |
+
+## 4. Kế hoạch
+
+### GĐ1 — Bộ kiểm bất biến dữ liệu (nền cho mọi drill) · 2 ngày
+
+**Đã làm 2026-11-20** — `batch/src/smbatch/verify/`:
+- `invariants.py`: logic thuần.
+- `sources.py`: đọc Delta qua delta-rs (local/R2) và Postgres.
+- `cli.py`: chạy bằng `python -m smbatch.verify check|fingerprint|compare`.
+
+| Check | Bất biến | Kiểm gì |
+|---|---|---|
+| `range_coverage` | I1 | Các dải `ingest_ranges` đã `done` nối liền từ `start_block`, không hở, không chồng |
+| `ingest_vs_bronze` | I1 | `ingest_ranges.rows` = số dòng bronze phân biệt theo (dải, trang, vị trí); dải chưa nạp ⇒ PENDING |
+| `bronze_accounted` | I1 | Mọi dòng bronze có ở silver (`tx_hash:log_index`) hoặc quarantine (`sha256(payload)` — khớp `sha2` của Spark) |
+| `silver_unique`, `gold_*_unique` | I2 | Không trùng khoá ở silver, gold alerts, netflow, netflow_by_token |
+| `fingerprint` + `compare` | I3 | Dấu vân tay gold theo partition (sắp theo khoá, không phụ thuộc thứ tự file) ⇒ so trước/sau sự cố |
+| `served_matches_gold` | I4 | Kho phục vụ không giữ `provisional` cho alert gold đã chốt; không thiếu, không lệch trạng thái |
+| `converged` | I5 | Không còn `provisional` có `block_time ≤ through_ts` (max `block_time` của silver) |
+
+- Trạng thái mỗi check: PASS / FAIL / PENDING (pipeline chưa chạy tới) / SKIP (thiếu bảng).
+- `check` thoát mã 1 khi có FAIL; `--report` ghi JSON; `--record` ghi bảng Postgres `data_checks`.
+- Drill gọi `check` ở bước **verify**; drill có tính lại gold thì chụp `fingerprint` trước/sau rồi `compare`.
+- Khi làm D1, `served_matches_gold`/`converged` đổi nguồn sang Cassandra `alerts_final`/`alerts`.
+
+**Test:** `tests/test_verify_invariants.py` (logic thuần, 15 test) và `tests/test_verify_cli.py`:
+- Silver job Spark thật ⇒ PASS, xoá một dòng ⇒ FAIL đúng dòng đó.
+- CLI fingerprint/compare.
+- Postgres: hở dải, hạ cấp, chưa đối soát.
+
+**Còn lại:** chạy `check` trên dữ liệu thật 2026-11-19 (theo quy ước để tới lần chạy full).
+
+### GĐ2 — Lambda hội tụ (D1, D2) · 3–4 ngày
+
+**D1 — đã chốt 2026-11-20: phương án C, bảng `final` riêng trong Cassandra.** Phạm vi đợt này là alert; netflow/metric làm sau D2.
+
+Bối cảnh:
+- Thiết kế gốc AD8 cho Real-time ghi `provisional` vào Postgres. Bản viết lại chuyển phục vụ sang Cassandra nên mối nối bị đứt.
+- Hai luồng dùng chung khoá `tx_hash:log_index` (= `alert_id`), nên gộp được.
+
+Thiết kế:
+1. **Schema** (`serving/repositories/schema.cql`):
+   - `alerts_final`: cùng khoá với `alerts` (`(day), ts, tx_hash, log_index`), thêm `signal_state` (`final` | `retracted`), `retract_reason`, `severity`, `run_id`, `finalized_at`.
+   - `finalization_watermark (stream PRIMARY KEY, through_ts, run_id, updated_at)`.
+2. **Batch ghi** — module mới `smbatch.serve.cassandra` (cassandra-driver Python, `LOCAL_QUORUM`):
+   - Sau `publish`, upsert alert `final` từ gold Delta. `reconcile` ghi thêm `retracted` vào `alerts_final`.
+   - **Cuối cùng** mới tiến `finalization_watermark` — dấu commit. Batch chết giữa chừng ⇒ mốc không tiến; mọi thao tác là upsert nên chạy lại an toàn.
+3. **Serving gộp** (repository Cassandra), với mỗi ngày đọc 2 partition:
+   - Có bản trong `alerts_final` ⇒ dùng bản đó (`retracted` ẩn hoặc hiện nhãn "đã rút lại").
+   - Không có ⇒ hiện `provisional`, kèm nhãn "tạm thời".
+   - API trả thêm `through_ts` để UI biết khoảng đã chốt.
+4. **Reconcile** đọc `provisional` từ Cassandra `alerts` (ngày ≤ `through_ts`) thay vì Postgres; vẫn ghi `reconcile_runs` vào Postgres.
+5. **Real-time không đổi.** Stream vẫn ghi lại `alerts` thoải mái: tách bảng nên **không bao giờ hạ cấp** (I4 đúng theo cấu trúc), và không phụ thuộc Postgres.
+
+Kết quả và AC:
+- Postgres còn vai trò kho phân tích (`alerts`, `netflow`, `reconcile_runs`).
+- **AC:**
+  - Sau một chu kỳ batch, mọi alert `provisional` ở ngày ≤ `through_ts` có bản trong `alerts_final` (I5).
+  - Reliability % và recall Real-time có số thật.
+  - Kill batch giữa lúc ghi Cassandra ⇒ watermark giữ nguyên; chạy lại ⇒ identical.
+
+**D2.** Kiểm tương đương giữa hai bản cài đặt:
+- Tạo một bộ dữ liệu chuẩn (golden dataset): cửa sổ block cố định gồm các kịch bản synthetic ①–④ và một lát dữ liệu thật.
+- Chạy cả hai luồng trên bộ đó và so tập alert `(alert_id, severity)`.
+- Lệch phải được giải thích (ví dụ Real-time chỉ thấy dữ liệu từ lúc bắt đầu chạy) hoặc sửa cho khớp.
+- Đưa phép so này thành test CI.
+
+**AC:** sau một chu kỳ batch, I5 PASS; reliability % và recall Real-time có số thật thay vì null.
+
+### GĐ3 — Batching đúng dưới lỗi (D5, D6, D7) · 3 ngày
+
+- **Điều phối:** DAG Airflow `smart_money_batch` gồm prices → ingest → bronze_loader → silver → gold → publish → reconcile → **verify**.
+  - `retries=3`. Mọi bước đều idempotent nên retry an toàn.
+  - `max_active_runs=1` + pool 1 slot cho mỗi bảng Delta ⇒ **cưỡng chế một writer** (D7).
+  - Local: `scripts/local-pipeline.sh` chạy cùng thứ tự, dừng ở bước lỗi.
+- **Gold nhất quán (D5):**
+  - Mọi bảng gold ghi `source_silver_version`.
+  - `publish` chỉ chạy khi mọi bảng cùng version.
+  - Publish Postgres trong **một transaction** (COPY vào bảng tạm ⇒ `INSERT … ON CONFLICT` ⇒ commit).
+- **Cổng chất lượng (D6):** quarantine vượt ngưỡng ⇒ silver thoát mã khác 0 ⇒ DAG dừng trước gold. Muốn cho qua thì dùng cờ `--accept-quarantine` có ghi log.
+- **R2:** cấu hình retry/timeout cho S3A và delta-rs. Kiểm R2 có hỗ trợ conditional write không; có thì bật `AWS_CONDITIONAL_PUT` thay cho `ALLOW_UNSAFE_RENAME`.
+
+### GĐ4 — Real-time đúng dưới lỗi (D4, D9, D11) · 2–3 ngày
+
+- **Poller:** 4xx không retry, không tính vào breaker. Ví lỗi bị tạm bỏ, kèm metric `poller_address_skipped_total`; các ví khác vẫn chạy.
+- **Phát hiện mất offset:** listener so `startOffset` của lô với `endOffset` lô trước ⇒ metric `stream_offsets_skipped_total` và log dải block bị bỏ (batch bù, D1 làm cho việc bù hiện lên dashboard).
+- **Test stream** (Spark local, `SOURCE=files`):
+  - Trùng trong cùng một lô và giữa hai lô ⇒ I2.
+  - Block về lệch thứ tự ⇒ gold giống lúc về đúng thứ tự (I3).
+  - Bản ghi trễ hơn watermark ⇒ netflow 10 phút bỏ (có đếm), gold theo ngày vẫn đúng.
+
+### GĐ5 — Khôi phục (D8, I6) · 2 ngày
+
+| Dữ liệu | Cách khôi phục | RPO |
+|---|---|---|
+| raw zone (nguồn sự thật) | Token ghi tách riêng; bản sao định kỳ sang bucket thứ 2 nếu R2 không có versioning | 24h |
+| bronze/silver/gold Delta | Dựng lại từ raw (tất định, I3) hoặc `RESTORE … VERSION AS OF` trong cửa sổ VACUUM 168h | 0 |
+| Checkpoint stream | Mất ⇒ `REBUILD=1` dựng lại silver/gold từ bronze | 0 |
+| Kafka quá retention | Real-time bỏ qua (D4); Batching bù | 0 ở `final` |
+| Postgres (standalone, đã chốt) | `pg_dump` hằng ngày; phần `final` tính lại từ gold | 24h → 0 sau khi publish lại |
+
+**Runbook** `Doc/DR.md`, mỗi mục kèm lệnh và thời gian đo được:
+- Ghi đè nhầm bảng gold.
+- Xoá thư mục bảng.
+- Mất checkpoint.
+- Sửa luật hoặc giá ⇒ dựng lại.
+
+### GĐ6 — Drill dữ liệu (bằng chứng) · 3–4 ngày
+
+Tiêm lỗi bằng một **proxy lỗi** đặt trước Data API (không sửa simulator, giữ ranh giới AD1). Proxy có thể trả 500/422, làm chậm, gửi trùng trang, đảo thứ tự, thêm field lạ. Kết hợp `/control/seek` (tua lùi) và `/control/speed` của simulator.
+
+| # | Lỗi tiêm | Bất biến kiểm |
+|---|---|---|
+| DD1 | `kill -9` poller giữa burst 100× | I1 (`final`), I2 |
+| DD2 | `kill -9` driver stream giữa `foreachBatch` (checkpoint trên `s3a://`) | I2, I3 |
+| DD3 | Kill job batch ở từng bước (ingest, bronze_loader, silver, gold, publish) rồi chạy lại | I1, I2, I3 |
+| DD4 | Nguồn gửi trùng trang + tua lùi 500 block (`seek`) | I2 |
+| DD5 | Block về lệch thứ tự + trễ quá watermark | I3 (gold theo ngày), đếm bản ghi trễ |
+| DD6 | Nguồn thêm field lạ cho 20% bản ghi | quarantine có lý do; cổng chặn publish; I1 |
+| DD7 | Bảng giá thiếu một ngày ⇒ sửa giá ⇒ dựng lại silver | I1 (quarantine `missing_price` → silver), I3 |
+| DD8 | Stream chết lâu hơn retention Kafka (retention ngắn trong drill) | metric offset bị bỏ; I5: batch bù và dashboard hiện `final` |
+| DD9 | Mô phỏng reorg: block đã thấy ở Real-time biến mất ở bản chốt | I4: `retracted` + lý do `source_missing` |
+| DD10 | Ghi đè nhầm gold + xoá thư mục bảng | I6 (khôi phục bằng time travel / versioning) |
+| DD11 | Replay cùng cửa sổ ở 10×, 100×, 400× | I3 identical |
+| DD12 | Đối chiếu Lambda sau một chu kỳ đầy đủ | I5; reliability %, recall Real-time |
+
+Drill hạ tầng có liên quan dữ liệu được chạy lại kèm bước verify: **01** (không mất bản ghi đã ack), **07** (MinIO mất quorum ghi giữa stream), **09** (exactly-once), **10** (khôi phục lakehouse). Các drill còn lại (Redis, Hive, Cassandra CAP, mất node) để phần hạ tầng, không ưu tiên.
+
+Theo quy ước nhóm: mỗi drill chạy trên cửa sổ nhỏ; chạy **dữ liệu thật đúng một lần** ở cuối (DD1, DD2, DD11, DD12 trên `simulator.db`).
+
+## 5. Thứ tự
+
+```
+GĐ1 bất biến ──► GĐ2 Lambda hội tụ ──► GĐ3 Batching ──┐
+                                   └─► GĐ4 Real-time ──┴─► GĐ5 khôi phục ──► GĐ6 drill + 1 lần dữ liệu thật
+```
+
+GĐ1 làm trước vì mọi drill cần nó để chấm PASS/FAIL. GĐ2 là lỗ hổng lớn nhất về mặt dữ liệu: không có nó thì kiến trúc Lambda chưa thực sự hoạt động. Mỗi việc là 1 commit/PR nhỏ kèm test.
+
+## 6. Cần nhóm quyết
+
+1. ~~**D1, cách hội tụ Lambda**~~ — **đã chốt 2026-11-20: phương án C** (bảng `alerts_final` + `finalization_watermark` trong
+   Cassandra, serving gộp ưu tiên `final`). Loại B vì đưa Postgres standalone vào đường Real-time; loại A vì dashboard
+   phụ thuộc 2 kho.
+2. **D2:** khi hai luồng lệch, sửa bên nào? Đề xuất: **Batching là chuẩn** (dữ liệu đã chốt); Real-time chỉnh theo.
+3. **Proxy lỗi cho GĐ6:** tự viết (FastAPI, ~150 dòng) hay dùng Toxiproxy (chỉ làm được lỗi mạng, không làm được trùng hay đảo thứ tự)? Đề xuất: **tự viết**.
+4. Đã chốt 2026-11-20: Postgres giữ standalone + `pg_dump`.
