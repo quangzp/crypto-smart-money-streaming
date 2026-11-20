@@ -25,6 +25,7 @@ from datetime import UTC, date, datetime, timedelta
 import pyarrow as pa
 from deltalake import DeltaTable, write_deltalake
 
+from smbatch.envfile import load_env_file
 from smbatch.ingest.bronze import storage_options_from_env
 from smbatch.ingest.prices import DEFAULT_CACHE, PriceTable, fetch_daily_prices
 from smbatch.rules.quality import TOKEN_WHITELIST
@@ -68,6 +69,7 @@ def write_prices(rows: list[dict], uri: str, storage_options: dict | None = None
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prices-uri", default=os.environ.get("PRICES_URI", DEFAULT_PRICES_URI))
     parser.add_argument("--days", type=int, default=90, help="số ngày lịch sử cần lấy")

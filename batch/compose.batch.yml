@@ -11,11 +11,18 @@ services:
     profiles: [jobs]   # cần stack `platform` (minio, postgres) đã chạy — không depends_on để chạy riêng profile jobs
     entrypoint: ["python"]
     working_dir: /app
+    # Lưu trữ lake: mặc định MinIO trong compose. Muốn dùng Cloudflare R2 (hay S3 khác) thì điền
+    # MINIO_* vào `.env` ở gốc repo (compose tự đọc để thay ${...}) — docs/design/local-run.md §7.
+    # Endpoint: MINIO_ENDPOINT (chung với host), không đặt → minio:9000. MINIO_ENDPOINT trỏ
+    # localhost/127.0.0.1 (MinIO local nhìn từ host) được job đổi thành MINIO_LOCALHOST_ALIAS.
     environment:
       PYTHONPATH: /app/batch/src
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_LOCALHOST_ALIAS: minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_ALLOW_HTTP: ${MINIO_ALLOW_HTTP:-true}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
       POSTGRES_DSN: postgresql://smart_money:smart_money_dev@postgres:5432/smart_money
       SPARK_EXTRA_PACKAGES: org.apache.hadoop:hadoop-aws:3.3.4
       SPARK_MASTER: local[2]

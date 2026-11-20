@@ -27,6 +27,7 @@ import sys
 from delta.tables import DeltaTable
 from pyspark.sql import functions as F
 
+from smbatch.envfile import load_env_file
 from smbatch.rules.schema import (
     G_ALERTS_SCHEMA,
     G_NETFLOW_BY_TOKEN_SCHEMA,
@@ -201,6 +202,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     args = build_parser().parse_args(argv)
     from smbatch.spark import build_spark_session
 

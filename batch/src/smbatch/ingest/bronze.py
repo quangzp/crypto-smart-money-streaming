@@ -18,6 +18,8 @@ import pyarrow as pa
 import pyarrow.dataset as pads
 from deltalake import DeltaTable, write_deltalake
 
+from smbatch.envfile import minio_endpoint
+
 BRONZE_PARTITION_COLUMN = "date"
 
 # Bronze v2 (2026-10-16): suy ra từ raw zone, 1 dòng / transfer, KHÔNG lọc — bản hỏng vẫn giữ để
@@ -85,7 +87,7 @@ def _typed(fields: dict) -> dict:
 def storage_options_from_env(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
     """delta-rs storage options cho MinIO/S3 từ env; None → local FS (dev/test)."""
     environ = os.environ if env is None else env
-    endpoint = environ.get("MINIO_ENDPOINT")
+    endpoint = minio_endpoint(environ)
     if not endpoint:
         return None
     options: dict[str, str] = {

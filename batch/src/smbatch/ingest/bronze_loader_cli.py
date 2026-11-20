@@ -16,6 +16,7 @@ import os
 import sys
 import time
 
+from smbatch.envfile import load_env_file
 from smbatch.ingest.bronze import storage_options_from_env
 from smbatch.ingest.bronze_loader import BronzeLoader
 from smbatch.ingest.rawzone import RawZone
@@ -25,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stream", default=os.environ.get("BATCH_STREAM", "transfers_v3"))
     parser.add_argument("--raw-uri", default=os.environ.get("RAW_ZONE_URI", "data/lake/batch/raw"))

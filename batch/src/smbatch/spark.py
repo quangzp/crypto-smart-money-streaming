@@ -16,6 +16,8 @@ import sys
 
 from pyspark.sql import SparkSession
 
+from smbatch.envfile import minio_endpoint
+
 DELTA_EXTENSION = "io.delta.sql.DeltaSparkSessionExtension"
 DELTA_CATALOG = "org.apache.spark.sql.delta.catalog.DeltaCatalog"
 
@@ -72,7 +74,7 @@ def to_spark_uri(uri: str) -> str:
 
 def apply_minio_conf(builder: SparkSession.Builder) -> SparkSession.Builder:
     """Gắn fs.s3a.* từ env MinIO (đặt ``MINIO_ENDPOINT``); không có → builder nguyên trạng."""
-    endpoint = os.environ.get("MINIO_ENDPOINT")
+    endpoint = minio_endpoint()
     if not endpoint:
         return builder
     allow_http = os.environ.get("MINIO_ALLOW_HTTP", "true").lower() == "true"

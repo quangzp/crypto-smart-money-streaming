@@ -33,6 +33,9 @@ def _setup_windows_spark_env() -> None:
 
 _setup_windows_spark_env()
 
+# Test gọi main() của CLI: không nạp .env của máy (có thể chứa key R2 thật) — smbatch.envfile.
+os.environ["SMBATCH_ENV_FILE"] = ""
+
 
 @pytest.fixture(scope="session")
 def spark() -> Iterator[SparkSession]:

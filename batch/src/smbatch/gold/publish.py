@@ -19,6 +19,7 @@ import sys
 
 from deltalake import DeltaTable
 
+from smbatch.envfile import load_env_file
 from smbatch.ingest.bronze import storage_options_from_env
 from smbatch.postgres import connect
 from smbatch.serve.store import TABLES, Table, ensure_store, upsert_rows
@@ -54,6 +55,7 @@ def publish_gold(conn, gold_uri: str) -> dict[str, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gold-uri", default=os.environ.get("GOLD_URI", DEFAULT_GOLD_URI))
     args = parser.parse_args(argv)

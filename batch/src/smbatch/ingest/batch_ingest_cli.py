@@ -18,6 +18,7 @@ import os
 import sys
 import time
 
+from smbatch.envfile import load_env_file
 from smbatch.ingest.api import DataApiClient
 from smbatch.ingest.batch_ingest import BatchIngestWorker
 from smbatch.ingest.metrics import IngestMetrics, start_metrics_server
@@ -35,6 +36,7 @@ def _env_int(name: str, default: int) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--api-base-url", default=os.environ.get("API_BASE_URL", "http://localhost:8000")

@@ -34,6 +34,7 @@ import pyarrow.compute as pc
 import pyarrow.dataset as ds
 from deltalake import DeltaTable
 
+from smbatch.envfile import load_env_file
 from smbatch.ingest.bronze import storage_options_from_env
 from smbatch.postgres import connect
 from smbatch.rules.schema import load_config
@@ -175,6 +176,7 @@ def reconcile(conn, silver_uri: str, window_seconds: int, through_ts: int | None
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--silver-uri", default=os.environ.get("SILVER_URI", DEFAULT_SILVER_URI))
     parser.add_argument("--config", default=os.environ.get("GOLD_CONFIG"))

@@ -28,6 +28,7 @@ from pathlib import Path
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.streaming import StreamingQuery
 
+from smbatch.envfile import load_env_file
 from smbatch.rules.quality import PRICES_SCHEMA
 from smbatch.rules.quarantine_monitor import QuarantineThresholds
 from smbatch.rules.schema import DEFAULT_CONFIG_PATH, load_config
@@ -149,6 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     args = build_parser().parse_args(argv)
     source = StreamSourceConfig(
         format=args.source_format,

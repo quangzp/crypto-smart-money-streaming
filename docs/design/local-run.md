@@ -161,3 +161,34 @@ một luồng bất biến sau lần chạy đầu), hoặc `delete from ingest_
 | Secrets | env thường (dev) | K8s Secret (T3.6) |
 | Quan sát | log + SQL + Spark UI + `curl /metrics` | kube-prometheus-stack + Grafana + Loki — **tích hợp cuối cùng (T4.8)** |
 | Scaling | 1 worker (`PostgresRangeStore` sẵn nhiều worker song song) | HPA/KEDA batch ingest worker theo `sm_ingest_backlog_blocks` + dynamic allocation (AD7) |
+
+## 7. Cấu hình qua `.env` — lake trên Cloudflare R2 thay cho MinIO
+
+Mọi CLI của `smbatch` (ingest, loader, prices, publish, reconcile, job Spark) tự nạp `.env` ở gốc repo
+(`smbatch/envfile.py`; tìm từ thư mục hiện tại đi ngược lên). Biến đã đặt trong shell **được ưu tiên** hơn
+`.env`. `SMBATCH_ENV_FILE=<đường dẫn>` để dùng file khác, đặt rỗng để tắt. Container `spark-job` nhận
+biến qua `batch/compose.batch.yml` (compose tự đọc `.env` ở gốc repo để thay `${...}`).
+
+`.env` dạng `KEY=value` (không dùng `$env:` — cùng file với `scripts/local-streaming.sh`), đã gitignore:
+
+```dotenv
+# Lake trên R2 — R2 dashboard → R2 Object Storage → Manage API tokens (quyền Object Read & Write)
+MINIO_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+MINIO_ROOT_USER=<Access Key ID>
+MINIO_ROOT_PASSWORD=<Secret Access Key>
+MINIO_ALLOW_HTTP=false
+AWS_REGION=auto
+
+# Postgres vẫn chạy trong compose (đổi cổng nếu 5432 bận)
+POSTGRES_DSN=postgresql://smart_money:smart_money_dev@localhost:5433/smart_money
+```
+
+- Host và container `spark-job` dùng chung `MINIO_ENDPOINT`. Endpoint `localhost`/`127.0.0.1` (MinIO local
+  nhìn từ host) được job trong container tự đổi thành `minio:9000` (`MINIO_LOCALHOST_ALIAS`).
+- Tạo bucket tên **`lakehouse`** trên R2 (mọi URI trong runbook là `s3://lakehouse/lake/batch/...`); khi đó
+  không cần `minio`/`minio-init`, chỉ bật `postgres` ở §3.1.
+- Quay lại MinIO local: bỏ các dòng `MINIO_*`/`AWS_REGION` khỏi `.env` (mặc định là MinIO trong compose),
+  đặt `MINIO_ENDPOINT=http://localhost:9000` trong shell như §3.
+- Biến đọc lúc import (`API_BASE_URL`, `RAW_ZONE_DIR`, `BINANCE_API_BASE`, `PRICE_CACHE_PATH` làm giá trị
+  mặc định) không lấy từ `.env` — đặt trong shell hoặc truyền cờ CLI.
+- Test (`batch/tests/conftest.py`) tắt việc nạp `.env`, nên `pytest` không bao giờ chạm R2 thật.

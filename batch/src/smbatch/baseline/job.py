@@ -28,6 +28,7 @@ from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
+from smbatch.envfile import load_env_file
 from smbatch.rules.baseline import SECONDS_PER_DAY, day_index, hour_of_day
 from smbatch.rules.schema import G_BASELINE_SCHEMA, GoldConfig, load_config
 from smbatch.spark import to_spark_uri
@@ -123,6 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     args = build_parser().parse_args(argv)
     from smbatch.registry.job import refresh_registry
     from smbatch.rules.transform import enrich
