@@ -53,7 +53,7 @@ Batching (final):         Data API v3 ─► raw zone (R2) ─► bronze Delta �
 | D5 | (đã làm 2026-11-21, GĐ3) **Gold không nhất quán giữa các bảng.** Gold ghi nhiều bảng lần lượt, publish Postgres có thể dở dang ⇒ người đọc thấy `alerts` mới, `netflow` cũ | `fault-tolerance.md` §3 | I3 | P1 |
 | D6 | (đã làm 2026-11-21, GĐ3) **Cổng chất lượng không chặn.** Tỉ lệ quarantine vượt ngưỡng (nguồn đổi schema) chỉ cảnh báo, batch vẫn publish | `rules/quarantine_monitor.py` | I1 | P1 |
 | D7 | (đã làm 2026-11-21, GĐ3) **Một writer/bảng Delta trên R2 chưa được cưỡng chế.** `ALLOW_UNSAFE_RENAME` đúng chỉ khi một writer; hiện chạy tay, không có gì ngăn 2 người chạy cùng job | `bronze.py`, `spark.py` | I2, I3 | P1 |
-| D8 | **Raw zone là nguồn sự thật nhưng không được bảo vệ riêng.** Chưa xác minh R2 có versioning; không bản sao | `R2.md` | I6 | P1 |
+| D8 | (đã làm 2026-11-21, GĐ5) **Raw zone là nguồn sự thật nhưng không được bảo vệ riêng.** Chưa xác minh R2 có versioning; không bản sao | `R2.md` | I6 | P1 |
 | D9 | (đã làm 2026-11-21, GĐ4) Trùng / trễ / lệch thứ tự **chưa có test** ở stream: trùng trong cùng một lô, trễ quá watermark, block về không theo thứ tự | tests | I2, I3 | P1 |
 | D10 | **Reorg chưa từng test** — mock không mô phỏng | `fault-tolerance.md` §2 | I4 | P2 |
 | D11 | Checkpoint stream trên `s3a://` (MinIO) chưa kiểm crash giữa commit | G8 | I2 | P2 |
@@ -234,6 +234,23 @@ Kèm theo: test Spark của platform trước đây luôn SKIP trên Windows (`J
 - Xoá thư mục bảng.
 - Mất checkpoint.
 - Sửa luật hoặc giá ⇒ dựng lại.
+
+**Đã làm 2026-11-21:**
+- `smbatch.recover` (delta-rs, không cần Spark; lệnh ghi giữ khoá D7, in thời gian chạy):
+  - `restore-gold [--previous | --run-id]`: đưa ba bảng gold về đúng version trong manifest (GĐ3) bằng `RESTORE` (commit mới, lịch sử còn ⇒ hoàn tác được), rồi ghi manifest `restore:<run_id>` ⇒ `publish`/`finalize`/`verify` đọc đúng trạng thái đã khôi phục.
+  - `restore --table --version`, `history --table`.
+  - Thư mục bảng bị xoá ⇒ báo rõ time travel không cứu được, chỉ lệnh dựng lại (thoát 2).
+  - `backup-raw`: sao lưu tăng dần raw zone sang nơi khác (copy file chưa có / khác kích thước); `--verify` so SHA-256 từng file (thoát 1 nếu thiếu/hỏng).
+  - `rebuild-bronze`: nạp lại mọi dải `done` từ raw vào bronze mới.
+- `scripts/pg-backup.sh dump | restore | prune`: `pg_dump -Fc` (ghi `.part` rồi đổi tên — không có bản dở).
+- Runbook `Doc/DR.md`: 9 tình huống, mỗi mục có dấu hiệu / lệnh / kiểm bằng `smbatch.verify`, bảng RPO/RTO.
+- Số đo (local): `restore-gold` 3 bảng × 200k dòng **0,08 s**, dấu vân tay sau khôi phục khớp 100%; `backup-raw` 500 trang lần đầu 0,6 s, chạy lại 0,05 s, `--verify` 1,4 s.
+
+Test `batch/tests/test_recover.py`: ghi đè gold ⇒ restore ⇒ dấu vân tay = trước sự cố (I3/I6) và manifest mới khớp version; `--previous` / `--run-id`; xoá thư mục ⇒ thoát 2 kèm hướng dẫn; restore một bảng + history; backup tăng dần, verify bắt file hỏng cùng kích thước và file thiếu; rebuild bronze cùng dòng theo (dải, trang, vị trí) (cần Postgres).
+
+Phát hiện khi làm: `pyarrow` mặc định `compression='detect'` theo đuôi `.gz` ⇒ trên S3/R2 `RawZone.save_page` nén **hai lần** (gzip của mình + pyarrow) và `read_page` giải một lần của pyarrow rồi một lần của mình — đọc/ghi vẫn khớp nhau nên không mất dữ liệu, nhưng object trên R2 khác định dạng file local. Chưa sửa (đổi sẽ cần chuyển đổi raw cũ); `backup-raw` copy nguyên byte và băm với `compression=None` nên không bị ảnh hưởng.
+
+**Còn lại:** đo `rebuild-bronze` và dựng lại silver/gold trên dữ liệu thật; kiểm R2 có object versioning không; đưa `backup-raw` + `pg-backup.sh dump` vào lịch (DAG); drill DD10 (GĐ6) dùng runbook này.
 
 ### GĐ6 — Drill dữ liệu (bằng chứng) · 3–4 ngày
 
