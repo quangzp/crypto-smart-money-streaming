@@ -22,6 +22,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from smbatch.rules.quality import SILVER_SCHEMA, classify, parse_raw
+from smbatch.rules.quality_gate import RunTotals
 from smbatch.rules.quarantine_monitor import (
     QualityAlert,
     QuarantineThresholds,
@@ -112,11 +113,13 @@ def make_batch_writer(
     quarantine_uri: str,
     prices: DataFrame,
     thresholds: QuarantineThresholds | None = None,
+    totals: RunTotals | None = None,
 ) -> Callable[[DataFrame, int], None]:
     """Trả về hàm foreachBatch(batch_df, batch_id) cho writeStream.
 
     ``prices``: bảng giá ngày (``PRICES_SCHEMA``) — đọc/cache một lần ở phía gọi.
-    ``thresholds``: ngưỡng giám sát T3.4 (mặc định ``QuarantineThresholds()``); chỉ cảnh báo.
+    ``thresholds``: ngưỡng giám sát T3.4 (mặc định ``QuarantineThresholds()``).
+    ``totals``: cộng dồn số liệu cả lượt cho cổng chất lượng (D6, ``rules.quality_gate``).
     """
     thresholds = thresholds or QuarantineThresholds()
 
@@ -127,6 +130,8 @@ def make_batch_writer(
         if rows or quarantined:
             quality = report_batch(spark, silver_df, quarantine_df, silver_uri, thresholds)
             write_batch(spark, silver_df, quarantine_df, silver_uri, quarantine_uri)
+            if totals is not None:
+                totals.add(quality.rows, quality.by_reason, quality.late_rows)
             for alert in quality.alerts:
                 print(alert.message(), flush=True)
             if quality.late_rows:

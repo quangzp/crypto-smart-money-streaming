@@ -50,9 +50,9 @@ Batching (final):         Data API v3 ─► raw zone (R2) ─► bronze Delta �
 | D2 | ~~**Hai bản cài đặt luật lệch nhau.**~~ (đã làm 2026-11-21, xem GĐ2) Silver/alert ở `platform/processing/common/gold.py` và ở `smbatch` là 2 codebase; cùng dữ liệu cho 2 alert (Real-time) và 1.271 alert (Batching) — chưa biết do phạm vi cửa sổ, severity hay sai | kết quả chạy 2026-11-19 | I5, I3 | P0 |
 | D3 | **Không có kiểm tra đầy đủ tự động.** Không job nào đối chiếu số bản ghi nguồn ↔ bronze ↔ silver + quarantine theo dải | grep | I1 | P0 |
 | D4 | **Mất dữ liệu im lặng ở Real-time.** Một ví bị 422 làm poller dừng cả vòng (đã gặp); `failOnDataLoss=false` bỏ qua offset hết hạn mà không có metric | `poller.py`, `pipeline.py` | I1 (provisional) | P1 |
-| D5 | **Gold không nhất quán giữa các bảng.** Gold ghi nhiều bảng lần lượt, publish Postgres có thể dở dang ⇒ người đọc thấy `alerts` mới, `netflow` cũ | `fault-tolerance.md` §3 | I3 | P1 |
-| D6 | **Cổng chất lượng không chặn.** Tỉ lệ quarantine vượt ngưỡng (nguồn đổi schema) chỉ cảnh báo, batch vẫn publish | `rules/quarantine_monitor.py` | I1 | P1 |
-| D7 | **Một writer/bảng Delta trên R2 chưa được cưỡng chế.** `ALLOW_UNSAFE_RENAME` đúng chỉ khi một writer; hiện chạy tay, không có gì ngăn 2 người chạy cùng job | `bronze.py`, `spark.py` | I2, I3 | P1 |
+| D5 | (đã làm 2026-11-21, GĐ3) **Gold không nhất quán giữa các bảng.** Gold ghi nhiều bảng lần lượt, publish Postgres có thể dở dang ⇒ người đọc thấy `alerts` mới, `netflow` cũ | `fault-tolerance.md` §3 | I3 | P1 |
+| D6 | (đã làm 2026-11-21, GĐ3) **Cổng chất lượng không chặn.** Tỉ lệ quarantine vượt ngưỡng (nguồn đổi schema) chỉ cảnh báo, batch vẫn publish | `rules/quarantine_monitor.py` | I1 | P1 |
+| D7 | (đã làm 2026-11-21, GĐ3) **Một writer/bảng Delta trên R2 chưa được cưỡng chế.** `ALLOW_UNSAFE_RENAME` đúng chỉ khi một writer; hiện chạy tay, không có gì ngăn 2 người chạy cùng job | `bronze.py`, `spark.py` | I2, I3 | P1 |
 | D8 | **Raw zone là nguồn sự thật nhưng không được bảo vệ riêng.** Chưa xác minh R2 có versioning; không bản sao | `R2.md` | I6 | P1 |
 | D9 | Trùng / trễ / lệch thứ tự **chưa có test** ở stream: trùng trong cùng một lô, trễ quá watermark, block về không theo thứ tự | tests | I2, I3 | P1 |
 | D10 | **Reorg chưa từng test** — mock không mô phỏng | `fault-tolerance.md` §2 | I4 | P2 |
@@ -174,6 +174,23 @@ Kết quả và AC:
   - Publish Postgres trong **một transaction** (COPY vào bảng tạm ⇒ `INSERT … ON CONFLICT` ⇒ commit).
 - **Cổng chất lượng (D6):** quarantine vượt ngưỡng ⇒ silver thoát mã khác 0 ⇒ DAG dừng trước gold. Muốn cho qua thì dùng cờ `--accept-quarantine` có ghi log.
 - **R2:** cấu hình retry/timeout cho S3A và delta-rs. Kiểm R2 có hỗ trợ conditional write không; có thì bật `AWS_CONDITIONAL_PUT` thay cho `ALLOW_UNSAFE_RENAME`.
+
+**Đã làm 2026-11-21.** Thiết kế đổi so với dự kiến ở hai chỗ (ghi rõ lý do):
+
+| Việc | Cách làm | Vì sao khác dự kiến |
+|---|---|---|
+| Thứ tự chu kỳ | `smbatch.pipeline.STEPS`: prices → ingest → bronze → silver → **gate** → gold → publish → **finalize** → verify (`--with-parity` thêm D2). `python -m smbatch.pipeline run [--from X] [--retries N]`; `scripts/local-batch.sh` (container `spark-job`, hoặc `HOST=1`) | `reconcile` (Postgres) được `finalize` (Cassandra, D1) thay; `local-pipeline.sh` đã là script của platform nên đặt tên khác |
+| DAG | `platform/dags/smart_money_batch.py`: `KubernetesPodOperator` mỗi bước, image `var smbatch_image`, Secret `smbatch-env`; `retries=3` backoff, `gate` không retry; `max_active_runs=1`; bước ghi lake vào pool `lake_writer` 1 slot. Test kiểm DAG khớp `STEPS` | — |
+| Một writer/bảng (D7) | `smbatch.lakelock`: advisory lock Postgres theo từng bảng, giữ suốt job (prices, bronze, silver, gold, gate accept). Bận ⇒ thoát 75 (retry được). Tiến trình chết ⇒ Postgres tự nhả | Pool Airflow không chặn được người chạy tay; khoá ở job thì chặn mọi đường |
+| Cổng chất lượng (D6) | Silver ghi một dòng `quality_runs` mỗi lượt có dữ liệu (`PASS`/`BLOCKED`). Bước `gate` và chính job gold đọc dòng mới nhất (theo `seq`), `BLOCKED` ⇒ thoát 3. Mở: `smbatch.verify gate --accept-quarantine --note "..."` (dòng `ACCEPTED`, lưu ghi chú) | Dự kiến silver thoát lỗi — nhưng retry silver (không dữ liệu mới) sẽ thoát 0 và **lách cổng**. Ghi trạng thái vào bảng thì chạy lại vẫn bị chặn |
+| Gold nhất quán (D5) | Gold đọc silver `versionAsOf` cố định; ghi `<gold>/_manifest` **sau cùng** (version silver, min/max `block_time`, version từng bảng gold, `seq`). `publish` đọc từng bảng AS OF manifest và ghi Postgres trong **một** transaction + sổ `gold_publish`. `finalize` và `verify` I4/I5 dùng `through_ts` của snapshot | Thay cột `source_silver_version` trên mọi bảng bằng một manifest: không đổi schema gold, đọc AS OF được cả khi gold lượt sau đang ghi dở. Sửa luôn lỗi: `finalize` lấy `through_ts` của silver *hiện tại* ⇒ rút lại nhầm alert gold chưa xét |
+| R2 | delta-rs: `timeout` 120s, `connect_timeout` 10s, `max_retries` 10, `retry_timeout` 300s (`LAKE_*`); đã thử: endpoint chết ⇒ dừng sau đúng số retry. `LAKE_CONDITIONAL_PUT=etag` ⇒ commit bằng conditional PUT, bỏ unsafe rename. S3A: `retry.limit`, `attempts.maximum`, `throttle`, timeout (`S3A_*`) | Chưa thử conditional PUT trên R2 thật ⇒ để opt-in; Spark (S3SingleDriverLogStore) vẫn cần khoá D7 |
+
+Kèm theo: image `platform` và `spark-jobs` đặt `GOLD_CONFIG`/`MANUAL_LABELS` (sót từ D2: trong image `smplatform` không tìm thấy `config/` theo đường dẫn tương đối).
+
+Test `batch/tests/test_batch_fault_tolerance.py` + `test_gold_transform.py`: khoá (job thứ hai bị chặn, tự nhả khi chết); cổng (chặn, chạy lại không lách, cần `--note`, gold từ chối); silver thật với nguồn hỏng ⇒ `BLOCKED`; manifest ghim version, chọn theo `seq` khi đồng hồ lệch; publish lỗi giữa chừng ⇒ rollback, không publish dòng ngoài snapshot; `finalize` không rút lại alert sau snapshot; runner dừng ở bước lỗi, retry lỗi tạm, không retry cổng; DAG khớp runner.
+
+**Còn lại:** chạy DAG trên cluster thật (cần Secret `smbatch-env`, Variable `smbatch_image`, pool `lake_writer`); thử `LAKE_CONDITIONAL_PUT=etag` trên R2.
 
 ### GĐ4 — Real-time đúng dưới lỗi (D4, D9, D11) · 2–3 ngày
 

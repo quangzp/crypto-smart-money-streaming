@@ -124,6 +124,30 @@ python -m smbatch.verify parity --realtime-lake s3a://lakehouse/lake `
   --report reports/parity.json
 ```
 
+### 3.11. Cả chu kỳ batch một lệnh (GĐ3 — cùng thứ tự với DAG `smart_money_batch`)
+
+Thay cho chạy tay §3.2–3.9: `smbatch.pipeline` chạy prices → ingest → bronze → silver → gate → gold →
+publish → finalize → verify, **dừng ở bước lỗi đầu tiên**. Mọi bước idempotent nên sửa xong chạy
+tiếp bằng `--from <bước>`. Đường dẫn lake lấy từ env của container `spark-job`
+(`batch/compose.batch.yml`, đổi trong `.env`). Lần đầu một `--stream`: đặt `BATCH_START_BLOCK`.
+
+```bash
+scripts/local-batch.sh                     # trong container spark-job (cần Cassandra cho finalize/verify)
+scripts/local-batch.sh --from gold --retries 2
+HOST=1 scripts/local-batch.sh --to silver  # chạy bằng Python trên máy
+python -m smbatch.pipeline list            # xem các bước
+```
+
+| Mã thoát | Nghĩa | Làm gì |
+|---|---|---|
+| 3 | Cổng chất lượng chặn (quarantine vượt ngưỡng `config/gold.yaml` › `quality`) | Xem `python -m smbatch.verify gate`. Sửa nguồn/giá rồi dựng lại silver, hoặc chấp nhận có ghi chú: `python -m smbatch.verify gate --accept-quarantine --note "lý do"` |
+| 75 | Bảng Delta đang có writer khác (advisory lock Postgres) | Đợi job kia xong rồi chạy lại. Chạy một mình không có Postgres: `LAKE_WRITER_LOCK=0` |
+| khác | Lỗi tạm (mạng, R2, Cassandra) | `--retries N` hoặc chạy lại `--from <bước>` |
+
+Lake trên R2: retry/timeout object store qua `LAKE_TIMEOUT`, `LAKE_MAX_RETRIES`, `LAKE_RETRY_TIMEOUT`
+(delta-rs) và `S3A_RETRY_LIMIT`, `S3A_ATTEMPTS`… (Spark). `LAKE_CONDITIONAL_PUT=etag` bật commit
+Delta bằng conditional PUT cho delta-rs (chưa thử trên R2 thật).
+
 Điều khiển clock (load test / demo): `POST http://localhost:8001/control/speed {"speed": 100}`, `/control/loop`, `/control/seek`, `GET /control/status`.
 Để ingest một **cửa sổ** cố định: đặt speed rất nhỏ, `seek` tới block cuối cửa sổ (loop tắt ⇒ head bị chặn tại đó), rồi chạy §3.3 với `--start-block` = đầu cửa sổ.
 
@@ -145,6 +169,7 @@ python -m smbatch.verify parity --realtime-lake s3a://lakehouse/lake `
 | Đối soát | log `[reconcile] {...}` · `select * from reconcile_runs order by run_id desc limit 1` | chạy lại: `retracted_alerts = 0`; chưa có luồng Real-time ⇒ `reliability_pct`/`recall_pct` null |
 | Chốt Lambda | log `[finalize] {...}` · `cqlsh -e "select * from smart_money.finalization_watermark"` | `through_ts` = `block_time` lớn nhất silver; có luồng Real-time ⇒ `reliability_pct`/`recall_pct` có số; `/api/v1/alerts` có `signal_state` + `finalized_through` |
 | Bất biến | `python -m smbatch.verify check` | mọi check PASS (hoặc PENDING khi loader chưa chạy tới) |
+| Cổng chất lượng | `python -m smbatch.verify gate` | `PASS` hoặc `ACCEPTED` (mã 0); `BLOCKED` ⇒ gold không chạy |
 | Đối chiếu luật | `python -m smbatch.verify parity` | PASS; mọi lệch đều có nguyên nhân (không có `unexplained`) |
 
 ### 4.1. Đọc Delta trên MinIO bằng delta-rs (không cần Spark)

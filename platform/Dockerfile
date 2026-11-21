@@ -9,6 +9,8 @@ FROM python:3.12-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     LABELS_PATH=/app/config/seed_addresses.yaml \
+    MANUAL_LABELS=/app/config/manual_labels.yaml \
+    GOLD_CONFIG=/app/config/gold.yaml \
     WEB_DIR=/app/web
 WORKDIR /app
 COPY platform/ /src/platform/

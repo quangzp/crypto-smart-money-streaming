@@ -72,6 +72,26 @@ def to_spark_uri(uri: str) -> str:
     return uri
 
 
+def s3a_retry_conf(env=None) -> tuple[tuple[str, str], ...]:
+    """Retry/timeout của S3A (GĐ3) — R2 qua Internet: 5xx, throttle, timeout lẻ tẻ.
+
+    Hadoop 3.3: ``retry.limit``/``retry.interval`` cho lỗi có thể thử lại (5xx, IO), ``attempts``
+    cho lỗi kết nối của AWS SDK, ``throttle`` cho 503 SlowDown. Đơn vị thời gian: ms.
+    """
+    environ = os.environ if env is None else env
+    get = environ.get
+    pairs = {
+        "fs.s3a.attempts.maximum": get("S3A_ATTEMPTS", "10"),
+        "fs.s3a.retry.limit": get("S3A_RETRY_LIMIT", "10"),
+        "fs.s3a.retry.interval": get("S3A_RETRY_INTERVAL", "1000ms"),
+        "fs.s3a.retry.throttle.limit": get("S3A_THROTTLE_LIMIT", "20"),
+        "fs.s3a.retry.throttle.interval": get("S3A_THROTTLE_INTERVAL", "1000ms"),
+        "fs.s3a.connection.establish.timeout": get("S3A_CONNECT_TIMEOUT_MS", "10000"),
+        "fs.s3a.connection.timeout": get("S3A_SOCKET_TIMEOUT_MS", "120000"),
+    }
+    return tuple((f"spark.hadoop.{key}", value) for key, value in pairs.items())
+
+
 def apply_minio_conf(builder: SparkSession.Builder) -> SparkSession.Builder:
     """Gắn fs.s3a.* từ env MinIO (đặt ``MINIO_ENDPOINT``); không có → builder nguyên trạng."""
     endpoint = minio_endpoint()
@@ -90,6 +110,7 @@ def apply_minio_conf(builder: SparkSession.Builder) -> SparkSession.Builder:
         ("spark.hadoop.fs.s3a.endpoint", endpoint),
         ("spark.hadoop.fs.s3a.path.style.access", "true"),
         ("spark.hadoop.fs.s3a.connection.ssl.enabled", "false" if allow_http else "true"),
+        *s3a_retry_conf(),
     )
     for key, value in creds:
         builder = builder.config(key, value)

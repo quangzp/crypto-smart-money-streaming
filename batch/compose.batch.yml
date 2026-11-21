@@ -24,9 +24,28 @@ services:
       MINIO_ALLOW_HTTP: ${MINIO_ALLOW_HTTP:-true}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       POSTGRES_DSN: postgresql://smart_money:smart_money_dev@postgres:5432/smart_money
+      # Đường dẫn lake + dịch vụ cho `python -m smbatch.pipeline run` (scripts/local-batch.sh):
+      # mỗi bước đọc env thay cho tham số CLI. Đổi trong `.env` nếu lake ở chỗ khác (vd. R2).
+      RAW_ZONE_URI: ${RAW_ZONE_URI:-s3://lakehouse/lake/batch/raw}
+      BRONZE_URI: ${BRONZE_URI:-s3://lakehouse/lake/batch/bronze/transfers}
+      PRICES_URI: ${PRICES_URI:-s3://lakehouse/lake/batch/gold/prices_daily}
+      SILVER_URI: ${SILVER_URI:-s3://lakehouse/lake/batch/silver/transfers}
+      STREAM_CHECKPOINT_URI: ${STREAM_CHECKPOINT_URI:-s3://lakehouse/lake/batch/silver/checkpoints/silver}
+      STREAM_QUARANTINE_URI: ${STREAM_QUARANTINE_URI:-s3://lakehouse/lake/batch/silver/quarantine}
+      STREAM_QUALITY_URI: ${STREAM_QUALITY_URI:-s3://lakehouse/lake/batch/silver/quality_runs}
+      GOLD_URI: ${GOLD_URI:-s3://lakehouse/lake/batch/gold}
+      GOLD_CONFIG: /app/config/gold.yaml
+      SEED_ADDRESSES: /app/config/seed_addresses.yaml
+      MANUAL_LABELS: /app/config/manual_labels.yaml
+      API_BASE_URL: ${API_BASE_URL:-http://host.docker.internal:8000}
+      BATCH_STREAM: ${BATCH_STREAM:-transfers_v3}
+      BATCH_START_BLOCK: ${BATCH_START_BLOCK:-}
+      CASSANDRA_HOSTS: ${CASSANDRA_HOSTS:-cassandra}
       SPARK_EXTRA_PACKAGES: org.apache.hadoop:hadoop-aws:3.3.4
       SPARK_MASTER: local[2]
       SPARK_UI_ENABLED: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # simulator Data API chạy trên máy host
     ports:
       - "4040:4040"   # Spark UI (một job tại một thời điểm)
     volumes:

@@ -59,8 +59,10 @@ class ReconcileStats:
     recall_pct: float | None
 
 
-def _silver(silver_uri: str) -> ds.Dataset:
-    return DeltaTable(silver_uri, storage_options=storage_options_from_env()).to_pyarrow_dataset()
+def _silver(silver_uri: str, version: int | None = None) -> ds.Dataset:
+    return DeltaTable(
+        silver_uri, version=version, storage_options=storage_options_from_env()
+    ).to_pyarrow_dataset()
 
 
 def silver_through_ts(silver_uri: str) -> int:
@@ -71,10 +73,10 @@ def silver_through_ts(silver_uri: str) -> int:
     return int(value)
 
 
-def _present_in_silver(silver_uri: str, keys: list[str]) -> set[str]:
+def _present_in_silver(silver_uri: str, keys: list[str], version: int | None = None) -> set[str]:
     if not keys:
         return set()
-    table = _silver(silver_uri).to_table(
+    table = _silver(silver_uri, version).to_table(
         columns=["dedup_key"], filter=pc.field("dedup_key").isin(keys)
     )
     return set(table["dedup_key"].to_pylist())

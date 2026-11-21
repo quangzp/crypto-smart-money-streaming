@@ -2,8 +2,9 @@
 
 Chạy sau ``smbatch.gold.job`` (và ``publish`` nếu dùng Postgres) mỗi chu kỳ batch:
 
-1. Đọc gold ``alerts`` (``final`` / ``retracted``); ``through_ts`` = ``block_time`` lớn nhất
-   của silver.
+1. Đọc gold ``alerts`` (``final`` / ``retracted``) ở snapshot của manifest gold (D5);
+   ``through_ts`` = ``block_time`` lớn nhất của **silver mà gold đã đọc** (không phải silver hiện
+   tại: dữ liệu về sau lúc gold chạy chưa được gold xét, không được rút lại).
 2. Đọc ``provisional`` của luồng Real-time từ Cassandra ``alerts`` trong các ngày đã có dữ liệu.
 3. ``provisional`` có ``ts ≤ through_ts`` mà gold không có ⇒ ``retracted``: ``source_missing``
    nếu giao dịch không có trong silver, ngược lại ``rule_not_met`` (như ``gold.reconcile``).
@@ -35,6 +36,7 @@ from dataclasses import asdict
 import pyarrow.compute as pc
 
 from smbatch.envfile import load_env_file
+from smbatch.gold import manifest
 from smbatch.gold.reconcile import (
     DEFAULT_SILVER_URI,
     ReconcileStats,
@@ -168,15 +170,17 @@ def plan_finalization(
     return rows, stats
 
 
-def read_gold_alerts(gold_uri: str) -> list[dict]:
-    from smbatch.verify.sources import read_delta
+def read_gold_alerts(gold_uri: str, snapshot: manifest.Manifest | None = None) -> list[dict]:
+    from smbatch.ingest.bronze import storage_options_from_env
 
-    table = read_delta(f"{gold_uri.rstrip('/')}/alerts", GOLD_ALERT_COLUMNS)
-    return [] if table is None else table.to_pylist()
+    table = manifest.open_table(gold_uri, "alerts", snapshot, storage_options_from_env())
+    if table is None:
+        return []
+    return table.to_pyarrow_dataset().to_table(columns=GOLD_ALERT_COLUMNS).to_pylist()
 
 
-def silver_time_range(silver_uri: str) -> tuple[int, int]:
-    column = _silver(silver_uri).to_table(columns=["block_time"])["block_time"]
+def silver_time_range(silver_uri: str, version: int | None = None) -> tuple[int, int]:
+    column = _silver(silver_uri, version).to_table(columns=["block_time"])["block_time"]
     lo, hi = pc.min(column).as_py(), pc.max(column).as_py()
     if hi is None:
         raise ValueError(f"silver rỗng: {silver_uri}")
@@ -187,11 +191,18 @@ def finalize(
     store: ServingStore, gold_uri: str, silver_uri: str, run_id: str, conn=None
 ) -> ReconcileStats:
     """Một lượt chốt (idempotent). ``conn`` (Postgres) ⇒ ghi thêm một dòng ``reconcile_runs``."""
-    start_ts, through_ts = silver_time_range(silver_uri)
-    gold = read_gold_alerts(gold_uri)
+    from smbatch.ingest.bronze import storage_options_from_env
+
+    snapshot = manifest.read_latest(gold_uri, storage_options_from_env())
+    silver_version = snapshot.silver_version if snapshot is not None else None
+    if snapshot is not None and snapshot.silver_max_ts is not None:
+        start_ts, through_ts = snapshot.silver_min_ts, snapshot.silver_max_ts
+    else:  # gold trước D5: chưa có manifest ⇒ silver hiện tại
+        start_ts, through_ts = silver_time_range(silver_uri)
+    gold = read_gold_alerts(gold_uri, snapshot)
     provisional = store.provisional_alerts(days_between(start_ts, through_ts))
     orphan_ids = [alert_id(p) for p in orphan_provisional(gold, provisional, through_ts)]
-    present = _present_in_silver(silver_uri, orphan_ids)
+    present = _present_in_silver(silver_uri, orphan_ids, silver_version)
     rows, stats = plan_finalization(
         gold, provisional, present, through_ts, run_id, int(time.time())
     )

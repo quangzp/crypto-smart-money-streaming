@@ -9,6 +9,10 @@ Chạy:
     python -m smbatch.verify fingerprint --out after.json
     python -m smbatch.verify compare before.json after.json
 
+    # D6: cổng chất lượng silver → gold (mã thoát 3 khi bị chặn); mở có chủ đích kèm ghi chú
+    python -m smbatch.verify gate
+    python -m smbatch.verify gate --accept-quarantine --note "nguồn thêm field mới, đã xác nhận"
+
     # D2: đối chiếu alert Real-time ↔ Batching (Batching là chuẩn); FAIL nếu có lệch chưa giải thích
     python -m smbatch.verify parity --realtime-lake s3a://lakehouse/lake
 
@@ -29,6 +33,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from smbatch.envfile import load_env_file
+from smbatch.gold import manifest as gold_manifest
+from smbatch.ingest.bronze import storage_options_from_env
+from smbatch.rules import quality_gate
 from smbatch.verify import parity, sources
 from smbatch.verify.invariants import (
     FAIL,
@@ -136,8 +143,17 @@ def run_checks(
         if name == "alerts":
             gold_alerts = table
 
-    # I4, I5 — kho phục vụ: Cassandra (Lambda D1) nếu có ``serving``, ngược lại Postgres
+    # I4, I5 — kho phục vụ: Cassandra (Lambda D1) nếu có ``serving``, ngược lại Postgres.
+    # Có manifest (D5) ⇒ so với snapshot gold đã chốt, không với silver/gold đang chạy dở.
+    snapshot = gold_manifest.read_latest(paths.gold, storage_options_from_env())
     through_ts = sources.max_block_time(silver)
+    if snapshot is not None and snapshot.silver_max_ts is not None:
+        through_ts = snapshot.silver_max_ts
+        pinned = gold_manifest.open_table(
+            paths.gold, "alerts", snapshot, storage_options_from_env()
+        )
+        if pinned is not None:
+            gold_alerts = pinned.to_pyarrow_dataset().to_table(columns=["alert_id", "signal_state"])
     if serving is not None and gold_alerts is not None and through_ts is not None:
         served_states, provisional = sources.cassandra_served(serving, silver)
     elif postgres_serving and serving is None and conn is not None and gold_alerts is not None:
@@ -196,6 +212,32 @@ def run_parity(
     batch_seen = sources.silver_values(paths.silver, ids) or {}
     report = parity.classify(realtime, batch, realtime_seen, batch_seen, shared_cex, tolerance)
     return parity.check_parity(report)
+
+
+def run_gate(quality_uri: str, accept: bool = False, note: str = "") -> int:
+    """In trạng thái cổng; ``accept`` ⇒ thêm dòng ``ACCEPTED`` (giữ khoá ghi bảng)."""
+    from smbatch.lakelock import run_exclusive
+
+    options = storage_options_from_env()
+    if accept:
+
+        def job() -> int:
+            try:
+                record = quality_gate.accept(quality_uri, note, options)
+            except ValueError as exc:
+                print(f"[gate] {exc}", flush=True)
+                return 2
+            print(f"[gate] ACCEPTED rows={record['rows']} note={record['note']!r}", flush=True)
+            return 0
+
+        return run_exclusive([quality_uri], job)
+    current = quality_gate.latest(quality_uri, options)
+    if quality_gate.is_open(current):
+        status = current["status"] if current else "EMPTY (chưa có lượt silver nào)"
+        print(f"[gate] {status}", flush=True)
+        return 0
+    print(f"[gate] BLOCKED by_reason={current['by_reason']} alerts={current['alerts']}", flush=True)
+    return quality_gate.EXIT_QUALITY_GATE
 
 
 def gold_fingerprints(paths: LakePaths) -> dict[str, dict]:
@@ -291,7 +333,18 @@ def main(argv: list[str] | None = None) -> int:
     par.add_argument("--tolerance", type=float, default=parity.DEFAULT_TOLERANCE)
     par.add_argument("--report", type=Path, help="ghi kết quả JSON ra file")
 
+    gate = sub.add_parser("gate", help="D6: cổng chất lượng silver → gold")
+    gate.add_argument(
+        "--quality-uri",
+        default=os.environ.get("STREAM_QUALITY_URI", quality_gate.DEFAULT_QUALITY_URI),
+    )
+    gate.add_argument("--accept-quarantine", action="store_true", help="mở cổng đang bị chặn")
+    gate.add_argument("--note", default="", help="bắt buộc khi --accept-quarantine: ai, vì sao")
+
     args = parser.parse_args(argv)
+
+    if args.command == "gate":
+        return run_gate(args.quality_uri, args.accept_quarantine, args.note)
 
     if args.command == "parity":
         result = run_parity(

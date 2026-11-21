@@ -218,6 +218,65 @@ def test_gold_publishes_final_to_postgres(gold_env, pg):
         assert cur.fetchall() == before
 
 
+def test_gold_writes_manifest_after_all_tables(gold_env):
+    """D5: một dòng manifest = snapshot nhất quán (version silver + version từng bảng gold)."""
+    from smbatch.gold import manifest
+
+    gold_uri = gold_env["gold_uri"]
+    snapshot = manifest.read_latest(gold_uri)
+    assert snapshot is not None
+    assert snapshot.silver_version == 0  # silver chỉ ghi một lần trong fixture
+    for name in manifest.GOLD_TABLES:
+        assert snapshot.versions[name] == DeltaTable(str(Path(gold_uri) / name)).version(), name
+    rows = [json.loads(line) for line in SYNTHETIC_STREAM.read_text(encoding="utf-8").splitlines()]
+    times = [r["block_time"] for r in rows]
+    assert (snapshot.silver_min_ts, snapshot.silver_max_ts) == (min(times), max(times))
+
+
+def test_publish_reads_snapshot_and_is_atomic(gold_env, pg, tmp_path, monkeypatch):
+    """D5: publish đọc bảng AS OF manifest (gold chạy dở không lọt ra) và một transaction."""
+    import shutil
+
+    import pyarrow as pa
+    from deltalake import write_deltalake
+
+    from smbatch.gold import publish
+
+    gold_uri = str(tmp_path / "gold")
+    shutil.copytree(gold_env["gold_uri"], gold_uri)
+    alerts_uri = str(Path(gold_uri) / "alerts")
+    current = DeltaTable(alerts_uri).to_pyarrow_dataset().to_table()
+    half_done = current.slice(0, 1).set_column(
+        current.schema.get_field_index("alert_id"), "alert_id", pa.array(["0xhalfdone:0"])
+    )
+    write_deltalake(alerts_uri, half_done, mode="append")  # gold lượt sau đang ghi dở
+
+    calls = []
+    real = publish.upsert_rows
+
+    def flaky(conn, table, rows, **kw):
+        calls.append(table.name)
+        if table.name == "netflow":
+            raise ConnectionError("Postgres rớt giữa publish")
+        return real(conn, table, rows, **kw)
+
+    monkeypatch.setattr(publish, "upsert_rows", flaky)
+    with pytest.raises(ConnectionError):
+        publish.publish_gold(pg, gold_uri)
+    with pg.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM alerts")
+        assert cur.fetchone()["n"] == 0, "lỗi giữa chừng ⇒ rollback cả alerts đã upsert"
+
+    monkeypatch.setattr(publish, "upsert_rows", real)
+    sent = publish.publish_gold(pg, gold_uri)
+    assert sent["alerts"] == current.num_rows, "không publish dòng ngoài snapshot"
+    with pg.cursor() as cur:
+        cur.execute("SELECT alert_id FROM alerts")
+        assert "0xhalfdone:0" not in {r["alert_id"] for r in cur.fetchall()}
+        cur.execute("SELECT run_id, silver_version FROM gold_publish")
+        assert [r["silver_version"] for r in cur.fetchall()] == [0]
+
+
 def _flow_df(spark, rows):
     """DataFrame đã enrich tối thiểu cho ``build_netflow``: (từ_entity, đến_entity, giá trị, ts)."""
     return spark.createDataFrame(

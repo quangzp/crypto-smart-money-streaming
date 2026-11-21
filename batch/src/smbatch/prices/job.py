@@ -28,6 +28,7 @@ from deltalake import DeltaTable, write_deltalake
 from smbatch.envfile import load_env_file
 from smbatch.ingest.bronze import storage_options_from_env
 from smbatch.ingest.prices import DEFAULT_CACHE, PriceTable, fetch_daily_prices
+from smbatch.lakelock import run_exclusive
 from smbatch.rules.quality import TOKEN_WHITELIST
 
 DEFAULT_PRICES_URI = "data/lake/batch/gold/prices_daily"
@@ -77,11 +78,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     rows = build_price_rows(fetch_daily_prices(days=args.days, cache_path=args.cache))
-    written = write_prices(rows, args.prices_uri, storage_options_from_env())
-    dates = sorted({r["date"] for r in rows})
-    span = f"{dates[0]}..{dates[-1]}" if dates else "-"
-    print(f"[prices-daily] rows={len(rows)} dates={span} written={int(written)}", flush=True)
-    return 0
+
+    def job() -> int:
+        written = write_prices(rows, args.prices_uri, storage_options_from_env())
+        dates = sorted({r["date"] for r in rows})
+        span = f"{dates[0]}..{dates[-1]}" if dates else "-"
+        print(f"[prices-daily] rows={len(rows)} dates={span} written={int(written)}", flush=True)
+        return 0
+
+    return run_exclusive([args.prices_uri], job)
 
 
 if __name__ == "__main__":

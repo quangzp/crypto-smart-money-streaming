@@ -35,6 +35,8 @@ _setup_windows_spark_env()
 
 # Test gọi main() của CLI: không nạp .env của máy (có thể chứa key R2 thật) — smbatch.envfile.
 os.environ["SMBATCH_ENV_FILE"] = ""
+# Khoá ghi lake (D7) cần Postgres; test bật lại riêng trong test_lakelock.py.
+os.environ["LAKE_WRITER_LOCK"] = "0"
 
 
 @pytest.fixture(scope="session")
