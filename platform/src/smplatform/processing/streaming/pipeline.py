@@ -90,21 +90,20 @@ def ensure_bronze(spark: SparkSession) -> None:
     spark.createDataFrame([], schema).write.format("delta").partitionBy("date").save(BRONZE)
 
 
-def start_ingest(spark: SparkSession) -> list:
-    transfers = parse_transfers(source(spark, "transfers.v1"))
-    queries = [
-        _query(
-            "bronze", transfers.writeStream.format("delta").outputMode("append").partitionBy("date")
-        ).start(BRONZE)
-    ]
+def netflow_10m(
+    transfers: DataFrame, labels: DataFrame, watermark: str = NETFLOW_WATERMARK
+) -> DataFrame:
+    """Netflow sàn trượt 10 phút / bước 1 phút trên luồng (provisional).
 
-    sliding = (
+    Bản trùng (cùng ``tx_hash:log_index``, kể cả ở hai lô khác nhau) bị loại trong watermark.
+    Bản ghi trễ hơn watermark bị **bỏ** ở đây (đếm qua ``stream_late_rows_dropped_total``) — gold
+    theo ngày (``refresh_metrics``, tính lại từ silver) và luồng Batching vẫn tính đủ (D9).
+    """
+    return (
         flow_legs(
             enrich(
-                transfers.withWatermark("ts", NETFLOW_WATERMARK).dropDuplicatesWithinWatermark(
-                    gold.KEY
-                ),
-                labels_with_deposits(spark),
+                transfers.withWatermark("ts", watermark).dropDuplicatesWithinWatermark(gold.KEY),
+                labels,
             )
         )
         .where(F.col("metric") == "exchange_netflow")
@@ -117,6 +116,17 @@ def start_ingest(spark: SparkSession) -> list:
             "value",
         )
     )
+
+
+def start_ingest(spark: SparkSession) -> list:
+    transfers = parse_transfers(source(spark, "transfers.v1"))
+    queries = [
+        _query(
+            "bronze", transfers.writeStream.format("delta").outputMode("append").partitionBy("date")
+        ).start(BRONZE)
+    ]
+
+    sliding = netflow_10m(transfers, labels_with_deposits(spark))
     queries.append(
         _query(
             "netflow_10m",

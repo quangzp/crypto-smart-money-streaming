@@ -1,19 +1,22 @@
 from __future__ import annotations
 
 import httpx
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
-from smplatform.infra.resilience import CircuitBreaker
+from smplatform.infra.resilience import CircuitBreaker, is_service_failure
 
 
 class DataApiClient:
     def __init__(self, base_url: str, client: httpx.Client | None = None) -> None:
         self._base = base_url.rstrip("/")
         self._http = client or httpx.Client(timeout=20.0)
-        self.breaker = CircuitBreaker("data-api", failure_threshold=5, reset_after=20)
+        self.breaker = CircuitBreaker(
+            "data-api", failure_threshold=5, reset_after=20, is_failure=is_service_failure
+        )
 
+    # thử lại lỗi mạng / 5xx / 429; 4xx khác trả ngay cho poller (bỏ tạm ví đó, D4)
     @retry(
-        retry=retry_if_exception_type(httpx.TransportError),
+        retry=retry_if_exception(is_service_failure),
         wait=wait_exponential(multiplier=0.5, min=0.5, max=8),
         stop=stop_after_attempt(4),
         reraise=True,

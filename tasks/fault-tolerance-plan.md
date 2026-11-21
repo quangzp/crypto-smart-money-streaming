@@ -49,12 +49,12 @@ Batching (final):         Data API v3 ─► raw zone (R2) ─► bronze Delta �
 | D1 | **Lambda không hội tụ.** Real-time ghi Cassandra (+ Delta riêng); Batching publish `final` vào Postgres; dashboard chỉ đọc Cassandra; reconcile tìm `provisional` trong Postgres nhưng **không ai ghi provisional vào Postgres** ⇒ `final` không bao giờ sửa được số trên dashboard, reliability = null | `serving/repositories` chỉ có Cassandra; `platform/` không dùng Postgres; lần chạy 2026-11-19: reliability null | I5 | P0 |
 | D2 | ~~**Hai bản cài đặt luật lệch nhau.**~~ (đã làm 2026-11-21, xem GĐ2) Silver/alert ở `platform/processing/common/gold.py` và ở `smbatch` là 2 codebase; cùng dữ liệu cho 2 alert (Real-time) và 1.271 alert (Batching) — chưa biết do phạm vi cửa sổ, severity hay sai | kết quả chạy 2026-11-19 | I5, I3 | P0 |
 | D3 | **Không có kiểm tra đầy đủ tự động.** Không job nào đối chiếu số bản ghi nguồn ↔ bronze ↔ silver + quarantine theo dải | grep | I1 | P0 |
-| D4 | **Mất dữ liệu im lặng ở Real-time.** Một ví bị 422 làm poller dừng cả vòng (đã gặp); `failOnDataLoss=false` bỏ qua offset hết hạn mà không có metric | `poller.py`, `pipeline.py` | I1 (provisional) | P1 |
+| D4 | (đã làm 2026-11-21, GĐ4) **Mất dữ liệu im lặng ở Real-time.** Một ví bị 422 làm poller dừng cả vòng (đã gặp); `failOnDataLoss=false` bỏ qua offset hết hạn mà không có metric | `poller.py`, `pipeline.py` | I1 (provisional) | P1 |
 | D5 | (đã làm 2026-11-21, GĐ3) **Gold không nhất quán giữa các bảng.** Gold ghi nhiều bảng lần lượt, publish Postgres có thể dở dang ⇒ người đọc thấy `alerts` mới, `netflow` cũ | `fault-tolerance.md` §3 | I3 | P1 |
 | D6 | (đã làm 2026-11-21, GĐ3) **Cổng chất lượng không chặn.** Tỉ lệ quarantine vượt ngưỡng (nguồn đổi schema) chỉ cảnh báo, batch vẫn publish | `rules/quarantine_monitor.py` | I1 | P1 |
 | D7 | (đã làm 2026-11-21, GĐ3) **Một writer/bảng Delta trên R2 chưa được cưỡng chế.** `ALLOW_UNSAFE_RENAME` đúng chỉ khi một writer; hiện chạy tay, không có gì ngăn 2 người chạy cùng job | `bronze.py`, `spark.py` | I2, I3 | P1 |
 | D8 | **Raw zone là nguồn sự thật nhưng không được bảo vệ riêng.** Chưa xác minh R2 có versioning; không bản sao | `R2.md` | I6 | P1 |
-| D9 | Trùng / trễ / lệch thứ tự **chưa có test** ở stream: trùng trong cùng một lô, trễ quá watermark, block về không theo thứ tự | tests | I2, I3 | P1 |
+| D9 | (đã làm 2026-11-21, GĐ4) Trùng / trễ / lệch thứ tự **chưa có test** ở stream: trùng trong cùng một lô, trễ quá watermark, block về không theo thứ tự | tests | I2, I3 | P1 |
 | D10 | **Reorg chưa từng test** — mock không mô phỏng | `fault-tolerance.md` §2 | I4 | P2 |
 | D11 | Checkpoint stream trên `s3a://` (MinIO) chưa kiểm crash giữa commit | G8 | I2 | P2 |
 
@@ -200,6 +200,24 @@ Test `batch/tests/test_batch_fault_tolerance.py` + `test_gold_transform.py`: kho
   - Trùng trong cùng một lô và giữa hai lô ⇒ I2.
   - Block về lệch thứ tự ⇒ gold giống lúc về đúng thứ tự (I3).
   - Bản ghi trễ hơn watermark ⇒ netflow 10 phút bỏ (có đếm), gold theo ngày vẫn đúng.
+
+**Đã làm 2026-11-21 (D4, D9; D11 để GĐ6 — cần MinIO + kill thật):**
+
+| Việc | Cách làm |
+|---|---|
+| Gốc lỗi 19/11 | `DataApiClient` tính mọi lỗi vào circuit breaker ⇒ 5 lần 422 của **một** ví mở mạch ⇒ `CircuitOpenError` ⇒ `break` ⇒ mọi ví khác của shard dừng |
+| Breaker / retry | `infra.resilience`: `is_client_error` (4xx trừ 429) và `is_service_failure` (mạng, 5xx, 429). Breaker chỉ đếm lỗi dịch vụ; tenacity chỉ thử lại lỗi dịch vụ (trước đây không thử lại 5xx) |
+| Poller | Ví bị 4xx: bỏ tạm có backoff (`ADDRESS_SKIP_BASE_S` 60s, gấp đôi, tối đa `ADDRESS_SKIP_MAX_S` 3600s), cursor không tiến ⇒ thử lại đúng từ chỗ dừng. Metric `poller_address_skipped_total{status}`, `poller_addresses_skipping`. 5xx vẫn mở mạch (bảo vệ nguồn). Metric Prometheus đăng ký một lần mỗi tiến trình |
+| Mất offset | `MetricsListener` → `record_data_loss`: mỗi lô so Σ(endOffset − startOffset) với `numInputRows` (producer idempotent, không transaction ⇒ một offset = một bản ghi). Thiếu ⇒ `stream_offsets_skipped_total{query,topic}` + log dải offset (không biết được block của bản đã bị Kafka xoá; Batching bù, D1 hiện bản bù lên dashboard). Kèm `stream_late_rows_dropped_total` từ `numRowsDroppedByWatermark` |
+| Netflow 10 phút | Tách `pipeline.netflow_10m()` để test |
+
+Thay đổi so với dự kiến: không so `startOffset` lô này với `endOffset` lô trước — khi `failOnDataLoss=false` Spark vẫn ghi `startOffset` = `endOffset` lô trước rồi mới nhảy qua phần đã mất, nên phải so số offset với số dòng.
+
+Test `platform/tests/test_stream_faults.py`: ví 422 không chặn 7 ví khác và breaker giữ `closed`, backoff 60s → 120s, cursor không tiến; 5xx vẫn mở mạch; phân loại lỗi; phát hiện thiếu offset (Kafka) và bỏ qua nguồn Delta; listener đếm offset mất + dòng trễ; Spark: trùng trong lô và giữa lô ⇒ silver/alert duy nhất và giống chạy một lần (I2); đến lệch thứ tự ⇒ gold identical (I3); stream file thật hai lượt `availableNow` ⇒ bản trễ quá watermark bị loại, được đếm, netflow 10 phút không đổi.
+
+Kèm theo: test Spark của platform trước đây luôn SKIP trên Windows (`JAVA_GATEWAY_EXITED`) — `conftest.build_test_spark` dùng cache `~/.smbatch` như test batch nên giờ chạy được; lộ ra `test_late_transfer_updates_old_day_and_reserve` phụ thuộc múi giờ máy (datetime naive) ⇒ đã sửa.
+
+**Còn lại:** kiểm phát hiện mất offset trên Kafka thật (drill DD8: retention ngắn, stream dừng lâu hơn retention).
 
 ### GĐ5 — Khôi phục (D8, I6) · 2 ngày
 

@@ -5,8 +5,7 @@ import pytest
 pyspark = pytest.importorskip("pyspark")
 pytest.importorskip("delta")
 
-from conftest import BINANCE_HOT, RETAIL, T0, WINTERMUTE  # noqa: E402
-from pyspark.sql import SparkSession  # noqa: E402
+from conftest import BINANCE_HOT, RETAIL, T0, WINTERMUTE, build_test_spark  # noqa: E402
 from pyspark.sql import functions as F  # noqa: E402
 
 from smplatform.processing.common import gold  # noqa: E402
@@ -39,20 +38,7 @@ def test_enable_cdf_skips_alter_when_already_enabled(monkeypatch):
 
 @pytest.fixture(scope="module")
 def spark():
-    from delta import configure_spark_with_delta_pip
-
-    try:
-        s = configure_spark_with_delta_pip(
-            SparkSession.builder.master("local[2]")
-            .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-            .config(
-                "spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog"
-            )
-            .config("spark.sql.session.timeZone", "UTC")
-            .config("spark.sql.shuffle.partitions", "2")
-        ).getOrCreate()
-    except Exception as exc:  # noqa: BLE001 — thiếu Java / jar Delta
-        pytest.skip(f"không khởi động được Spark: {exc}")
+    s = build_test_spark()
     yield s
     s.stop()
 
@@ -76,7 +62,7 @@ def rows(spark, items):
             str(amt),
             float(amt),
             usd,
-            dt.datetime.fromtimestamp(ts, dt.UTC).replace(tzinfo=None),
+            dt.datetime.fromtimestamp(ts, dt.UTC),  # có múi giờ: không phụ thuộc giờ máy chạy
             dt.datetime.fromtimestamp(ts, dt.UTC).date(),
             dt.datetime(2026, 1, 1) + dt.timedelta(seconds=off),
         )
@@ -152,10 +138,11 @@ def test_late_transfer_updates_old_day_and_reserve(spark, tmp_path, labels):
 
     def series(metric):
         return {
-            r.ts.date(): r.value
+            r.day: r.value
             for r in spark.read.format("delta")
             .load(p1d)
             .where((F.col("metric") == metric) & (F.col("entity") == "Binance"))
+            .select(F.to_date("ts").alias("day"), "value")  # ngày theo UTC của session
             .collect()
         }
 

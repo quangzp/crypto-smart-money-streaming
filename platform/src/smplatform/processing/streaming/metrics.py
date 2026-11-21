@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -22,6 +23,16 @@ BATCH_SECONDS = Histogram(
 LAST_ACTIVITY = Gauge(
     "stream_last_activity_timestamp_seconds", "Lần cuối query báo hoạt động", ["query"]
 )
+OFFSETS_SKIPPED = Counter(
+    "stream_offsets_skipped_total",
+    "Offset Kafka bị bỏ qua (hết retention, failOnDataLoss=false) — Batching sẽ bù",
+    ["query", "topic"],
+)
+LATE_ROWS_DROPPED = Counter(
+    "stream_late_rows_dropped_total",
+    "Dòng trễ quá watermark bị bỏ ở phép gộp có trạng thái",
+    ["query"],
+)
 QUERY_UP = Gauge("stream_query_up", "1 nếu query đang chạy", ["query"])
 QUERY_FAILURES = Counter("stream_query_failures_total", "Số lần query dừng vì lỗi", ["query"])
 NEW_TRANSACTIONS = Counter("pipeline_new_transactions_total", "Giao dịch mới vào silver")
@@ -33,6 +44,63 @@ SILVER_GOLD_SECONDS = Histogram(
     "Thời gian một lô silver/gold (gồm MERGE và ghi Cassandra)",
     buckets=(1, 2, 5, 10, 20, 30, 60, 120, 300),
 )
+
+
+def _offsets(raw) -> dict[str, dict[str, int]] | None:
+    """``{"topic": {"0": 123}}`` (chuỗi JSON trong progress) → dict; không phải Kafka ⇒ None."""
+    if not raw:
+        return None
+    try:
+        doc = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return None
+    if not isinstance(doc, dict) or not all(isinstance(v, dict) for v in doc.values()):
+        return None
+    return {topic: {p: int(o) for p, o in parts.items()} for topic, parts in doc.items()}
+
+
+def skipped_offsets(start, end, rows: int) -> tuple[int, dict[str, list[tuple[str, int, int]]]]:
+    """Số offset của lô không thành dòng đọc được (D4) + dải offset của lô theo topic.
+
+    Producer idempotent không transaction (``ingestion.adapters.sink``) ⇒ offset liên tiếp, một
+    offset = một bản ghi. Lô đọc ``[start, end)`` mà ra ít dòng hơn ⇒ phần còn lại đã bị Kafka xoá
+    (quá retention) trước khi stream đọc tới và ``failOnDataLoss=false`` lặng lẽ nhảy qua.
+    """
+    begin, finish = _offsets(start), _offsets(end)
+    if begin is None or finish is None:
+        return 0, {}
+    expected, ranges = 0, {}
+    for topic, parts in finish.items():
+        for part, hi in parts.items():
+            lo = begin.get(topic, {}).get(part)
+            if lo is None or hi < lo:  # partition mới / topic tạo lại: không so được
+                continue
+            expected += hi - lo
+            ranges.setdefault(topic, []).append((part, lo, hi))
+    return max(0, expected - rows), ranges
+
+
+def record_data_loss(p) -> int:
+    """Đếm offset bị bỏ và dòng trễ bị loại của một ``StreamingQueryProgress``; trả số offset bỏ."""
+    total = 0
+    for source in p.sources or []:
+        skipped, ranges = skipped_offsets(source.startOffset, source.endOffset, source.numInputRows)
+        if skipped:
+            total += skipped
+            OFFSETS_SKIPPED.labels(p.name, ",".join(sorted(ranges))).inc(skipped)
+            log.error(
+                "query %s lô %d: %d offset Kafka bị bỏ (quá retention) trong dải %s — dữ liệu này "
+                "chỉ còn ở luồng Batching",
+                p.name,
+                p.batchId,
+                skipped,
+                ranges,
+            )
+    for op in getattr(p, "stateOperators", None) or []:
+        dropped = getattr(op, "numRowsDroppedByWatermark", 0) or 0
+        if dropped:
+            LATE_ROWS_DROPPED.labels(p.name).inc(dropped)
+    return total
 
 
 class MetricsListener(StreamingQueryListener):
@@ -57,6 +125,7 @@ class MetricsListener(StreamingQueryListener):
         lag = [int(s.metrics.get("maxOffsetsBehindLatest", 0)) for s in p.sources if s.metrics]
         if lag:
             KAFKA_LAG.labels(p.name).set(max(lag))
+        record_data_loss(p)
 
     def onQueryIdle(self, event) -> None:
         name = self._names.get(str(event.id))
