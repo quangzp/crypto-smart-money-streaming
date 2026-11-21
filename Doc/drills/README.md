@@ -4,6 +4,9 @@ Mỗi drill: **precheck** (hệ thống khỏe) → **inject** đúng 1 lỗi, m
 **verify** bất biến dữ liệu → **recover**. Kết quả tự nối vào [`results.md`](results.md) — bằng chứng cho Lessons Learned
 "Chịu lỗi", "Xử lý luồng", "Giám sát & gỡ lỗi" (kèm ảnh Grafana cùng khung giờ).
 
+Drill **dữ liệu** (DD1–DD12: dữ liệu có còn đúng sau sự cố — bất biến I1–I6, proxy lỗi trước Data API,
+bộ drill offline `python -m smbatch.drills run`): xem [data-drills.md](data-drills.md).
+
 ```bash
 ./scripts/drills/run-all.sh             # staging (kind)
 ENV_NAME=prod ./scripts/drills/run-all.sh   # GKE

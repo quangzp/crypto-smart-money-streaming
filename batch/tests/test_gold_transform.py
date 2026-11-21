@@ -306,6 +306,32 @@ def test_netflow_event_joins_exactly_the_windows_that_contain_it(spark, ts):
         assert row["outflow_usd"] == 100.0 and row["tx_out_count"] == 1
 
 
+def test_netflow_sums_do_not_depend_on_row_order(spark):
+    """GĐ6 DD3: cộng double theo thứ tự khác (silver chia file khác sau khi job bị giết và chạy
+    lại) lệch chữ số cuối ⇒ gold không identical. Tổng decimal ⇒ bằng nhau từng bit (I3)."""
+    import random
+
+    from smbatch.rules.schema import load_config
+    from smbatch.rules.transform import build_netflow, build_netflow_by_token
+
+    config = load_config(GOLD_CONFIG)
+    rng = random.Random(3)
+    rows = [
+        ("Jump", "FUND_MM", "Binance", "CEX", "USDT", rng.uniform(0, 1e7) / 7, 1_000_000 + i)
+        for i in range(400)
+    ]
+    reversed_rows = list(reversed(rows))
+    rng.shuffle(reversed_rows)
+
+    def collect(build, data, parts):
+        out = build(_flow_df(spark, data).repartition(parts), config)
+        keys = [c for c in ("entity_key", "token_symbol", "window_start_ts") if c in out.columns]
+        return [r.asDict() for r in out.orderBy(*keys).collect()]
+
+    for build in (build_netflow, build_netflow_by_token):
+        assert collect(build, rows, 1) == collect(build, reversed_rows, 7)
+
+
 # --- T3.3c: rút lại trong gold (đổi trạng thái, không xóa) ---------------------------------
 
 

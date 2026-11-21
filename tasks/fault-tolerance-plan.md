@@ -275,6 +275,29 @@ Drill hạ tầng có liên quan dữ liệu được chạy lại kèm bước 
 
 Theo quy ước nhóm: mỗi drill chạy trên cửa sổ nhỏ; chạy **dữ liệu thật đúng một lần** ở cuối (DD1, DD2, DD11, DD12 trên `simulator.db`).
 
+**Đã làm 2026-11-22 (phần không cần Docker — Docker Desktop đang hỏng):**
+
+| Việc | Cách làm |
+|---|---|
+| Proxy lỗi (đã chốt: tự viết) | `simulator.faultproxy` (FastAPI): lỗi HTTP, chậm, trùng bản ghi, gửi lại trang (`next_cursor` trỏ về chính trang, mỗi trang một lần), đảo thứ tự, field lạ, giấu dải block (reorg). Điều khiển `GET/PUT /_proxy/faults`, `/_proxy/stats`, `/_proxy/reset`; lọc theo `paths`; `seed` ⇒ lỗi lặp lại được. Không sửa simulator (AD1) |
+| Bộ drill offline | `python -m smbatch.drills run`: simulator thật (đọc `simulator.db`) + proxy trong tiến trình → `BatchIngestWorker`/`DataApiClient` thật → raw → bronze → job silver/gold thật (Spark, tiến trình con, giết bằng `taskkill /T /F` ≈ `kill -9`) → `verify`. Postgres thay bằng `InMemoryRangeStore`, khoá ghi tắt. Mỗi drill một lake, so dấu vân tay silver + gold với làn sạch; kết quả nối `Doc/drills/results.md` (`local-offline`) |
+| Kết quả | DD3, DD4, DD5, DD6, DD7, DD10, DD11 **PASS** trên 6000 block cuối của `simulator.db` (bảng + số đo: `Doc/drills/data-drills.md`) |
+| Lỗi tìm ra | Lượt đầu DD3 FAIL: gold cộng tiền bằng double ⇒ silver chạy lại (chia file khác) cho netflow lệch chữ số cuối ở 940/5566 dòng ⇒ vi phạm I3. Sửa: tổng tiền gold (netflow, baseline) cộng bằng `decimal(38,18)` (`rules.transform.exact_sum_usd`), kèm test hồi quy |
+
+Thay đổi so với dự kiến:
+- DD11 không đổi tốc độ simulator. Với Batching, tốc độ phát chỉ đổi cách dữ liệu được cắt (dải, trang, lô), nên drill cắt trực tiếp: dải 250/1000/2000, trang 200/1000/5000, micro-batch 2/4/tất cả.
+- Cửa sổ drill là 6000 block cuối: cả `simulator.db` chỉ có 2 giao dịch FUND_MM → CEX (nhãn seed) ≥ 1M USD, đều ở cuối; cửa sổ khác cho 0 alert.
+
+Test: `simulator/tests/test_faultproxy.py` (chuyển tiếp nguyên vẹn, lỗi chỉ trên `paths`, gửi lại trang không mất bản ghi và không lặp vô hạn, tất định theo seed, giấu block, API điều khiển); `batch/tests/test_drills.py` (nguồn lỗi ⇒ bronze trùng nhưng I1 PASS, block bị giấu, ghi `results.md`); `test_gold_transform.py::test_netflow_sums_do_not_depend_on_row_order`.
+
+**Còn lại (cần Docker):**
+- DD1, DD2, DD8, DD9, DD12.
+- Phần Postgres của DD3: kill ingest, bronze_loader, publish.
+- Drill hạ tầng 01, 07, 09, 10 kèm verify.
+- Một lần chạy dữ liệu thật kèm `verify parity`.
+- Các bước ở `Doc/drills/data-drills.md`.
+- Luồng Real-time (`smplatform`) cũng cộng netflow bằng double. D2 so với dung sai 0,5% nên không ảnh hưởng parity; nhưng I3 của gold Real-time chưa được drill kiểm.
+
 ## 5. Thứ tự
 
 ```

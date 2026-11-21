@@ -31,6 +31,7 @@ from pyspark.sql import functions as F
 from smbatch.envfile import load_env_file
 from smbatch.rules.baseline import SECONDS_PER_DAY, day_index, hour_of_day
 from smbatch.rules.schema import G_BASELINE_SCHEMA, GoldConfig, load_config
+from smbatch.rules.transform import exact_sum_usd
 from smbatch.spark import to_spark_uri
 
 BASELINE_TABLE = "baseline"
@@ -59,7 +60,7 @@ def compute_baseline(enriched_df: DataFrame, config: GoldConfig) -> DataFrame:
             day_index(F.col("block_time")).alias("day"),
             hour_of_day(F.col("block_time")).alias("hour_of_day"),
         )
-        .agg(F.sum("value_usd").alias("hourly_usd"))
+        .agg(exact_sum_usd(F.col("value_usd")).alias("hourly_usd"))
     )
     keys = ["entity_key", "hour_of_day"]
     medians = hourly.groupBy(*keys).agg(
