@@ -98,7 +98,7 @@ def test_cli_fingerprint_and_compare(lake, tmp_path, capsys) -> None:
 
 def test_cli_check_without_anything_only_skips(lake, tmp_path) -> None:
     report = tmp_path / "checks.json"
-    args = ["check", "--no-postgres", "--report", str(report)]
+    args = ["check", "--no-postgres", "--serving", "none", "--report", str(report)]
     args += ["--bronze-uri", lake["bronze"], "--silver-uri", lake["silver"]]
     args += ["--quarantine-uri", lake["quarantine"], "--gold-uri", lake["gold"]]
     assert main(args) == 0

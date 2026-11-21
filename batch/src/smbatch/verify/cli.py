@@ -10,7 +10,9 @@ Chạy:
     python -m smbatch.verify compare before.json after.json
 
 Cấu hình qua CLI hoặc env (giống các job khác): ``BRONZE_URI``, ``SILVER_URI``,
-``STREAM_QUARANTINE_URI``, ``GOLD_URI``, ``BATCH_STREAM``, ``POSTGRES_DSN``, ``MINIO_*``.
+``STREAM_QUARANTINE_URI``, ``GOLD_URI``, ``BATCH_STREAM``, ``POSTGRES_DSN``, ``MINIO_*``,
+``CASSANDRA_HOSTS`` / ``CASSANDRA_USER`` / ``CASSANDRA_PASSWORD`` (I4/I5 trên ``alerts_final``,
+``--serving cassandra`` mặc định; ``--serving postgres`` cho kho Postgres trước D1).
 """
 
 from __future__ import annotations
@@ -71,8 +73,19 @@ class LakePaths:
         return f"{self.gold.rstrip('/')}/{name}"
 
 
-def run_checks(paths: LakePaths, conn=None, stream: str = DEFAULT_STREAM) -> list[CheckResult]:
-    """Chạy I1, I2, I4, I5. ``conn`` = None ⇒ các check cần Postgres báo SKIP."""
+def run_checks(
+    paths: LakePaths,
+    conn=None,
+    stream: str = DEFAULT_STREAM,
+    serving=None,
+    postgres_serving: bool = True,
+) -> list[CheckResult]:
+    """Chạy I1, I2, I4, I5.
+
+    ``conn`` (Postgres) cho I1 dải ingest; ``serving`` (``smbatch.serve.cassandra``) cho I4/I5 trên
+    ``alerts_final`` + ``alerts``. Không có ``serving`` và ``postgres_serving`` ⇒ I4/I5 dùng bảng
+    ``alerts`` của Postgres (kho trước D1). Thiếu nguồn nào thì check tương ứng báo SKIP.
+    """
     results: list[CheckResult] = []
     no_pg = "không có kết nối Postgres"
 
@@ -120,10 +133,26 @@ def run_checks(paths: LakePaths, conn=None, stream: str = DEFAULT_STREAM) -> lis
         if name == "alerts":
             gold_alerts = table
 
-    # I4, I5 — kho phục vụ
-    served = sources.served_alerts(conn) if conn is not None else None
-    if served is None or gold_alerts is None:
-        reason = no_pg if conn is None else "chưa có gold alerts hoặc bảng alerts Postgres"
+    # I4, I5 — kho phục vụ: Cassandra (Lambda D1) nếu có ``serving``, ngược lại Postgres
+    through_ts = sources.max_block_time(silver)
+    if serving is not None and gold_alerts is not None and through_ts is not None:
+        served_states, provisional = sources.cassandra_served(serving, silver)
+    elif postgres_serving and serving is None and conn is not None and gold_alerts is not None:
+        served = sources.served_alerts(conn)
+        served_states = None if served is None else {a: s for a, (s, _) in served.items()}
+        provisional = (
+            None
+            if served is None
+            else {a: ts for a, (s, ts) in served.items() if s not in FINAL_STATES}
+        )
+    else:
+        served_states = provisional = None
+    if served_states is None or gold_alerts is None:
+        reason = (
+            "chưa có gold alerts / silver hoặc kho phục vụ"
+            if serving is not None or conn is not None
+            else "không có kho phục vụ (Cassandra/Postgres)"
+        )
         results.append(skipped("I4", "served_matches_gold", reason))
         results.append(skipped("I5", "converged", reason))
     else:
@@ -134,11 +163,8 @@ def run_checks(paths: LakePaths, conn=None, stream: str = DEFAULT_STREAM) -> lis
                 strict=True,
             )
         )
-        results.append(
-            check_served_matches_gold(gold_states, {a: s for a, (s, _) in served.items()})
-        )
-        provisional = {a: ts for a, (s, ts) in served.items() if s not in FINAL_STATES}
-        results.append(check_converged(provisional, sources.max_block_time(silver)))
+        results.append(check_served_matches_gold(gold_states, served_states))
+        results.append(check_converged(provisional, through_ts))
     return results
 
 
@@ -207,6 +233,12 @@ def main(argv: list[str] | None = None) -> int:
     _add_lake_args(check)
     check.add_argument("--stream", default=os.environ.get("BATCH_STREAM", DEFAULT_STREAM))
     check.add_argument("--no-postgres", action="store_true", help="bỏ các check cần Postgres")
+    check.add_argument(
+        "--serving",
+        choices=("cassandra", "postgres", "none"),
+        default=os.environ.get("VERIFY_SERVING", "cassandra"),
+        help="kho phục vụ cho I4/I5: Cassandra alerts_final (mặc định, D1) | Postgres | bỏ qua",
+    )
     check.add_argument("--report", type=Path, help="ghi kết quả JSON ra file")
     check.add_argument("--record", action="store_true", help="ghi vào bảng Postgres data_checks")
     check.add_argument("--label", help="nhãn lượt kiểm (ví dụ tên drill)")
@@ -235,18 +267,33 @@ def main(argv: list[str] | None = None) -> int:
         print_results(results)
         return 1 if any(r.failed for r in results) else 0
 
-    conn = None
+    conn = serving = None
     if not args.no_postgres:
         from smbatch.postgres import connect
 
         conn = connect()
+    if args.serving == "cassandra":
+        from smbatch.serve.cassandra import CassandraServingStore
+
+        try:
+            serving = CassandraServingStore.from_env()
+        except Exception as exc:  # noqa: BLE001 — không có Cassandra ⇒ I4/I5 SKIP
+            print(f"[verify] không kết nối được Cassandra: {exc}", flush=True)
     try:
-        results = run_checks(_paths(args), conn, args.stream)
+        results = run_checks(
+            _paths(args),
+            conn,
+            args.stream,
+            serving=serving,
+            postgres_serving=args.serving == "postgres",
+        )
         if args.record and conn is not None:
             record(conn, results, args.label)
     finally:
         if conn is not None:
             conn.close()
+        if serving is not None:
+            serving.close()
     print_results(results)
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)

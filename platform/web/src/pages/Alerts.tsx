@@ -50,6 +50,12 @@ export default function Alerts() {
                 <tr key={`${a.tx_hash}:${a.log_index}`}>
                   <td>
                     <span className={`chip ${a.severity}`}>{a.severity}</span>
+                    {a.signal_state === "provisional" && <div className="muted">tạm thời</div>}
+                    {a.signal_state === "retracted" && (
+                      <div className="muted" title={a.retract_reason ?? undefined}>
+                        đã rút lại
+                      </div>
+                    )}
                   </td>
                   <td>
                     <Link to={`/wallet/${a.from_address}`} className="metric-name">

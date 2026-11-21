@@ -32,6 +32,41 @@ CREATE TABLE IF NOT EXISTS smart_money.alerts (
     PRIMARY KEY ((day), ts, tx_hash, log_index)
 ) WITH CLUSTERING ORDER BY (ts DESC, tx_hash ASC, log_index ASC);
 
+-- Lambda (tasks/fault-tolerance-plan.md D1): `alerts` chỉ do luồng Real-time ghi (provisional);
+-- `alerts_final` chỉ do luồng Batching ghi (smbatch.gold.finalize): final | retracted.
+-- Tách bảng ⇒ stream ghi lại `alerts` bao nhiêu lần cũng không hạ cấp được bản đã chốt.
+-- Serving đọc cả hai, ưu tiên `alerts_final` theo (tx_hash, log_index).
+CREATE TABLE IF NOT EXISTS smart_money.alerts_final (
+    day                  date,
+    ts                   timestamp,
+    tx_hash              text,
+    log_index            int,
+    "token"              text,
+    from_address         text,
+    from_entity          text,
+    to_address           text,
+    to_entity            text,
+    amount               double,
+    value_usd            double,
+    severity             text,
+    signal_state         text,
+    retract_reason       text,
+    detection_rule       text,
+    provisional_severity text,
+    run_id               text,
+    finalized_at         timestamp,
+    PRIMARY KEY ((day), ts, tx_hash, log_index)
+) WITH CLUSTERING ORDER BY (ts DESC, tx_hash ASC, log_index ASC);
+
+-- Dấu commit của luồng Batching: dữ liệu tới `through_ts` đã chốt trong `alerts_final`.
+-- Ghi SAU CÙNG mỗi lượt finalize ⇒ chết giữa chừng thì mốc không tiến.
+CREATE TABLE IF NOT EXISTS smart_money.finalization_watermark (
+    stream     text PRIMARY KEY,
+    through_ts timestamp,
+    run_id     text,
+    updated_at timestamp
+);
+
 CREATE TABLE IF NOT EXISTS smart_money.entity_dump_totals (
     entity    text PRIMARY KEY,
     alerts    bigint,

@@ -4,6 +4,8 @@ import datetime as dt
 import os
 from collections.abc import Iterable
 
+from smplatform.serving.lambda_view import merge_alerts
+
 # Replay dữ liệu cũ (simulator) có thể nằm cách đồng hồ hệ thống vài tháng.
 LATEST_LOOKBACK_MONTHS = int(os.environ.get("LATEST_LOOKBACK_MONTHS", "12"))
 
@@ -64,6 +66,14 @@ class CassandraRepository:
         )
         self._q_entities = self._s.prepare("SELECT entity FROM metric_entities WHERE metric=?")
         self._q_alerts = self._s.prepare("SELECT * FROM alerts WHERE day=? LIMIT ?")
+        # Lambda D1: bản đã chốt của luồng Batching. Schema cũ chưa có bảng ⇒ chỉ đọc provisional.
+        try:
+            self._q_alerts_final = self._s.prepare("SELECT * FROM alerts_final WHERE day=?")
+            self._q_watermark = self._s.prepare(
+                "SELECT through_ts FROM finalization_watermark WHERE stream='alerts'"
+            )
+        except Exception:  # noqa: BLE001 — InvalidRequest khi bảng chưa tồn tại
+            self._q_alerts_final = self._q_watermark = None
         self._q_profile = self._s.prepare("SELECT * FROM wallet_profile WHERE address=?")
         self._q_daily = self._s.prepare("SELECT * FROM wallet_daily WHERE address=? LIMIT 120")
         self._q_cps = self._s.prepare("SELECT * FROM wallet_counterparties WHERE address=?")
@@ -107,14 +117,34 @@ class CassandraRepository:
             else dt.datetime.now(dt.UTC).date()
         )
         for _ in range(60):
-            for r in self._s.execute(self._q_alerts, (day, limit)):
-                ts = self._ts(r.ts)
-                if before is None or ts < before:
-                    out.append({**r._asdict(), "ts": ts, "day": str(r.day)})
+            provisional = self._day_rows(self._q_alerts, (day, limit))
+            final = (
+                self._day_rows(self._q_alerts_final, (day,))
+                if self._q_alerts_final is not None
+                else []
+            )
+            for row in merge_alerts(provisional, final):
+                if before is None or row["ts"] < before:
+                    out.append(row)
             if len(out) >= limit:
                 break
             day -= dt.timedelta(days=1)
         return out[:limit]
+
+    def _day_rows(self, query, params: tuple) -> list[dict]:
+        rows = []
+        for r in self._s.execute(query, params):
+            row = {**r._asdict(), "ts": self._ts(r.ts), "day": str(r.day)}
+            if row.get("finalized_at") is not None:
+                row["finalized_at"] = self._ts(row["finalized_at"])
+            rows.append(row)
+        return rows
+
+    def finalized_through(self) -> int | None:
+        if self._q_watermark is None:
+            return None
+        row = self._s.execute(self._q_watermark).one()
+        return None if row is None or row.through_ts is None else self._ts(row.through_ts)
 
     def wallet(self, address: str) -> dict | None:
         p = self._s.execute(self._q_profile, (address.lower(),)).one()

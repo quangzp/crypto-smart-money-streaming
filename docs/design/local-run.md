@@ -105,6 +105,18 @@ python -m smbatch.gold.publish --gold-uri s3://lakehouse/lake/batch/gold
 
 # 3.7 Đối soát (T3.3c) — provisional mồ côi → retracted, reliability % + recall → bảng reconcile_runs; delta-rs, trên host
 python -m smbatch.gold.reconcile --silver-uri s3://lakehouse/lake/batch/silver/transfers --config config/gold.yaml
+
+# 3.8 Chốt Lambda (D1, tasks/fault-tolerance-plan.md) — gold final/retracted + provisional mồ côi → Cassandra alerts_final,
+#     rồi tiến finalization_watermark (dấu commit, ghi sau cùng); dashboard gộp alerts + alerts_final, ưu tiên bản chốt.
+#     Cần Cassandra (profile streaming) + schema mới (cassandra-init chạy schema.cql, CREATE IF NOT EXISTS).
+#     Windows + Python 3.12: cassandra-driver cần thêm `pip install pyasyncore` (Linux dùng libev, không cần).
+$env:CASSANDRA_HOSTS = "localhost"
+python -m smbatch.gold.finalize --gold-uri s3://lakehouse/lake/batch/gold --silver-uri s3://lakehouse/lake/batch/silver/transfers
+
+# 3.9 Kiểm bất biến dữ liệu (GĐ1) — I1–I5; mã thoát 1 nếu có FAIL; I4/I5 đọc Cassandra (--serving postgres cho kho cũ)
+python -m smbatch.verify check --bronze-uri s3://lakehouse/lake/batch/bronze/transfers `
+  --silver-uri s3://lakehouse/lake/batch/silver/transfers --quarantine-uri s3://lakehouse/lake/batch/silver/quarantine `
+  --gold-uri s3://lakehouse/lake/batch/gold --report reports/checks.json
 ```
 
 Điều khiển clock (load test / demo): `POST http://localhost:8001/control/speed {"speed": 100}`, `/control/loop`, `/control/seek`, `GET /control/status`.
@@ -126,6 +138,8 @@ python -m smbatch.gold.reconcile --silver-uri s3://lakehouse/lake/batch/silver/t
 | Gold | log `[gold-batch] alerts=… netflow=… netflow_by_token=… {suppressed…}` | synthetic: ① `alerts` CRITICAL (Jump → Binance, $5M) · ② `suppressed_same_entity=1` · ③ CRITICAL (Jump → Binance deposit) · ④ HIGH + `netflow` ±1.5M/−1.2M |
 | Kho phục vụ | `select signal_state, count(*) from alerts group by 1` (cũng `netflow`) | `final` (+ `retracted` khi đối soát rút lại); publish lại không đổi dòng nào (`updated_at` giữ nguyên) |
 | Đối soát | log `[reconcile] {...}` · `select * from reconcile_runs order by run_id desc limit 1` | chạy lại: `retracted_alerts = 0`; chưa có luồng Real-time ⇒ `reliability_pct`/`recall_pct` null |
+| Chốt Lambda | log `[finalize] {...}` · `cqlsh -e "select * from smart_money.finalization_watermark"` | `through_ts` = `block_time` lớn nhất silver; có luồng Real-time ⇒ `reliability_pct`/`recall_pct` có số; `/api/v1/alerts` có `signal_state` + `finalized_through` |
+| Bất biến | `python -m smbatch.verify check` | mọi check PASS (hoặc PENDING khi loader chưa chạy tới) |
 
 ### 4.1. Đọc Delta trên MinIO bằng delta-rs (không cần Spark)
 

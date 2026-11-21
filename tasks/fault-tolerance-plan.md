@@ -93,6 +93,24 @@ Batching (final):         Data API v3 ─► raw zone (R2) ─► bronze Delta �
 
 **D1 — đã chốt 2026-11-20: phương án C, bảng `final` riêng trong Cassandra.** Phạm vi đợt này là alert; netflow/metric làm sau D2.
 
+**Đã làm 2026-11-20 (alert):**
+- `schema.cql`: thêm `alerts_final` + `finalization_watermark`.
+- `smbatch.serve.cassandra`: `CassandraServingStore` + `MemoryServingStore`.
+- `smbatch.gold.finalize`: gold → `alerts_final`, provisional mồ côi → `retracted`, watermark ghi sau cùng, thêm 1 dòng `reconcile_runs`.
+- `smplatform.serving.lambda_view.merge_alerts`: repository Cassandra/memory gộp, API trả `signal_state` + `finalized_through`; web hiện "tạm thời" / "đã rút lại".
+- `smbatch.verify`: I4/I5 đọc Cassandra (`--serving`).
+
+Test (`batch/tests/test_finalize.py`, `platform/tests/test_lambda_view.py`):
+- Logic chốt + thống kê.
+- Hội tụ ⇒ I4/I5 PASS.
+- Chạy lại idempotent.
+- Chết giữa lúc ghi ⇒ watermark giữ nguyên, chạy lại hội tụ.
+- Stream ghi lại không hạ cấp.
+
+Smoke trên Cassandra thật (keyspace tạm): schema, upsert, watermark, serving gộp — OK.
+
+**Còn lại:** chạy trên dữ liệu thật (lần chạy full); đưa `finalize` vào DAG batch (GĐ3).
+
 Bối cảnh:
 - Thiết kế gốc AD8 cho Real-time ghi `provisional` vào Postgres. Bản viết lại chuyển phục vụ sang Cassandra nên mối nối bị đứt.
 - Hai luồng dùng chung khoá `tx_hash:log_index` (= `alert_id`), nên gộp được.

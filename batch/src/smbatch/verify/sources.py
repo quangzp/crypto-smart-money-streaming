@@ -75,6 +75,25 @@ def bronze_loads(conn, stream: str) -> dict[int, int] | None:
         return {int(r["from_block"]): int(r["rows"]) for r in cur.fetchall()}
 
 
+def cassandra_served(serving, silver: pa.Table) -> tuple[dict[str, str], dict[str, int]]:
+    """Kho Cassandra (Lambda D1) trong khoảng ngày của silver.
+
+    Trả về ``(alert_id → trạng thái đã chốt, alert_id → ts của provisional chưa có bản chốt)``.
+    """
+    from smbatch.serve.cassandra import alert_id, days_between
+
+    lo = pc.min(silver.column("block_time")).as_py()
+    hi = pc.max(silver.column("block_time")).as_py()
+    days = days_between(int(lo), int(hi))
+    finals = {alert_id(r): r["signal_state"] for r in serving.final_alerts(days)}
+    unresolved = {
+        alert_id(r): int(r["ts"])
+        for r in serving.provisional_alerts(days)
+        if alert_id(r) not in finals
+    }
+    return finals, unresolved
+
+
 def served_alerts(conn) -> dict[str, tuple[str, int]] | None:
     """Kho phục vụ Postgres: ``alert_id → (signal_state, block_time)``."""
     with conn.cursor() as cur:
