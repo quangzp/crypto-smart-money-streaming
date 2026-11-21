@@ -9,6 +9,9 @@ Chạy:
     python -m smbatch.verify fingerprint --out after.json
     python -m smbatch.verify compare before.json after.json
 
+    # D2: đối chiếu alert Real-time ↔ Batching (Batching là chuẩn); FAIL nếu có lệch chưa giải thích
+    python -m smbatch.verify parity --realtime-lake s3a://lakehouse/lake
+
 Cấu hình qua CLI hoặc env (giống các job khác): ``BRONZE_URI``, ``SILVER_URI``,
 ``STREAM_QUARANTINE_URI``, ``GOLD_URI``, ``BATCH_STREAM``, ``POSTGRES_DSN``, ``MINIO_*``,
 ``CASSANDRA_HOSTS`` / ``CASSANDRA_USER`` / ``CASSANDRA_PASSWORD`` (I4/I5 trên ``alerts_final``,
@@ -26,7 +29,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from smbatch.envfile import load_env_file
-from smbatch.verify import sources
+from smbatch.verify import parity, sources
 from smbatch.verify.invariants import (
     FAIL,
     FINAL_STATES,
@@ -168,6 +171,33 @@ def run_checks(
     return results
 
 
+def shared_cex_addresses(seed_path: str | Path | None = None) -> set[str]:
+    """Địa chỉ CEX trong bộ nhãn chung của hai luồng: seed list + nhãn tay."""
+    from smbatch.rules.schema import load_manual_labels, load_registry
+
+    labels = [*load_registry(seed_path), *load_manual_labels()]
+    return {label.address for label in labels if label.entity_type == "CEX"}
+
+
+def run_parity(
+    paths: LakePaths,
+    realtime_lake: str,
+    shared_cex: set[str],
+    tolerance: float = parity.DEFAULT_TOLERANCE,
+) -> CheckResult:
+    """D2 trên dữ liệu thật: gold alerts của hai luồng + silver để giải thích chỗ lệch."""
+    root = realtime_lake.rstrip("/")
+    realtime = sources.realtime_alerts(f"{root}/gold/alerts")
+    batch = sources.batch_alerts(paths.gold_table("alerts"))
+    if realtime is None or batch is None:
+        return skipped("D2", "rule_parity", "chưa có gold alerts của một trong hai luồng")
+    ids = parity.diff_ids(realtime, batch)
+    realtime_seen = sources.silver_values(f"{root}/silver/transfers", ids) or {}
+    batch_seen = sources.silver_values(paths.silver, ids) or {}
+    report = parity.classify(realtime, batch, realtime_seen, batch_seen, shared_cex, tolerance)
+    return parity.check_parity(report)
+
+
 def gold_fingerprints(paths: LakePaths) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for name, (keys, partition) in GOLD_TABLES.items():
@@ -251,7 +281,30 @@ def main(argv: list[str] | None = None) -> int:
     cmp.add_argument("before", type=Path)
     cmp.add_argument("after", type=Path)
 
+    par = sub.add_parser("parity", help="D2: đối chiếu alert Real-time ↔ Batching")
+    _add_lake_args(par)
+    par.add_argument(
+        "--realtime-lake",
+        default=os.environ.get("LAKE_ROOT", "s3a://lakehouse/lake"),
+        help="gốc lake của luồng Real-time (smplatform LAKE_ROOT)",
+    )
+    par.add_argument("--tolerance", type=float, default=parity.DEFAULT_TOLERANCE)
+    par.add_argument("--report", type=Path, help="ghi kết quả JSON ra file")
+
     args = parser.parse_args(argv)
+
+    if args.command == "parity":
+        result = run_parity(
+            _paths(args), args.realtime_lake, shared_cex_addresses(), args.tolerance
+        )
+        print_results([result])
+        if args.report:
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            args.report.write_text(
+                json.dumps(asdict(result), indent=2, ensure_ascii=False, default=str),
+                encoding="utf-8",
+            )
+        return 1 if result.failed else 0
 
     if args.command == "fingerprint":
         report = gold_fingerprints(_paths(args))

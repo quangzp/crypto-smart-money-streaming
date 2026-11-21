@@ -14,9 +14,16 @@ from deltalake import DeltaTable
 
 from smbatch.ingest.bronze import storage_options_from_env
 from smbatch.verify.invariants import IngestRange
+from smbatch.verify.parity import AlertView
+
+
+def _delta_uri(uri: str) -> str:
+    """Đường dẫn Spark ``s3a://`` (lake Real-time) → ``s3://`` cho delta-rs."""
+    return "s3://" + uri[len("s3a://") :] if uri.startswith("s3a://") else uri
 
 
 def read_delta(uri: str, columns: list[str] | None = None) -> pa.Table | None:
+    uri = _delta_uri(uri)
     options = storage_options_from_env()
     if not DeltaTable.is_deltatable(uri, storage_options=options):
         return None
@@ -101,3 +108,61 @@ def served_alerts(conn) -> dict[str, tuple[str, int]] | None:
             return None
         cur.execute("SELECT alert_id, signal_state, block_time FROM alerts")
         return {r["alert_id"]: (r["signal_state"], int(r["block_time"])) for r in cur.fetchall()}
+
+
+# --------------------------------------------------------------------------- D2 đối chiếu luật
+
+
+def _ids(table: pa.Table) -> list[str]:
+    return [
+        f"{tx}:{int(li)}"
+        for tx, li in zip(
+            table.column("tx_hash").to_pylist(), table.column("log_index").to_pylist(), strict=True
+        )
+    ]
+
+
+def realtime_alerts(uri: str) -> dict[str, AlertView] | None:
+    """Gold ``alerts`` của luồng Real-time (``smplatform``: ``<LAKE_ROOT>/gold/alerts``)."""
+    table = read_delta(uri, ["tx_hash", "log_index", "severity", "value_usd", "to_address"])
+    if table is None:
+        return None
+    rows = zip(
+        _ids(table),
+        table.column("severity").to_pylist(),
+        table.column("value_usd").to_pylist(),
+        table.column("to_address").to_pylist(),
+        strict=True,
+    )
+    return {aid: AlertView(sev, value, to) for aid, sev, value, to in rows}
+
+
+def batch_alerts(uri: str) -> dict[str, AlertView] | None:
+    """Gold ``alerts`` của Batching — chỉ dòng ``final`` (``retracted`` không còn là alert)."""
+    columns = ["alert_id", "severity", "value_usd", "to_address", "detection_rule", "signal_state"]
+    table = read_delta(uri, columns)
+    if table is None:
+        return None
+    table = table.filter(pc.equal(table.column("signal_state"), "final"))
+    rows = zip(*(table.column(c).to_pylist() for c in columns[:-1]), strict=True)
+    return {aid: AlertView(sev, value, to, rule) for aid, sev, value, to, rule in rows}
+
+
+def silver_values(uri: str, ids: set[str]) -> dict[str, float] | None:
+    """``alert_id → value_usd`` trong silver cho các ``ids`` cần tra (lọc theo ``tx_hash``)."""
+    if not ids:
+        return {}
+    uri, options = _delta_uri(uri), storage_options_from_env()
+    if not DeltaTable.is_deltatable(uri, storage_options=options):
+        return None
+    hashes = pa.array(sorted({aid.rsplit(":", 1)[0] for aid in ids}))
+    table = (
+        DeltaTable(uri, storage_options=options)
+        .to_pyarrow_dataset()
+        .to_table(
+            columns=["tx_hash", "log_index", "value_usd"],
+            filter=pc.field("tx_hash").isin(hashes),
+        )
+    )
+    values = table.column("value_usd").to_pylist()
+    return {aid: v for aid, v in zip(_ids(table), values, strict=True) if aid in ids}

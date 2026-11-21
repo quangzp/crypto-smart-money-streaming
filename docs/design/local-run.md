@@ -117,6 +117,11 @@ python -m smbatch.gold.finalize --gold-uri s3://lakehouse/lake/batch/gold --silv
 python -m smbatch.verify check --bronze-uri s3://lakehouse/lake/batch/bronze/transfers `
   --silver-uri s3://lakehouse/lake/batch/silver/transfers --quarantine-uri s3://lakehouse/lake/batch/silver/quarantine `
   --gold-uri s3://lakehouse/lake/batch/gold --report reports/checks.json
+
+# 3.10 Đối chiếu luật alert Real-time ↔ Batching (D2, Batching là chuẩn) — FAIL nếu có lệch chưa giải thích
+python -m smbatch.verify parity --realtime-lake s3a://lakehouse/lake `
+  --silver-uri s3://lakehouse/lake/batch/silver/transfers --gold-uri s3://lakehouse/lake/batch/gold `
+  --report reports/parity.json
 ```
 
 Điều khiển clock (load test / demo): `POST http://localhost:8001/control/speed {"speed": 100}`, `/control/loop`, `/control/seek`, `GET /control/status`.
@@ -140,6 +145,7 @@ python -m smbatch.verify check --bronze-uri s3://lakehouse/lake/batch/bronze/tra
 | Đối soát | log `[reconcile] {...}` · `select * from reconcile_runs order by run_id desc limit 1` | chạy lại: `retracted_alerts = 0`; chưa có luồng Real-time ⇒ `reliability_pct`/`recall_pct` null |
 | Chốt Lambda | log `[finalize] {...}` · `cqlsh -e "select * from smart_money.finalization_watermark"` | `through_ts` = `block_time` lớn nhất silver; có luồng Real-time ⇒ `reliability_pct`/`recall_pct` có số; `/api/v1/alerts` có `signal_state` + `finalized_through` |
 | Bất biến | `python -m smbatch.verify check` | mọi check PASS (hoặc PENDING khi loader chưa chạy tới) |
+| Đối chiếu luật | `python -m smbatch.verify parity` | PASS; mọi lệch đều có nguyên nhân (không có `unexplained`) |
 
 ### 4.1. Đọc Delta trên MinIO bằng delta-rs (không cần Spark)
 

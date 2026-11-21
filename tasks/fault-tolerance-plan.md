@@ -47,7 +47,7 @@ Batching (final):         Data API v3 ─► raw zone (R2) ─► bronze Delta �
 | # | Lỗ hổng | Bằng chứng | Vi phạm | Mức |
 |---|---|---|---|---|
 | D1 | **Lambda không hội tụ.** Real-time ghi Cassandra (+ Delta riêng); Batching publish `final` vào Postgres; dashboard chỉ đọc Cassandra; reconcile tìm `provisional` trong Postgres nhưng **không ai ghi provisional vào Postgres** ⇒ `final` không bao giờ sửa được số trên dashboard, reliability = null | `serving/repositories` chỉ có Cassandra; `platform/` không dùng Postgres; lần chạy 2026-11-19: reliability null | I5 | P0 |
-| D2 | **Hai bản cài đặt luật lệch nhau.** Silver/alert ở `platform/processing/common/gold.py` và ở `smbatch` là 2 codebase; cùng dữ liệu cho 2 alert (Real-time) và 1.271 alert (Batching) — chưa biết do phạm vi cửa sổ, severity hay sai | kết quả chạy 2026-11-19 | I5, I3 | P0 |
+| D2 | ~~**Hai bản cài đặt luật lệch nhau.**~~ (đã làm 2026-11-21, xem GĐ2) Silver/alert ở `platform/processing/common/gold.py` và ở `smbatch` là 2 codebase; cùng dữ liệu cho 2 alert (Real-time) và 1.271 alert (Batching) — chưa biết do phạm vi cửa sổ, severity hay sai | kết quả chạy 2026-11-19 | I5, I3 | P0 |
 | D3 | **Không có kiểm tra đầy đủ tự động.** Không job nào đối chiếu số bản ghi nguồn ↔ bronze ↔ silver + quarantine theo dải | grep | I1 | P0 |
 | D4 | **Mất dữ liệu im lặng ở Real-time.** Một ví bị 422 làm poller dừng cả vòng (đã gặp); `failOnDataLoss=false` bỏ qua offset hết hạn mà không có metric | `poller.py`, `pipeline.py` | I1 (provisional) | P1 |
 | D5 | **Gold không nhất quán giữa các bảng.** Gold ghi nhiều bảng lần lượt, publish Postgres có thể dở dang ⇒ người đọc thấy `alerts` mới, `netflow` cũ | `fault-tolerance.md` §3 | I3 | P1 |
@@ -142,6 +142,24 @@ Kết quả và AC:
 - Lệch phải được giải thích (ví dụ Real-time chỉ thấy dữ liệu từ lúc bắt đầu chạy) hoặc sửa cho khớp.
 - Đưa phép so này thành test CI.
 
+**D2 — đã làm 2026-11-21, Batching là chuẩn.** So từng điều kiện của hai luật:
+
+| Khác biệt | Real-time trước | Batching (chuẩn) | Xử lý |
+|---|---|---|---|
+| Mốc CRITICAL | `CRITICAL_USD = 10M` hard-code | `absolute_critical_usd = 5M` (`config/gold.yaml`, AD8-2) | **Sửa:** Real-time đọc `config/gold.yaml` (`infra.config.alert_bands`) |
+| Nhãn tay | không đọc | `manual_labels.yaml` thắng seed | **Sửa:** `load_registry` gộp nhãn tay, nhãn tay thắng |
+| Ví deposit suy ra | tỉ lệ ≥ 90% vào một sàn (job `wallets`, trễ 1 chu kỳ) | ≥ N lần chuyển tiếp trong T giờ, as-of | Giải thích: `deposit_label` |
+| Severity theo z-score | không có baseline | `adaptive_zscore` | Giải thích: `adaptive_zscore` |
+| Giá | `value_usd` trong bản tin nguồn | `prices_daily` | Giải thích: `price_source` (lệch > 0,5%) |
+| Phạm vi dữ liệu | từ lúc stream chạy; mất offset | toàn dải ingest; quarantine | Giải thích: `realtime_not_seen` / `batch_not_seen` |
+| Ngưỡng alert, loại nội bộ, đích sàn | 1M, `entity_name`, `CEX`/`CEX_DEPOSIT` | 1M, `entity_key` (chuẩn hoá từ `entity_name`, 1:1), `CEX` | tương đương |
+
+- `smbatch.verify.parity`: phân loại mỗi chỗ lệch (`severity_diff` / `only_batch` / `only_realtime`) theo nguyên nhân trên; còn `unexplained` ⇒ FAIL.
+- `python -m smbatch.verify parity --realtime-lake <LAKE_ROOT>`: chạy trên hai lake thật (gold alerts hai luồng + silver để giải thích).
+- Test `batch/tests/test_parity.py` (CI): chạy **cả hai bản luật** trên silver chuẩn ①–④ ⇒ 3/3 alert khớp; thiếu nhãn deposit ⇒ chỉ `only_batch/deposit_label`; mốc 10M cũ ⇒ FAIL (2 lệch severity) — chứng minh phép so bắt được luật trôi.
+
+**Còn lại:** chạy `parity` trên dữ liệu thật ở lần chạy full để phân loại khoảng cách 2 ↔ 1.271 alert. Giả thuyết chính: `realtime_not_seen` (poller bị 422 mở circuit, stream chỉ thấy một phần dải). Notifier Real-time sẽ gửi CRITICAL nhiều hơn vì mốc 5M.
+
 **AC:** sau một chu kỳ batch, I5 PASS; reliability % và recall Real-time có số thật thay vì null.
 
 ### GĐ3 — Batching đúng dưới lỗi (D5, D6, D7) · 3 ngày
@@ -219,6 +237,6 @@ GĐ1 làm trước vì mọi drill cần nó để chấm PASS/FAIL. GĐ2 là l�
 1. ~~**D1, cách hội tụ Lambda**~~ — **đã chốt 2026-11-20: phương án C** (bảng `alerts_final` + `finalization_watermark` trong
    Cassandra, serving gộp ưu tiên `final`). Loại B vì đưa Postgres standalone vào đường Real-time; loại A vì dashboard
    phụ thuộc 2 kho.
-2. **D2:** khi hai luồng lệch, sửa bên nào? Đề xuất: **Batching là chuẩn** (dữ liệu đã chốt); Real-time chỉnh theo.
+2. ~~**D2:** khi hai luồng lệch, sửa bên nào?~~ — **đã chốt 2026-11-21: Batching là chuẩn**; Real-time chỉnh theo.
 3. **Proxy lỗi cho GĐ6:** tự viết (FastAPI, ~150 dòng) hay dùng Toxiproxy (chỉ làm được lỗi mạng, không làm được trùng hay đảo thứ tự)? Đề xuất: **tự viết**.
 4. Đã chốt 2026-11-20: Postgres giữ standalone + `pg_dump`.
