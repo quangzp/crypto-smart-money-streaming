@@ -727,7 +727,7 @@ def _log_start_moved(topic: str) -> bool:
 TITLES = {
     "DD1": "kill -9 poller giữa burst rồi chạy lại",
     "DD2": "kill -9 driver stream hai lần (giữa ingest; sau commit silver, trước gold)",
-    "DD8": "stream dừng lâu hơn retention transfers.v1",
+    "DD8": "phần Real-time: stream dừng lâu hơn retention transfers.v1 (I5 chạy riêng)",
 }
 
 
@@ -764,9 +764,17 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--cores", type=int, default=4)
     run.add_argument("--reuse", action="store_true", help="dùng lại Kafka + làn baseline cũ")
     run.add_argument("--no-record", action="store_true", help="không ghi results.md")
+    seed = sub.add_parser(
+        "seed", help="nạp Kafka sạch + stream ⇒ Cassandra có alert provisional (cho DD9 batch)"
+    )
     fp = sub.add_parser("fingerprint-lake", help="(nội bộ) dấu vân tay các bảng Delta")
     fp.add_argument("lake")
     fp.add_argument("--out", type=Path, required=True)
+    for p in (seed,):
+        p.add_argument("--work", type=Path, default=Path.home() / ".cache/smart-money/drills")
+        p.add_argument("--db", type=Path, default=REPO / "simulator.db")
+        p.add_argument("--speed", type=float, default=100.0)
+        p.add_argument("--cores", type=int, default=4)
     args = ap.parse_args(argv)
 
     if args.cmd == "fingerprint-lake":
@@ -778,6 +786,16 @@ def main(argv: list[str] | None = None) -> int:
     bench = Bench(args.work, args.db.resolve(), args.speed, args.cores)
     log(f"cửa sổ {bench.window.lo}–{bench.window.hi}, {len(bench.seeds)} ví seed")
     drills = Drills(bench)
+    if args.cmd == "seed":
+        try:
+            drills.load_kafka("seed", kill_at=None)
+            drills.fresh_lane("rt-seed")
+            code, _ = drills.run_stream("rt-seed", [])
+        finally:
+            bench.stop_all()
+        alerts = fingerprint_cassandra()["alerts"]["rows"]
+        log(f"seed: stream thoát {code}, Cassandra có {alerts} alert provisional")
+        return 0 if code == 0 and alerts > 0 else 1
     wanted = [d.upper() for d in args.drills]
     results: list[DrillResult] = []
 

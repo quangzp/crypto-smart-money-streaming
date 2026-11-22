@@ -221,6 +221,7 @@ def run_job(
     args: list[str],
     kill_when: Callable[[], bool] | None = None,
     timeout: float = 1800,
+    env_extra: dict[str, str] | None = None,
 ) -> tuple[int | str, float]:
     """Chạy ``python -m module``; trả về (mã thoát | ``"killed"``, giây)."""
     started = time.monotonic()
@@ -228,7 +229,7 @@ def run_job(
         proc = subprocess.Popen(
             [sys.executable, "-m", module, *args],
             cwd=REPO,
-            env=_job_env(),
+            env={**_job_env(), **(env_extra or {})},
             stdout=log,
             stderr=subprocess.STDOUT,
         )
@@ -610,7 +611,7 @@ class Bench:
 OFFLINE = ("DD3", "DD4", "DD5", "DD6", "DD7", "DD10", "DD11")
 
 
-def append_results(path: Path, result: DrillResult) -> None:
+def append_results(path: Path, result: DrillResult, env_name: str = ENV_NAME) -> None:
     if not path.exists():
         header = "| Thời điểm | Môi trường | Drill | Kết quả | RTO (s) | Ghi chú |"
         path.write_text(f"# Kết quả diễn tập lỗi\n\n{header}\n|---|---|---|---|---|---|\n", "utf-8")
@@ -622,7 +623,7 @@ def append_results(path: Path, result: DrillResult) -> None:
         notes.append("FAIL: " + ", ".join(failed))
     line = "| {} | {} | {} | {} | {} | {} |\n".format(
         datetime.now().strftime("%Y-%m-%d %H:%M"),
-        ENV_NAME,
+        env_name,
         result.drill,
         result.status,
         "-" if result.rto_s is None else result.rto_s,

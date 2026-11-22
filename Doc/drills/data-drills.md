@@ -50,13 +50,13 @@ bảng gold với làn `baseline` chạy sạch. Báo cáo JSON đầy đủ: `d
 |---|---|---|---|
 | DD1 | `kill -9` poller giữa burst 100× | I1 (Data API ⊆ Kafka) | **Docker** (`smplatform.drills`) |
 | DD2 | `kill -9` driver stream giữa ingest và giữa `foreachBatch` | I2, I3 | **Docker** (`smplatform.drills`) |
-| DD3 | Kill job silver (sau 2 micro-batch) và gold (đã ghi alerts, chưa ghi manifest) rồi chạy lại | I1, I2, I3 | **offline**; kill ingest / bronze_loader / publish: Docker |
+| DD3 | Kill job silver (sau 2 micro-batch) và gold (đã ghi alerts, chưa ghi manifest) rồi chạy lại; kill ingest / bronze_loader / publish | I1, I2, I3, I4 | **offline**; phần Postgres: **Docker** (`smbatch.drills_docker`) |
 | DD4 | Trùng 20% bản ghi + gửi lại 30% trang + 15% request lỗi 500 + một dải nạp bronze hai lần | I1, I2, I3 | **offline** |
 | DD5 | Đảo thứ tự trong trang + nạp các dải bronze lệch thứ tự | I3 | **offline**; trễ quá watermark: test GĐ4 + Docker |
 | DD6 | Field lạ ở 20% bản ghi | quarantine `unexpected_field`, cổng `BLOCKED`, gold thoát 3, I1 | **offline** |
 | DD7 | Bảng giá thiếu một ngày ETH ⇒ sửa giá ⇒ dựng lại silver | I1 (`missing_price`), I3 | **offline** |
-| DD8 | Stream chết lâu hơn retention Kafka | `stream_offsets_skipped_total`; I5 | **Docker** (`smplatform.drills`); I5 cần chu kỳ batch |
-| DD9 | Block Real-time đã thấy biến mất ở bản chốt (`drop_blocks` trên `/v3`) | I4: `retracted` | Docker |
+| DD8 | Stream chết lâu hơn retention Kafka | `stream_offsets_skipped_total`; I5 | **Docker** (`smplatform.drills`); I5: `smbatch.drills_docker` |
+| DD9 | Block Real-time đã thấy biến mất ở bản chốt (`drop_blocks` trên `/v3`) | I4: `retracted` | **Docker** (`smbatch.drills_docker`) |
 | DD10 | Ghi đè nhầm gold, rồi xoá thư mục một bảng gold | I6, I3 | **offline** |
 | DD11 | Cùng cửa sổ, cắt dải 250/1000/2000 block, trang 200/1000/5000, micro-batch 2/4/tất cả | I3 identical | **offline** |
 | DD12 | Đối chiếu Lambda sau một chu kỳ đầy đủ | I5, D2 parity | Docker |
@@ -100,20 +100,46 @@ Tải: ~4 GB RAM (Kafka ≤ 1 GB, Cassandra ≤ 1,5 GB, Spark driver 1 GB) — �
 DD2 cũng kiểm trên stack thật bản sửa cộng `decimal(38,18)` của Real-time (`netflow_10m` có state):
 hai làn chia micro-batch khác nhau vẫn cho `metric_points` identical.
 
-## Drill cần cả chu kỳ batch
+## Drill chu kỳ batch trên Docker (`smbatch.drills_docker`)
 
-Chạy `scripts/local-streaming.sh` (Kafka, Cassandra, Postgres, MinIO, poller, stream) và
-`scripts/local-batch.sh`, với poller và batch ingest trỏ qua proxy. Mỗi drill kết thúc bằng
-`python -m smbatch.verify check` (+ `parity` cho DD12).
+DD3 phần Postgres, DD8 phần I5 và DD9: mọi bước là CLI thật của luồng Batching (tiến trình con,
+`kill -9` = `taskkill /F /T`), với Postgres (DB riêng `smart_money_drills`, tạo lại mỗi lượt; khoá
+ghi `LAKE_WRITER_LOCK=1`) và Cassandra của compose. Lake local dưới `data/drills/<làn>/`. Chạy trên
+Windows bằng venv gốc (`pyarrow`/`deltalake` cho `finalize`/`verify`):
 
-- **DD3 (phần Postgres):** giết `smbatch.ingest.batch_ingest_cli` giữa dải (lease hết hạn ⇒ làm lại),
-  `bronze_loader_cli` sau khi ghi bronze trước khi ghi `bronze_loads`, `gold.publish` giữa
-  transaction (rollback); chạy lại `smbatch.pipeline run`; I1/I2/I4 PASS.
-- **DD8 (phần I5):** sau DD8 ở trên, chạy một chu kỳ batch + `finalize`: `verify check` I5 PASS
-  (dashboard hiện bản `final` cho dải Real-time đã bỏ).
-- **DD9:** để Real-time thấy một dải block, rồi bật `drop_blocks` cho dải đó trên `/v3/transfers`
-  trước khi batch ingest tới; sau gold + `finalize`: alert Real-time của dải đó ở `alerts_final`
-  là `retracted` lý do `source_missing`; I4 PASS.
+```bash
+# 1) sau `smplatform.drills run DD8` (Real-time có khoảng trống trong Cassandra):
+python -m smbatch.drills_docker run DD8-I5          # finalize từ gold sạch (làn baseline offline)
+# 2) nạp lại Real-time sạch (trong WSL) để có alert provisional cho DD9:
+python -m smplatform.drills seed --cores 2 --db ~/.cache/smart-money/drills/simulator.db
+# 3) Postgres cổng 5433 (POSTGRES_PORT=5433 docker compose --profile platform up -d postgres):
+python -m smbatch.drills_docker run DD3-PG DD9      # một chu kỳ batch thật (~5 phút)
+```
+
+Chu kỳ DD3-PG + DD9: simulator (head = cuối DB) → proxy (`drop_blocks` một block có alert Real-time,
+trễ 300 ms/request) → `batch_ingest_cli` → `bronze_loader_cli` → `silver.job` → `gold.job` →
+`gold.publish` → `gold.finalize` → `verify check`.
+
+- **Ingest:** `kill -9` khi ≥ 3 dải `done` và một dải đang `leased`; chờ lease (5 s) hết hạn; chạy lại
+  ⇒ dải dở được nhận lại (`attempts = 2`).
+- **Bronze loader:** một kết nối khác giữ `LOCK TABLE bronze_loads IN EXCLUSIVE MODE` ⇒ loader ghi
+  xong bronze của dải đầu rồi treo ở `INSERT bronze_loads`; `kill -9` đúng lúc đó (Postgres báo
+  backend chờ khoá); chạy lại ⇒ dải đó được nạp bronze lần hai.
+- **Publish:** giữ `LOCK TABLE netflow_by_token IN SHARE MODE` ⇒ publish đã upsert `alerts`, `netflow`
+  rồi treo ở bảng cuối; `kill -9` ⇒ Postgres phải không đổi (rollback); chạy lại ⇒ đủ.
+- **DD9:** sau `finalize`, alert Real-time của block bị giấu phải là `retracted` / `source_missing`.
+- **DD8-I5:** `finalize` + `verify check` (I4, I5) trên Cassandra còn khoảng trống của DD8.
+
+### Kết quả chu kỳ batch (2026-11-22)
+
+| # | Kết quả | Bằng chứng | RTO |
+|---|---|---|---|
+| DD8-I5 | PASS | Real-time bỏ lỡ cả 3 alert của cửa sổ (dải bị Kafka xoá); `alerts_final` có 3 bản `final` không có `provisional_severity` (Real-time chưa từng thấy); I4 `served_matches_gold`, I5 `converged` PASS | 3 s (`finalize`) |
+| DD3-PG | PASS | ingest bị giết khi 3 dải done + 1 leased ⇒ dải đó làm lại sau lease; bronze_loader bị giết sau khi ghi bronze, `bronze_loads` = 0 ⇒ chạy lại nạp lần hai (bronze 4058 dòng, ingest 3584 — mọi dòng có mặt ở silver 3562 + quarantine 22); publish bị giết ⇒ Postgres `alerts`/`gold_publish` = 0/0, chạy lại ⇒ 2/1. `verify check`: I1 (`range_coverage` 12 dải liền, `ingest_vs_bronze`, `bronze_accounted`), I2 (silver + 3 bảng gold), I4, I5 PASS | 206 s (chạy lại ingest → publish) |
+| DD9 | PASS | giấu block 26181892 (alert CRITICAL Real-time đã thấy) trên `/v3` ⇒ tx không có trong silver; `alerts_final`: alert đó `retracted` / `source_missing`, hai alert còn lại `final`; I4 (không hạ cấp, khớp gold) PASS | — |
+
+## Còn lại
+
 - **DD12:** một chu kỳ đầy đủ trên dữ liệu thật (lần chạy dữ liệu thật duy nhất, xem
   `tasks/fault-tolerance-plan.md`): `verify check` I5 + `verify parity` — phân loại khoảng cách số
   alert hai luồng theo nguyên nhân đã biết.

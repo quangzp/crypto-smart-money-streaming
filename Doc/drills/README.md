@@ -5,7 +5,7 @@ Mỗi drill: **precheck** (hệ thống khỏe) → **inject** đúng 1 lỗi, m
 "Chịu lỗi", "Xử lý luồng", "Giám sát & gỡ lỗi" (kèm ảnh Grafana cùng khung giờ).
 
 Drill **dữ liệu** (DD1–DD12: dữ liệu có còn đúng sau sự cố — bất biến I1–I6, proxy lỗi trước Data API,
-bộ drill offline `python -m smbatch.drills run`, drill Real-time trên Docker `python -m smplatform.drills run`):
+bộ drill offline `python -m smbatch.drills run`, drill Real-time trên Docker `python -m smplatform.drills run`, chu kỳ batch `python -m smbatch.drills_docker run`):
 xem [data-drills.md](data-drills.md).
 
 ```bash

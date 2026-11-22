@@ -296,15 +296,23 @@ Test: `simulator/tests/test_faultproxy.py` (chuyển tiếp nguyên vẹn, lỗi
 |---|---|---|
 | DD1 | PASS | poller `kill -9` ở head 26178684, chạy lại ⇒ 3581 bản ghi Data API đều có trên Kafka (3557 valid + 24 DLQ), 19 bản trùng do gửi lại (được phép) |
 | DD2 | PASS | driver `kill -9` giữa ingest và sau commit silver (trước gold) ⇒ silver 3557 dòng duy nhất, 2 alert; silver + 3 bảng gold Delta + 5 bảng Cassandra identical với làn sạch — kiểm luôn bản sửa decimal của `netflow_10m` |
-| DD8 | PASS | `retention.ms=1000` khi stream dừng ⇒ chạy lại thoát 0, log `478 offset Kafka bị bỏ … dải {...}` + `stream_offsets_skipped_total` |
+| DD8 (phần Real-time) | PASS | `retention.ms=1000` khi stream dừng ⇒ chạy lại thoát 0, log `478 offset Kafka bị bỏ … dải {...}` + `stream_offsets_skipped_total` |
 
 Test: `platform/tests/test_drills.py`. Batch: 61 test Postgres (7 file) PASS với Postgres thật.
 
-**Còn lại (cần Docker):**
-- DD9, DD12; phần I5 của DD8 (sau chu kỳ batch + `finalize`, dashboard hiện bản `final` cho dải bị bỏ).
-- Phần Postgres của DD3: kill ingest, bronze_loader, publish.
+**Đã làm 2026-11-22 (Docker) — drill chu kỳ batch:** `python -m smbatch.drills_docker run` (Windows, venv gốc): CLI thật của luồng Batching (`batch_ingest_cli`, `bronze_loader_cli`, `silver.job`, `gold.job`, `gold.publish`, `gold.finalize`, `verify check`) trên Postgres (DB `smart_money_drills`, khoá ghi bật) + Cassandra. Điểm `kill -9` của loader và publish được ghim bằng `LOCK TABLE` từ kết nối khác (job treo đúng ở INSERT cần kiểm), thay vì đoán thời điểm.
+
+| # | Kết quả | Bằng chứng |
+|---|---|---|
+| DD8-I5 | PASS | sau DD8 Real-time bỏ lỡ cả 3 alert; `finalize` từ gold sạch ⇒ `alerts_final` 3 bản `final` (không `provisional_severity`); I4 + I5 PASS |
+| DD3-PG | PASS | ingest chết khi 1 dải `leased` ⇒ làm lại sau lease; loader chết sau ghi bronze, trước `bronze_loads` ⇒ nạp lại (bronze 4058 = silver 3562 + quarantine 22 + bản trùng); publish chết giữa transaction ⇒ Postgres 0/0, chạy lại 2/1; I1, I2, I4, I5 PASS |
+| DD9 | PASS | giấu block 26181892 trên `/v3` ⇒ alert CRITICAL Real-time đã thấy thành `retracted` / `source_missing` trong `alerts_final`; I4 PASS |
+
+Lượt đầu DD3-PG FAIL ở kỳ vọng "có dải làm lại nhờ lease" — lỗi canh giờ của drill (giết đúng lúc giữa hai dải, không có lease dở); sửa điều kiện giết thành "≥ 3 dải done **và** một dải đang leased".
+
+**Còn lại:**
+- DD12 + một lần chạy dữ liệu thật kèm `verify parity`.
 - Drill hạ tầng 01, 07, 09, 10 kèm verify (cụm kind, nặng RAM — chạy riêng).
-- Một lần chạy dữ liệu thật kèm `verify parity`.
 
 **Đã sửa thêm 2026-11-22 — Real-time cùng lỗi cộng double:** `smplatform.processing.common.rules.exact_sum` (decimal(38,18) rồi về double). Áp dụng cho:
 - metric giờ/ngày (`gold.flows`), `whale_ratio`, `dump_totals`;
