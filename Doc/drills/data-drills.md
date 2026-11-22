@@ -175,11 +175,17 @@ liệu: `finalize` chốt cả 1.272 alert vào `alerts_final` nên dashboard hi
 >   tiếp vào hot wallet của một sàn trong 24 giờ, `config/gold.yaml`). Real-time **không tự suy**: stream
 >   chỉ đọc bảng `<LAKE_ROOT>/gold/deposit_addresses` do job riêng
 >   `smplatform/processing/batch/wallets.py` ghi (heuristic khác: `labels.infer_deposits`, tỉ lệ chuyển
->   vào một sàn). Job `wallets` không chạy ⇒ bảng không có ⇒ Real-time chỉ còn nhãn hot wallet ⇒ ít
->   alert hẳn (DD12: 2 so với 1.272). Không mất dữ liệu: Batching vẫn chốt đủ vào `alerts_final`.
-> - **Khi deploy / chạy demo:** muốn Real-time báo sớm các alert này thì **phải lên lịch job
->   `wallets`** (DAG/CronJob) để có `gold/deposit_addresses`; stream đọc lại nhãn mỗi micro-batch.
->   Không có job này, notifier Real-time gần như im lặng với giao dịch vào ví deposit.
+>   vào một sàn). Job `wallets` đọc silver **của Real-time** và ghi bảng đó; stream đọc lại nhãn mỗi
+>   micro-batch. Bảng chưa có ⇒ Real-time chỉ còn nhãn hot wallet ⇒ ít alert hẳn. Không mất dữ liệu:
+>   Batching vẫn chốt đủ vào `alerts_final`.
+> - **Trên cluster: đã có lịch** — DAG Airflow `smart_money_daily` (`platform/dags/smart_money_daily.py`),
+>   task `gold_wallets`, 01:30 hằng ngày. Cần bảo đảm DAG này được bật. Nhãn deposit của Real-time vì
+>   thế trễ tới ~1 ngày, và **chưa có gì** trước lần chạy đầu tiên sau khi triển khai.
+> - **Ở local (demo, drill): không có Airflow** — `scripts/local-streaming.sh` và
+>   `smplatform.drills` không gọi `wallets` (chỉ `scripts/local-pipeline.sh` có). DD12 vì thế chạy
+>   Real-time không có nhãn deposit (2 so với 1.272 alert). Muốn Real-time báo các alert này ở local:
+>   sau khi stream đã có silver, chạy `python -m smplatform.processing.batch.wallets` (cùng
+>   `LAKE_ROOT`), các micro-batch sau sẽ dùng nhãn mới.
 > - **Hướng sửa (chưa làm, việc tính năng):** cho Real-time dùng chung nhãn deposit do Batching suy ra
 >   (Batching là chuẩn) thay vì heuristic riêng ⇒ `verify parity` chỉ còn lệch do độ trễ.
 > - **Giới hạn vốn có:** ví deposit **mới** chỉ được nhận ra sau vài lần chuyển tiếp, nên lần nạp đầu
