@@ -315,6 +315,8 @@ Lượt đầu DD3-PG FAIL ở kỳ vọng "có dải làm lại nhờ lease" �
 **Còn lại:**
 - Drill hạ tầng 01, 07, 09, 10 kèm verify (cụm kind, nặng RAM — chạy riêng).
 
+**Lưu ý cho team — nhãn deposit ở Real-time (DD12):** Real-time không tự suy ví deposit; stream chỉ đọc `gold/deposit_addresses` do job `smplatform/processing/batch/wallets.py` ghi. Không lên lịch job này ⇒ Real-time chỉ có nhãn hot wallet ⇒ báo rất ít alert (DD12: 2 so với 1.272 của Batching; đủ ở `alerts_final` nhờ `finalize`). Khi deploy/demo phải chạy `wallets` định kỳ. Việc để sau (tính năng, không thuộc chịu lỗi): Real-time dùng chung nhãn deposit của Batching. Chi tiết: `Doc/drills/data-drills.md` mục DD12.
+
 **Đã sửa thêm 2026-11-22 — Real-time cùng lỗi cộng double:** `smplatform.processing.common.rules.exact_sum` (decimal(38,18) rồi về double). Áp dụng cho:
 - metric giờ/ngày (`gold.flows`), `whale_ratio`, `dump_totals`;
 - netflow 10 phút trên luồng (`pipeline.netflow_10m`);

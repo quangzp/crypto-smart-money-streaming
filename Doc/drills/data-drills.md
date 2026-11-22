@@ -166,6 +166,25 @@ một sàn) và nhãn đó do job `wallets` tạo, trễ một chu kỳ — lư�
 Real-time. Đây là khác biệt thiết kế Lambda đã ghi trong `smbatch.verify.parity`, không phải mất dữ
 liệu: `finalize` chốt cả 1.272 alert vào `alerts_final` nên dashboard hiện đủ (I5).
 
+> **Lưu ý cho team — nhãn ví deposit ở Real-time**
+>
+> - **Ví deposit là gì:** mỗi khách của sàn có địa chỉ nạp riêng; tiền vào đó rồi được gom về hot
+>   wallet. Danh bạ nhãn (`config/seed_addresses.yaml` + nhãn tay) chỉ có hot wallet, nên giao dịch
+>   "quỹ → ví deposit" chỉ thành alert khi ví deposit đã được *suy ra* là của sàn.
+> - **Hiện trạng:** Batching tự suy trong job gold (`smbatch/registry/heuristic.py`: ≥ 3 lần chuyển
+>   tiếp vào hot wallet của một sàn trong 24 giờ, `config/gold.yaml`). Real-time **không tự suy**: stream
+>   chỉ đọc bảng `<LAKE_ROOT>/gold/deposit_addresses` do job riêng
+>   `smplatform/processing/batch/wallets.py` ghi (heuristic khác: `labels.infer_deposits`, tỉ lệ chuyển
+>   vào một sàn). Job `wallets` không chạy ⇒ bảng không có ⇒ Real-time chỉ còn nhãn hot wallet ⇒ ít
+>   alert hẳn (DD12: 2 so với 1.272). Không mất dữ liệu: Batching vẫn chốt đủ vào `alerts_final`.
+> - **Khi deploy / chạy demo:** muốn Real-time báo sớm các alert này thì **phải lên lịch job
+>   `wallets`** (DAG/CronJob) để có `gold/deposit_addresses`; stream đọc lại nhãn mỗi micro-batch.
+>   Không có job này, notifier Real-time gần như im lặng với giao dịch vào ví deposit.
+> - **Hướng sửa (chưa làm, việc tính năng):** cho Real-time dùng chung nhãn deposit do Batching suy ra
+>   (Batching là chuẩn) thay vì heuristic riêng ⇒ `verify parity` chỉ còn lệch do độ trễ.
+> - **Giới hạn vốn có:** ví deposit **mới** chỉ được nhận ra sau vài lần chuyển tiếp, nên lần nạp đầu
+>   vào ví mới Real-time không thể biết ngay; Batching chốt lại sau (`finalize`).
+
 ## Kết quả offline (2026-11-22)
 
 Cửa sổ 26176250–26182249: 3585 transfer → silver 3563, quarantine 22 (21 `amount_must_be_positive`,
