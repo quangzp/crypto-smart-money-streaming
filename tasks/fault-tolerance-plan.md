@@ -313,7 +313,7 @@ Lượt đầu DD3-PG FAIL ở kỳ vọng "có dải làm lại nhờ lease" �
 **Đã làm 2026-11-22 — DD12 (dữ liệu thật):** Real-time `smplatform.drills seed --full` (808.584 bản ghi Kafka, silver 804.916, 2 alert) + `smbatch.drills_docker run DD12` (silver 805.150, quarantine 1.384, 1.272 alert, chu kỳ 615 s). `verify check` I1/I2/I4/I5 PASS; `parity` PASS, 1.270 chỗ lệch đều `deposit_label`.
 
 **Còn lại:**
-- Drill hạ tầng 01, 07, 09, 10 kèm verify (cụm kind, nặng RAM — chạy riêng).
+- **Chưa chạy (2026-11-22):** drill hạ tầng 01, 07, 09, 10 kèm verify. Lý do: cụm kind HA (1+3 node) cần ~16–18 GB RAM trong Docker, máy dev chỉ 23,7 GB và WSL giới hạn 10 GB (lần chạy tải nặng hôm nay đã làm WSL treo). Phần chịu lỗi dữ liệu có đủ bằng chứng qua DD1–DD12; 4 drill này là bằng chứng HA hạ tầng (replication Kafka, quorum MinIO, Spark Operator restart, versioning MinIO), chạy sau trên GKE (`ENV_NAME=prod ./scripts/drills/run-all.sh 01 07 09 10`) hoặc kind khi đủ RAM.
 
 **Lưu ý cho team — nhãn deposit ở Real-time (DD12):** Real-time không tự suy ví deposit; stream chỉ đọc `gold/deposit_addresses` do job `smplatform/processing/batch/wallets.py` ghi. Trên cluster job này **đã có lịch** (DAG `smart_money_daily`, task `gold_wallets`, 01:30 hằng ngày) ⇒ nhãn trễ tới ~1 ngày và trống trước lần chạy đầu sau triển khai. Ở local không có Airflow, `local-streaming.sh`/`smplatform.drills` không gọi `wallets` ⇒ DD12 chạy Real-time không có nhãn deposit (2 so với 1.272 alert của Batching; đủ ở `alerts_final` nhờ `finalize`); demo local thì chạy tay `python -m smplatform.processing.batch.wallets`. Việc để sau (tính năng, không thuộc chịu lỗi): Real-time dùng chung nhãn deposit của Batching. Chi tiết: `Doc/drills/data-drills.md` mục DD12.
 

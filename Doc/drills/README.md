@@ -30,6 +30,13 @@ ENV_NAME=prod ./scripts/drills/run-all.sh   # GKE
 
 ## Ghi chú khi viết báo cáo
 
+- **Trạng thái 2026-11-22 — chưa chạy lại 01, 07, 09, 10 kèm verify dữ liệu.** Cụm kind HA (1+3 node)
+  cần ~16–18 GB RAM trong Docker; máy dev hiện có 23,7 GB, WSL giới hạn 10 GB — không đủ, và lần chạy
+  tải nặng cùng ngày đã làm WSL treo. Chịu lỗi **dữ liệu** đã có bằng chứng đầy đủ qua DD1–DD12
+  ([data-drills.md](data-drills.md)); 4 drill này bổ sung bằng chứng **HA hạ tầng** (replication Kafka,
+  quorum MinIO, Spark Operator tự khởi động lại, versioning MinIO). Chạy sau trên GKE
+  (`ENV_NAME=prod ./scripts/drills/run-all.sh 01 07 09 10`) hoặc trên kind khi máy đủ RAM.
+
 - **"Exactly-once" (drill 09)** nói đúng là *effectively-once*: Kafka source replay được + checkpoint offset + sink idempotent.
   Kết quả đúng ngay cả khi một micro-batch được chạy lại.
 - **Drill 02, 07 và 05** minh họa CAP: Kafka và MinIO chọn nhất quán (từ chối ghi khi thiếu quorum), Cassandra cho phép

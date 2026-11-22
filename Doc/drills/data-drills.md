@@ -138,6 +138,13 @@ trễ 300 ms/request) → `batch_ingest_cli` → `bronze_loader_cli` → `silver
 | DD3-PG | PASS | ingest bị giết khi 3 dải done + 1 leased ⇒ dải đó làm lại sau lease; bronze_loader bị giết sau khi ghi bronze, `bronze_loads` = 0 ⇒ chạy lại nạp lần hai (bronze 4058 dòng, ingest 3584 — mọi dòng có mặt ở silver 3562 + quarantine 22); publish bị giết ⇒ Postgres `alerts`/`gold_publish` = 0/0, chạy lại ⇒ 2/1. `verify check`: I1 (`range_coverage` 12 dải liền, `ingest_vs_bronze`, `bronze_accounted`), I2 (silver + 3 bảng gold), I4, I5 PASS | 206 s (chạy lại ingest → publish) |
 | DD9 | PASS | giấu block 26181892 (alert CRITICAL Real-time đã thấy) trên `/v3` ⇒ tx không có trong silver; `alerts_final`: alert đó `retracted` / `source_missing`, hai alert còn lại `final`; I4 (không hạ cấp, khớp gold) PASS | — |
 
+## Drill hạ tầng liên quan dữ liệu — chưa chạy
+
+01 (kill Kafka leader), 07 (MinIO mất quorum ghi), 09 (kill driver Spark trên K8s), 10 (khôi phục
+lakehouse) kèm `verify`: **chưa chạy** ở lượt 2026-11-22 vì cụm kind HA không vừa RAM máy dev (xem
+[README.md](README.md), mục "Ghi chú khi viết báo cáo"). Phần logic tương ứng đã được kiểm ở mức ứng
+dụng: DD1 (mất bản ghi khi producer chết), DD2 (kill driver stream), DD10 (ghi đè / xoá gold).
+
 ## DD12 — chu kỳ đầy đủ trên dữ liệu thật
 
 Lần chạy dữ liệu thật duy nhất: cả `simulator.db` (block 25706193–26182249, 2026-08-07 → 2026-10-13,
