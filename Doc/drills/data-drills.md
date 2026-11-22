@@ -48,35 +48,69 @@ bảng gold với làn `baseline` chạy sạch. Báo cáo JSON đầy đủ: `d
 
 | # | Lỗi tiêm | Bất biến | Chạy ở |
 |---|---|---|---|
-| DD1 | `kill -9` poller giữa burst 100× | I1 (`final`), I2 | Docker |
-| DD2 | `kill -9` driver stream giữa `foreachBatch` | I2, I3 | Docker |
+| DD1 | `kill -9` poller giữa burst 100× | I1 (Data API ⊆ Kafka) | **Docker** (`smplatform.drills`) |
+| DD2 | `kill -9` driver stream giữa ingest và giữa `foreachBatch` | I2, I3 | **Docker** (`smplatform.drills`) |
 | DD3 | Kill job silver (sau 2 micro-batch) và gold (đã ghi alerts, chưa ghi manifest) rồi chạy lại | I1, I2, I3 | **offline**; kill ingest / bronze_loader / publish: Docker |
 | DD4 | Trùng 20% bản ghi + gửi lại 30% trang + 15% request lỗi 500 + một dải nạp bronze hai lần | I1, I2, I3 | **offline** |
 | DD5 | Đảo thứ tự trong trang + nạp các dải bronze lệch thứ tự | I3 | **offline**; trễ quá watermark: test GĐ4 + Docker |
 | DD6 | Field lạ ở 20% bản ghi | quarantine `unexpected_field`, cổng `BLOCKED`, gold thoát 3, I1 | **offline** |
 | DD7 | Bảng giá thiếu một ngày ETH ⇒ sửa giá ⇒ dựng lại silver | I1 (`missing_price`), I3 | **offline** |
-| DD8 | Stream chết lâu hơn retention Kafka | `stream_offsets_skipped_total`; I5 | Docker |
+| DD8 | Stream chết lâu hơn retention Kafka | `stream_offsets_skipped_total`; I5 | **Docker** (`smplatform.drills`); I5 cần chu kỳ batch |
 | DD9 | Block Real-time đã thấy biến mất ở bản chốt (`drop_blocks` trên `/v3`) | I4: `retracted` | Docker |
 | DD10 | Ghi đè nhầm gold, rồi xoá thư mục một bảng gold | I6, I3 | **offline** |
 | DD11 | Cùng cửa sổ, cắt dải 250/1000/2000 block, trang 200/1000/5000, micro-batch 2/4/tất cả | I3 identical | **offline** |
 | DD12 | Đối chiếu Lambda sau một chu kỳ đầy đủ | I5, D2 parity | Docker |
 
-## Drill cần stack Docker
+## Drill Real-time trên Docker (`smplatform.drills`)
+
+DD1, DD2, DD8 tự động, chạy trong WSL/Linux (cần `setsid`/`kill -9`), từ gốc repo:
+
+```bash
+export PYTHONPATH=platform/src:simulator/src DRIVER_MEMORY=1g
+python -m smplatform.drills run DD1 DD2 DD8 --cores 2 --db ~/.cache/smart-money/drills/simulator.db
+# WSL chưa bật tích hợp Docker Desktop: DOCKER="/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe"
+```
+
+Dựng Kafka + Cassandra + Redis (profile `streaming`), simulator thật trên 6000 block cuối, poller
+thật → Kafka, rồi stream `smplatform.processing.streaming.pipeline` thật với `AVAILABLE_NOW=1`
+(xử lý hết Kafka rồi dừng, `MAX_OFFSETS_PER_TRIGGER=500` ⇒ nhiều micro-batch). Không chạy relay/notifier
+nên không gửi Discord/Telegram. Mỗi làn một lake + checkpoint dưới `~/.cache/smart-money/drills/<làn>/`;
+Cassandra được `TRUNCATE` trước mỗi làn. Dấu vân tay: silver + 3 bảng gold Delta và 5 bảng Cassandra
+(`alerts`, `metric_points`, `metric_entities`, `entity_dump_totals`, `wallet_transfers`; bỏ cột `updated_at`).
+Tải: ~4 GB RAM (Kafka ≤ 1 GB, Cassandra ≤ 1,5 GB, Spark driver 1 GB) — đừng chạy cùng test Spark.
+
+- **DD1:** reset topic + cursor; simulator 100 block/s; `kill -9` poller ở 40% cửa sổ, 5 s sau chạy lại;
+  chờ head tới cuối và poller hai vòng liền không còn bản ghi mới. Ground truth hỏi thẳng Data API
+  từng ví seed (không qua poller): mọi khoá phải có trên `transfers.v1` ∪ DLQ (I1), không có khoá lạ.
+- **DD2:** làn sạch rồi làn bị `kill -9` driver hai lần — khi bronze có commit thứ hai (giữa ingest
+  Kafka → bronze) và khi silver vừa commit (giữa `foreachBatch`, trước gold/Cassandra) — chạy lại tới
+  khi xong: silver, gold alerts duy nhất (I2); lake + Cassandra identical với làn sạch (I3).
+- **DD8:** stream đọc nửa cửa sổ rồi dừng; đặt `retention.ms=1000,segment.ms=1000` (qua
+  `kafka-configs.sh`), poller nạp nốt; chờ broker xoá segment; chạy lại stream ⇒ thoát 0, log dải offset
+  bị bỏ. Config được trả lại sau drill.
+
+### Kết quả Docker (2026-11-22)
+
+| # | Kết quả | Bằng chứng | RTO |
+|---|---|---|---|
+| DD1 | PASS | `kill -9` ở head 26178684; 3581 bản ghi Data API ⇒ Kafka 3557 khoá valid + 24 DLQ, thiếu 0, lạ 0; 19 bản trùng do poller gửi lại sau khi chết (cursor chỉ tiến sau `flush`) | 38 s (bắt kịp head) |
+| DD2 | PASS | silver 3557 dòng duy nhất, 2 alert; lake (silver 3557, metrics 1h 438, 1d 78, alerts 2) + Cassandra (`metric_points` 1968, `wallet_transfers` 7114, …) identical với làn sạch. Lần chạy lại sau kill thứ hai: `0 giao dịch mới, 2 ngày được tính lại` — không ghi trùng silver nhưng tính lại gold dở dang | 40 s |
+| DD8 | PASS | `478 offset Kafka bị bỏ (quá retention) trong dải {'transfers.v1': [...]}` ở cả `bronze` và `netflow_10m`; stream không treo, thoát 0 | 18 s |
+
+DD2 cũng kiểm trên stack thật bản sửa cộng `decimal(38,18)` của Real-time (`netflow_10m` có state):
+hai làn chia micro-batch khác nhau vẫn cho `metric_points` identical.
+
+## Drill cần cả chu kỳ batch
 
 Chạy `scripts/local-streaming.sh` (Kafka, Cassandra, Postgres, MinIO, poller, stream) và
 `scripts/local-batch.sh`, với poller và batch ingest trỏ qua proxy. Mỗi drill kết thúc bằng
 `python -m smbatch.verify check` (+ `parity` cho DD12).
 
-- **DD1:** `POST /control/speed {"speed":100}`; `kill -9` tiến trình poller giữa chừng; chạy lại; sau
-  một chu kỳ batch: `verify check` I1 (dải, ingest↔bronze), I2; số alert `final` không thiếu.
-- **DD2:** `kill -9` driver `smart-money-stream` khi log báo đang ở `foreachBatch`; chạy lại từ
-  checkpoint; dấu vân tay gold Real-time trước/sau bằng nhau, alert duy nhất (I2, I3).
 - **DD3 (phần Postgres):** giết `smbatch.ingest.batch_ingest_cli` giữa dải (lease hết hạn ⇒ làm lại),
   `bronze_loader_cli` sau khi ghi bronze trước khi ghi `bronze_loads`, `gold.publish` giữa
   transaction (rollback); chạy lại `smbatch.pipeline run`; I1/I2/I4 PASS.
-- **DD8:** đặt `retention.ms=60000` cho `transfers.v1`, dừng stream > 2 phút trong khi poller vẫn
-  ghi; chạy lại stream ⇒ `stream_offsets_skipped_total` > 0 và log dải offset bị bỏ; sau chu kỳ
-  batch + `finalize`: `verify check` I5 PASS (dashboard hiện bản `final`).
+- **DD8 (phần I5):** sau DD8 ở trên, chạy một chu kỳ batch + `finalize`: `verify check` I5 PASS
+  (dashboard hiện bản `final` cho dải Real-time đã bỏ).
 - **DD9:** để Real-time thấy một dải block, rồi bật `drop_blocks` cho dải đó trên `/v3/transfers`
   trước khi batch ingest tới; sau gold + `finalize`: alert Real-time của dải đó ở `alerts_final`
   là `retracted` lý do `source_missing`; I4 PASS.

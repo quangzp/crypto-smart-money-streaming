@@ -290,13 +290,21 @@ Thay đổi so với dự kiến:
 
 Test: `simulator/tests/test_faultproxy.py` (chuyển tiếp nguyên vẹn, lỗi chỉ trên `paths`, gửi lại trang không mất bản ghi và không lặp vô hạn, tất định theo seed, giấu block, API điều khiển); `batch/tests/test_drills.py` (nguồn lỗi ⇒ bronze trùng nhưng I1 PASS, block bị giấu, ghi `results.md`); `test_gold_transform.py::test_netflow_sums_do_not_depend_on_row_order`.
 
+**Đã làm 2026-11-22 (Docker) — drill Real-time:** `python -m smplatform.drills run` (chạy trong WSL), dựng Kafka + Cassandra + Redis, simulator + poller thật, stream `pipeline` thật ở `AVAILABLE_NOW` (xử lý hết Kafka rồi dừng ⇒ so được giữa các lượt). Không chạy relay/notifier.
+
+| # | Kết quả | Bằng chứng |
+|---|---|---|
+| DD1 | PASS | poller `kill -9` ở head 26178684, chạy lại ⇒ 3581 bản ghi Data API đều có trên Kafka (3557 valid + 24 DLQ), 19 bản trùng do gửi lại (được phép) |
+| DD2 | PASS | driver `kill -9` giữa ingest và sau commit silver (trước gold) ⇒ silver 3557 dòng duy nhất, 2 alert; silver + 3 bảng gold Delta + 5 bảng Cassandra identical với làn sạch — kiểm luôn bản sửa decimal của `netflow_10m` |
+| DD8 | PASS | `retention.ms=1000` khi stream dừng ⇒ chạy lại thoát 0, log `478 offset Kafka bị bỏ … dải {...}` + `stream_offsets_skipped_total` |
+
+Test: `platform/tests/test_drills.py`. Batch: 61 test Postgres (7 file) PASS với Postgres thật.
+
 **Còn lại (cần Docker):**
-- DD1, DD2, DD8, DD9, DD12.
+- DD9, DD12; phần I5 của DD8 (sau chu kỳ batch + `finalize`, dashboard hiện bản `final` cho dải bị bỏ).
 - Phần Postgres của DD3: kill ingest, bronze_loader, publish.
-- Drill hạ tầng 01, 07, 09, 10 kèm verify.
+- Drill hạ tầng 01, 07, 09, 10 kèm verify (cụm kind, nặng RAM — chạy riêng).
 - Một lần chạy dữ liệu thật kèm `verify parity`.
-- Các bước ở `Doc/drills/data-drills.md`.
-- I3 của gold Real-time chưa được drill kiểm trên stack thật (DD2).
 
 **Đã sửa thêm 2026-11-22 — Real-time cùng lỗi cộng double:** `smplatform.processing.common.rules.exact_sum` (decimal(38,18) rồi về double). Áp dụng cho:
 - metric giờ/ngày (`gold.flows`), `whale_ratio`, `dump_totals`;
