@@ -87,7 +87,7 @@ Batching (final):         Data API v3 ─► raw zone (R2) ─► bronze Delta �
 - CLI fingerprint/compare.
 - Postgres: hở dải, hạ cấp, chưa đối soát.
 
-**Còn lại:** chạy `check` trên dữ liệu thật 2026-11-19 (theo quy ước để tới lần chạy full).
+**Đã chạy 2026-11-22 (DD12):** `verify check` trên cả `simulator.db` — I1, I2, I4, I5 PASS (`Doc/drills/data-drills.md`).
 
 ### GĐ2 — Lambda hội tụ (D1, D2) · 3–4 ngày
 
@@ -109,7 +109,7 @@ Test (`batch/tests/test_finalize.py`, `platform/tests/test_lambda_view.py`):
 
 Smoke trên Cassandra thật (keyspace tạm): schema, upsert, watermark, serving gộp — OK.
 
-**Còn lại:** chạy trên dữ liệu thật (lần chạy full); đưa `finalize` vào DAG batch (GĐ3).
+**Đã chạy 2026-11-22 (DD12):** `finalize` chốt 1.272 alert vào `alerts_final`, I5 PASS trên dữ liệu thật. `finalize` đã nằm trong `smbatch.pipeline.STEPS` (GĐ3).
 
 Bối cảnh:
 - Thiết kế gốc AD8 cho Real-time ghi `provisional` vào Postgres. Bản viết lại chuyển phục vụ sang Cassandra nên mối nối bị đứt.
@@ -158,7 +158,7 @@ Kết quả và AC:
 - `python -m smbatch.verify parity --realtime-lake <LAKE_ROOT>`: chạy trên hai lake thật (gold alerts hai luồng + silver để giải thích).
 - Test `batch/tests/test_parity.py` (CI): chạy **cả hai bản luật** trên silver chuẩn ①–④ ⇒ 3/3 alert khớp; thiếu nhãn deposit ⇒ chỉ `only_batch/deposit_label`; mốc 10M cũ ⇒ FAIL (2 lệch severity) — chứng minh phép so bắt được luật trôi.
 
-**Còn lại:** chạy `parity` trên dữ liệu thật ở lần chạy full để phân loại khoảng cách 2 ↔ 1.271 alert. Giả thuyết chính: `realtime_not_seen` (poller bị 422 mở circuit, stream chỉ thấy một phần dải). Notifier Real-time sẽ gửi CRITICAL nhiều hơn vì mốc 5M.
+**Đã chạy 2026-11-22 (DD12):** `parity` trên dữ liệu thật PASS: 2 alert khớp, 1.270 alert chỉ có ở Batching **đều do `deposit_label`** (đích là ví deposit suy ra; hai heuristic khác nhau, nhãn Real-time trễ một chu kỳ), 0 `unexplained`. Giả thuyết cũ `realtime_not_seen` sai: lần này poller đủ dữ liệu (silver Real-time 804.916 ≈ batch 805.150). Muốn Real-time báo sớm các alert này thì phải đưa nhãn deposit vào Real-time — việc tính năng, ngoài phạm vi chịu lỗi.
 
 **AC:** sau một chu kỳ batch, I5 PASS; reliability % và recall Real-time có số thật thay vì null.
 
@@ -217,7 +217,7 @@ Test `platform/tests/test_stream_faults.py`: ví 422 không chặn 7 ví khác v
 
 Kèm theo: test Spark của platform trước đây luôn SKIP trên Windows (`JAVA_GATEWAY_EXITED`) — `conftest.build_test_spark` dùng cache `~/.smbatch` như test batch nên giờ chạy được; lộ ra `test_late_transfer_updates_old_day_and_reserve` phụ thuộc múi giờ máy (datetime naive) ⇒ đã sửa.
 
-**Còn lại:** kiểm phát hiện mất offset trên Kafka thật (drill DD8: retention ngắn, stream dừng lâu hơn retention).
+**Đã kiểm 2026-11-22 (DD8):** Kafka thật, `retention.ms=1000` khi stream dừng ⇒ log 478 offset bị bỏ + `stream_offsets_skipped_total`, stream chạy tiếp; DD8-I5: Batching lấp lại (I5 PASS).
 
 ### GĐ5 — Khôi phục (D8, I6) · 2 ngày
 
@@ -310,8 +310,9 @@ Test: `platform/tests/test_drills.py`. Batch: 61 test Postgres (7 file) PASS v�
 
 Lượt đầu DD3-PG FAIL ở kỳ vọng "có dải làm lại nhờ lease" — lỗi canh giờ của drill (giết đúng lúc giữa hai dải, không có lease dở); sửa điều kiện giết thành "≥ 3 dải done **và** một dải đang leased".
 
+**Đã làm 2026-11-22 — DD12 (dữ liệu thật):** Real-time `smplatform.drills seed --full` (808.584 bản ghi Kafka, silver 804.916, 2 alert) + `smbatch.drills_docker run DD12` (silver 805.150, quarantine 1.384, 1.272 alert, chu kỳ 615 s). `verify check` I1/I2/I4/I5 PASS; `parity` PASS, 1.270 chỗ lệch đều `deposit_label`.
+
 **Còn lại:**
-- DD12 + một lần chạy dữ liệu thật kèm `verify parity`.
 - Drill hạ tầng 01, 07, 09, 10 kèm verify (cụm kind, nặng RAM — chạy riêng).
 
 **Đã sửa thêm 2026-11-22 — Real-time cùng lỗi cộng double:** `smplatform.processing.common.rules.exact_sum` (decimal(38,18) rồi về double). Áp dụng cho:

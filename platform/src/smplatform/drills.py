@@ -261,16 +261,21 @@ class Bench:
     db: Path
     speed: float
     cores: int
+    # None ⇒ cả lịch sử của DB (DD12): simulator đặt head ở cuối ngay, poller kéo hết một lượt
+    window_blocks: int | None = WINDOW
+    max_offsets: int = 500
     window: Window = field(init=False)
 
     def __post_init__(self) -> None:
         conn = sqlite3.connect(self.db)
-        (hi,) = conn.execute("select max(block_number) from transfers").fetchone()
+        lo, hi = conn.execute(
+            "select min(block_number), max(block_number) from transfers"
+        ).fetchone()
         self.seeds = sorted(
             r[0].lower() for r in conn.execute("select address from seed_addresses")
         )
         conn.close()
-        self.window = Window(hi - WINDOW + 1, hi)
+        self.window = Window(lo if self.window_blocks is None else hi - self.window_blocks + 1, hi)
         self.procs: list[Proc] = []
 
     # ---- tiến trình -------------------------------------------------------
@@ -283,7 +288,7 @@ class Bench:
         env = base_env() | {
             "SIM_DB_PATH": str(self.db),
             "SIM_SPEED": str(self.speed),
-            "SIM_START_AT": str(self.window.lo),
+            "SIM_START_AT": "max" if self.window_blocks is None else str(self.window.lo),
             "SIM_SEED_FILE": str(REPO / "config" / "seed_addresses.yaml"),
         }
         p = self._proc("simulator", [sys.executable, "-m", "simulator.server"], env, lane).start()
@@ -315,7 +320,7 @@ class Bench:
                 "CHECKPOINT_ROOT": str(root / "checkpoints"),
                 "SHUFFLE_PARTITIONS": str(self.cores),
                 "AVAILABLE_NOW": "1",
-                "MAX_OFFSETS_PER_TRIGGER": "500",
+                "MAX_OFFSETS_PER_TRIGGER": str(self.max_offsets),
                 "METRICS_PORT": "9109",
                 "STREAM_METRICS_PORT": "9109",
             }
@@ -530,7 +535,7 @@ class Drills:
         self.b = bench
         self.baseline: dict[str, Any] | None = None
 
-    def load_kafka(self, lane: str, kill_at: float | None) -> dict[str, Any]:
+    def load_kafka(self, lane: str, kill_at: float | None, expect: bool = True) -> dict[str, Any]:
         """Simulator + poller nạp cửa sổ vào Kafka; ``kill_at`` ∈ (0,1) ⇒ ``kill -9`` poller."""
         reset_source()
         b = self.b
@@ -554,10 +559,10 @@ class Drills:
             poller = b.poller(lane)
             info["restart_s"] = round(time.monotonic() - t0, 2)
         info["catch_up_s"] = round(
-            wait_for(lambda: b.poller_caught_up(poller), "poller bắt kịp head", 1800, 2), 1
+            wait_for(lambda: b.poller_caught_up(poller), "poller bắt kịp head", 7200, 2), 1
         )
         poller.stop()
-        info["expected"] = b.expected_keys()
+        info["expected"] = b.expected_keys() if expect else set()
         sim.stop()
         return info
 
@@ -575,7 +580,7 @@ class Drills:
             p.kill9()
         t_recover = time.monotonic()
         p = self.b.stream(lane)
-        code = p.wait(3600)
+        code = p.wait(4 * 3600)
         self.b.procs.remove(p)
         log(f"stream {lane} thoát {code} sau {time.monotonic() - t_total:.0f}s")
         return code, time.monotonic() - t_recover
@@ -708,6 +713,18 @@ def topic_config(add: str, delete: str | None = None, topic: str = "transfers.v1
     )  # fmt: skip
 
 
+def kafka_topic_size(topic: str = "transfers.v1") -> int:
+    from confluent_kafka import Consumer, TopicPartition
+
+    c = Consumer({"bootstrap.servers": KAFKA, "group.id": f"drill-{time.time_ns()}"})
+    try:
+        parts = c.list_topics(topic, timeout=10).topics[topic].partitions
+        wm = [c.get_watermark_offsets(TopicPartition(topic, p), timeout=10) for p in parts]
+        return sum(hi - lo for lo, hi in wm)
+    finally:
+        c.close()
+
+
 def _log_start_moved(topic: str) -> bool:
     """Kafka đã xoá ít nhất một segment (log-start offset > 0 ở một partition)."""
     from confluent_kafka import Consumer, TopicPartition
@@ -770,6 +787,8 @@ def main(argv: list[str] | None = None) -> int:
     fp = sub.add_parser("fingerprint-lake", help="(nội bộ) dấu vân tay các bảng Delta")
     fp.add_argument("lake")
     fp.add_argument("--out", type=Path, required=True)
+    seed.add_argument("--full", action="store_true", help="cả lịch sử DB thay vì 6000 block cuối")
+    seed.add_argument("--max-offsets", type=int, default=500, help="MAX_OFFSETS_PER_TRIGGER")
     for p in (seed,):
         p.add_argument("--work", type=Path, default=Path.home() / ".cache/smart-money/drills")
         p.add_argument("--db", type=Path, default=REPO / "simulator.db")
@@ -783,14 +802,26 @@ def main(argv: list[str] | None = None) -> int:
 
     args.work.mkdir(parents=True, exist_ok=True)
     compose_up()
-    bench = Bench(args.work, args.db.resolve(), args.speed, args.cores)
+    full = args.cmd == "seed" and args.full
+    bench = Bench(
+        args.work,
+        args.db.resolve(),
+        args.speed,
+        args.cores,
+        window_blocks=None if full else WINDOW,
+        max_offsets=args.max_offsets if args.cmd == "seed" else 500,
+    )
     log(f"cửa sổ {bench.window.lo}–{bench.window.hi}, {len(bench.seeds)} ví seed")
     drills = Drills(bench)
     if args.cmd == "seed":
         try:
-            drills.load_kafka("seed", kill_at=None)
-            drills.fresh_lane("rt-seed")
-            code, _ = drills.run_stream("rt-seed", [])
+            lane = "rt-full" if full else "rt-seed"
+            info = drills.load_kafka(f"{lane}-load", kill_at=None, expect=False)
+            size = kafka_topic_size()
+            log(f"seed: poller nạp xong sau {info['catch_up_s']}s, Kafka {size} bản ghi")
+            drills.fresh_lane(lane)
+            code, seconds = drills.run_stream(lane, [])
+            log(f"seed: stream xử lý xong sau {seconds:.0f}s")
         finally:
             bench.stop_all()
         alerts = fingerprint_cassandra()["alerts"]["rows"]

@@ -222,14 +222,21 @@ def data_api(lane: Lane, db_path: str, faults: dict) -> Iterator[None]:
 # ---------------------------------------------------------------- bước batch
 
 
-def ingest(lane: Lane, name: str, window: tuple[int, int], **kw):
+def ingest(
+    lane: Lane,
+    name: str,
+    window: tuple[int, int],
+    range_blocks: int = 500,
+    page_limit: int = 100,  # nhiều trang/dải ⇒ kill rơi giữa một dải đang leased
+    **kw,
+):
     args = [
         "--api-base-url", PROXY_URL,
         "--raw-uri", lane.path("raw"),
         "--start-block", str(window[0]),
-        "--range-blocks", "500",
+        "--range-blocks", str(range_blocks),
         "--lease-seconds", str(LEASE_S),
-        "--page-limit", "100",  # nhiều trang/dải ⇒ kill rơi giữa một dải đang leased
+        "--page-limit", str(page_limit),
         "--confirmations", "0",
         "--once",
     ]  # fmt: skip
@@ -273,6 +280,22 @@ def verify(lane: Lane, paths, postgres: bool = True) -> list[CheckResult]:
     offline.run_job(lane, "verify", "smbatch.verify", args, env_extra=job_env())
     rows = json.loads(report.read_text(encoding="utf-8"))
     return [CheckResult(r["invariant"], r["name"], r["status"], r.get("detail", {})) for r in rows]
+
+
+def parity(lane: Lane, paths, realtime_lake: str) -> CheckResult:
+    report = lane.root / "parity.json"
+    args = [
+        "parity",
+        "--bronze-uri", paths.bronze,
+        "--silver-uri", paths.silver,
+        "--quarantine-uri", paths.quarantine,
+        "--gold-uri", paths.gold,
+        "--realtime-lake", realtime_lake,
+        "--report", str(report),
+    ]  # fmt: skip
+    offline.run_job(lane, "parity", "smbatch.verify", args, env_extra=job_env())
+    r = json.loads(report.read_text(encoding="utf-8"))
+    return CheckResult(r["invariant"], r["name"], r["status"], r.get("detail", {}))
 
 
 def wait_until(pred: Callable[[], bool], timeout: float) -> bool:
@@ -461,11 +484,76 @@ class Bench:
         return dd3, dd9
 
 
+def dd12(bench: Bench, realtime_lake: Path) -> DrillResult:
+    """Một chu kỳ đầy đủ trên cả lịch sử DB, không tiêm lỗi: I1–I5 + D2 parity."""
+    r = DrillResult("DD12", "chu kỳ đầy đủ trên dữ liệu thật: verify check + parity (D2)")
+    if not (realtime_lake / "gold" / "alerts").exists():
+        raise RuntimeError(
+            f"chưa có lake Real-time ở {realtime_lake} — chạy smplatform.drills seed --full"
+        )
+    lane = bench.lane("dd12")
+    reset_database()
+    reset_final()
+    provisional = cassandra_rows("alerts")
+    offline.write_prices(lane)
+    window = bench.window
+    rto = 0.0
+    with data_api(lane, bench.db_path, {}):
+        code, seconds = ingest(
+            lane, "ingest", window, range_blocks=5000, page_limit=5000, timeout=7200
+        )
+        rto += seconds
+        r.require(f"ingest thoát 0 ({code})", code == 0)
+    steps = (
+        ("bronze", lambda: bronze(lane, "bronze", timeout=7200)),
+        ("silver", lambda: offline.silver(lane, env_extra=job_env(), timeout=7200)),
+        ("gold", lambda: offline.gold(lane, env_extra=job_env(), timeout=7200)),
+        ("publish", lambda: publish(lane, "publish", timeout=3600)),
+        ("finalize", lambda: finalize(lane, lane.lake.gold, lane.lake.silver)),
+    )
+    for name, fn in steps:
+        code, seconds = fn()
+        rto += seconds
+        r.notes.append(f"{name} {seconds:.0f}s")
+        r.require(f"{name} thoát 0 ({code})", code == 0)
+        if code != 0:
+            return r
+    r.rto_s = round(rto, 1)
+    rows = {
+        "bronze": offline.count_rows(lane.lake.bronze),
+        "silver": offline.count_rows(lane.lake.silver),
+        "alerts": offline.count_rows(lane.lake.gold_table("alerts")),
+    }
+    r.notes.append(
+        f"blocks {window[0]}–{window[1]}: bronze {rows['bronze']}, silver {rows['silver']}, "
+        f"quarantine {offline.quarantine_reasons(lane)}, alert batch {rows['alerts']}, "
+        f"alert Real-time {len(provisional)}"
+    )
+    r.checks = [c for c in verify(lane, lane.lake) if c.invariant in ("I1", "I2", "I4", "I5")]
+    d2 = parity(lane, lane.lake, str(realtime_lake))
+    r.checks.append(d2)
+    r.notes.append(
+        "parity: "
+        + json.dumps(
+            {k: v for k, v in d2.detail.items() if not isinstance(v, list)}, ensure_ascii=False
+        )
+    )
+    r.require("I1/I2/I4/I5/D2 đã chạy (không SKIP)", all(c.status != SKIP for c in r.checks))
+    r.notes.append("RTO = thời gian cả chu kỳ ingest → finalize")
+    return r
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m smbatch.drills_docker")
     sub = ap.add_subparsers(dest="cmd", required=True)
     run = sub.add_parser("run", help="drill chu kỳ batch trên Postgres + Cassandra")
-    run.add_argument("drills", nargs="+", choices=["DD8-I5", "DD3-PG", "DD9"])
+    run.add_argument("drills", nargs="+", choices=["DD8-I5", "DD3-PG", "DD9", "DD12"])
+    run.add_argument(
+        "--realtime-lake",
+        type=Path,
+        default=REPO / "data" / "drills" / "rt-full-lake",
+        help="DD12: bản sao lake Real-time (silver/transfers + gold/alerts) của seed --full",
+    )
     run.add_argument("--work", type=Path, default=REPO / "data" / "drills")
     run.add_argument("--db", default=str(REPO / "simulator.db"))
     run.add_argument("--from-block", type=int, default=DEFAULT_WINDOW[0])
@@ -490,6 +578,14 @@ def main(argv: list[str] | None = None) -> int:
         attempt("DD8-I5", lambda: [bench.dd8_i5()])
     if {"DD3-PG", "DD9"} & set(args.drills):
         attempt("DD3-PG", lambda: [r for r in bench.cycle() if r.drill in args.drills])
+    if "DD12" in args.drills:
+        conn = sqlite3.connect(args.db)
+        lo, hi = conn.execute(
+            "SELECT min(block_number), max(block_number) FROM transfers"
+        ).fetchone()
+        conn.close()
+        full = Bench(args.work, args.db, (int(lo), int(hi)))
+        attempt("DD12", lambda: [dd12(full, args.realtime_lake)])
 
     report = args.work / f"report-docker-{datetime.now():%Y%m%d-%H%M%S}.json"
     report.write_text(

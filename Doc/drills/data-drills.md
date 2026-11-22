@@ -59,7 +59,7 @@ bảng gold với làn `baseline` chạy sạch. Báo cáo JSON đầy đủ: `d
 | DD9 | Block Real-time đã thấy biến mất ở bản chốt (`drop_blocks` trên `/v3`) | I4: `retracted` | **Docker** (`smbatch.drills_docker`) |
 | DD10 | Ghi đè nhầm gold, rồi xoá thư mục một bảng gold | I6, I3 | **offline** |
 | DD11 | Cùng cửa sổ, cắt dải 250/1000/2000 block, trang 200/1000/5000, micro-batch 2/4/tất cả | I3 identical | **offline** |
-| DD12 | Đối chiếu Lambda sau một chu kỳ đầy đủ | I5, D2 parity | Docker |
+| DD12 | Đối chiếu Lambda sau một chu kỳ đầy đủ trên dữ liệu thật | I1–I5, D2 parity | **Docker** (`smplatform.drills seed --full` + `smbatch.drills_docker`) |
 
 ## Drill Real-time trên Docker (`smplatform.drills`)
 
@@ -138,11 +138,33 @@ trễ 300 ms/request) → `batch_ingest_cli` → `bronze_loader_cli` → `silver
 | DD3-PG | PASS | ingest bị giết khi 3 dải done + 1 leased ⇒ dải đó làm lại sau lease; bronze_loader bị giết sau khi ghi bronze, `bronze_loads` = 0 ⇒ chạy lại nạp lần hai (bronze 4058 dòng, ingest 3584 — mọi dòng có mặt ở silver 3562 + quarantine 22); publish bị giết ⇒ Postgres `alerts`/`gold_publish` = 0/0, chạy lại ⇒ 2/1. `verify check`: I1 (`range_coverage` 12 dải liền, `ingest_vs_bronze`, `bronze_accounted`), I2 (silver + 3 bảng gold), I4, I5 PASS | 206 s (chạy lại ingest → publish) |
 | DD9 | PASS | giấu block 26181892 (alert CRITICAL Real-time đã thấy) trên `/v3` ⇒ tx không có trong silver; `alerts_final`: alert đó `retracted` / `source_missing`, hai alert còn lại `final`; I4 (không hạ cấp, khớp gold) PASS | — |
 
-## Còn lại
+## DD12 — chu kỳ đầy đủ trên dữ liệu thật
 
-- **DD12:** một chu kỳ đầy đủ trên dữ liệu thật (lần chạy dữ liệu thật duy nhất, xem
-  `tasks/fault-tolerance-plan.md`): `verify check` I5 + `verify parity` — phân loại khoảng cách số
-  alert hai luồng theo nguyên nhân đã biết.
+Lần chạy dữ liệu thật duy nhất: cả `simulator.db` (block 25706193–26182249, 2026-08-07 → 2026-10-13,
+806.534 transfer), không tiêm lỗi.
+
+```bash
+# Real-time (WSL): simulator đặt head ở cuối, poller kéo cả lịch sử một lượt, stream AVAILABLE_NOW
+DRIVER_MEMORY=3g python -m smplatform.drills seed --full --max-offsets 50000 --cores 3 \
+    --db ~/.cache/smart-money/drills/simulator.db
+# copy lake Real-time (silver/transfers + gold/alerts) sang data/drills/rt-full-lake (cho parity)
+# Batching (Windows): ingest → bronze → silver → gold → publish → finalize → verify check + parity
+python -m smbatch.drills_docker run DD12
+```
+
+| Bước | Kết quả |
+|---|---|
+| Real-time | poller nạp 808.584 bản ghi + 1.610 DLQ trong 58 s; stream 235 s ⇒ silver 804.916, **2 alert** |
+| Batching | 96 dải ingest; bronze 806.534 = silver 805.150 + quarantine 1.384 (1.184 `amount_must_be_positive`, 200 `token_address_mismatch`); **1.272 alert**; cả chu kỳ 615 s (silver 347 s, gold 188 s) |
+| `verify check` | I1 (`range_coverage` 96 dải liền, `ingest_vs_bronze`, `bronze_accounted`), I2 (silver + 3 bảng gold), I4 (`served_matches_gold`, 1.272 alert, không hạ cấp), I5 (`converged`) — tất cả PASS |
+| `verify parity` (D2) | PASS: 2 alert khớp; **1.270 alert chỉ có ở Batching, đều thuộc nguyên nhân `deposit_label`**; 0 `unexplained` |
+
+**Giải thích khoảng cách 2 ↔ 1.272:** gần như mọi alert của Batching có đích là ví deposit *suy ra*
+(ví chuyển tiếp vào sàn), không nằm trong nhãn chung (seed + nhãn tay). Batching suy ra ví deposit
+as-of trong gold (≥ N lần chuyển tiếp trong T giờ); Real-time dùng heuristic khác (tỉ lệ chuyển vào
+một sàn) và nhãn đó do job `wallets` tạo, trễ một chu kỳ — lượt chạy này không có nhãn deposit cho
+Real-time. Đây là khác biệt thiết kế Lambda đã ghi trong `smbatch.verify.parity`, không phải mất dữ
+liệu: `finalize` chốt cả 1.272 alert vào `alerts_final` nên dashboard hiện đủ (I5).
 
 ## Kết quả offline (2026-11-22)
 
