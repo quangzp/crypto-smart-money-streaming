@@ -205,3 +205,26 @@ def test_reconcile_alerts(spark, tmp_path, labels):
 
     out = spark.read.format("delta").load(alerts_path).collect()
     assert len(out) == 1 and out[0].value_usd == 5_000_000.0
+
+
+def test_flow_sums_do_not_depend_on_row_order(spark, labels):
+    """I3 (GĐ6): cộng double theo thứ tự khác (lô / file khác) lệch chữ số cuối. Tổng decimal ⇒
+    metric gold (giờ, ngày, whale ratio) bằng nhau từng bit dù dữ liệu đến theo thứ tự nào."""
+    import random
+
+    rng = random.Random(3)
+    items = [
+        (n, 0, WINTERMUTE if n % 2 else RETAIL, BINANCE_HOT, rng.uniform(0, 1e4) / 7, 0.0,
+         T0 + n * 30, n)
+        for n in range(300)
+    ]  # fmt: skip
+    shuffled = items[:]
+    rng.shuffle(shuffled)
+
+    def metrics(data, parts):
+        enriched = enrich(rows(spark, data).repartition(parts), labels)
+        hourly, daily = gold.flows(enriched)
+        out = hourly.unionByName(daily).unionByName(gold.whale_ratio(enriched))
+        return sorted(tuple(r) for r in out.collect())
+
+    assert metrics(items, 1) == metrics(shuffled, 7)

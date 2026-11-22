@@ -6,7 +6,7 @@ from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
 from smplatform.processing.common.io import table_exists
-from smplatform.processing.common.rules import alert_rule, flow_legs, severity
+from smplatform.processing.common.rules import alert_rule, exact_sum, flow_legs, severity
 
 KEY = ["tx_hash", "log_index"]
 POINT_KEY = "t.metric = s.metric AND t.entity = s.entity AND t.ts = s.ts"
@@ -35,10 +35,10 @@ def new_rows(spark: SparkSession, batch: DataFrame, silver_path: str) -> DataFra
 def flows(enriched: DataFrame) -> tuple[DataFrame, DataFrame]:
     legs = flow_legs(enriched)
     hourly = legs.groupBy("metric", "entity", F.date_trunc("hour", "ts").alias("ts")).agg(
-        F.sum("v").alias("value")
+        exact_sum(F.col("v")).alias("value")
     )
     daily = legs.groupBy("metric", "entity", F.date_trunc("day", "ts").alias("ts")).agg(
-        F.sum("v").alias("value")
+        exact_sum(F.col("v")).alias("value")
     )
     return hourly, daily
 
@@ -53,7 +53,11 @@ def whale_ratio(enriched: DataFrame) -> DataFrame:
     return (
         inflow.withColumn("rn", F.row_number().over(w))
         .groupBy("entity", "ts")
-        .agg((F.sum(F.when(F.col("rn") <= 10, F.col("v"))) / F.sum("v")).alias("value"))
+        .agg(
+            (exact_sum(F.when(F.col("rn") <= 10, F.col("v"))) / exact_sum(F.col("v"))).alias(
+                "value"
+            )
+        )
         .select(F.lit("exchange_whale_ratio").alias("metric"), "entity", "ts", "value")
     )
 
@@ -212,7 +216,7 @@ def reconcile_alerts(
 def dump_totals(alerts: DataFrame) -> DataFrame:
     return (
         alerts.groupBy(F.col("from_entity").alias("entity"))
-        .agg(F.count("*").alias("alerts"), F.sum("value_usd").alias("value_usd"))
+        .agg(F.count("*").alias("alerts"), exact_sum(F.col("value_usd")).alias("value_usd"))
         .withColumn("updated_at", F.current_timestamp())
     )
 

@@ -19,7 +19,7 @@ from smplatform.processing.common.io import (
     write_cassandra,
 )
 from smplatform.processing.common.labels import enrich, labels_with_deposits
-from smplatform.processing.common.rules import flow_legs
+from smplatform.processing.common.rules import exact_sum, flow_legs
 from smplatform.processing.common.schemas import MARKET_SCHEMA, parse_transfers
 from smplatform.processing.common.settings import (
     BRONZE,
@@ -108,7 +108,7 @@ def netflow_10m(
         )
         .where(F.col("metric") == "exchange_netflow")
         .groupBy(F.window("ts", "10 minutes", "1 minute"), "entity")
-        .agg(F.sum("v").alias("value"))
+        .agg(exact_sum(F.col("v")).alias("value"))
         .select(
             F.lit("exchange_netflow_10m").alias("metric"),
             "entity",

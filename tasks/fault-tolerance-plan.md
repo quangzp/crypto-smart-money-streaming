@@ -296,7 +296,16 @@ Test: `simulator/tests/test_faultproxy.py` (chuyển tiếp nguyên vẹn, lỗi
 - Drill hạ tầng 01, 07, 09, 10 kèm verify.
 - Một lần chạy dữ liệu thật kèm `verify parity`.
 - Các bước ở `Doc/drills/data-drills.md`.
-- Luồng Real-time (`smplatform`) cũng cộng netflow bằng double. D2 so với dung sai 0,5% nên không ảnh hưởng parity; nhưng I3 của gold Real-time chưa được drill kiểm.
+- I3 của gold Real-time chưa được drill kiểm trên stack thật (DD2).
+
+**Đã sửa thêm 2026-11-22 — Real-time cùng lỗi cộng double:** `smplatform.processing.common.rules.exact_sum` (decimal(38,18) rồi về double). Áp dụng cho:
+- metric giờ/ngày (`gold.flows`), `whale_ratio`, `dump_totals`;
+- netflow 10 phút trên luồng (`pipeline.netflow_10m`);
+- ngưỡng suy ra địa chỉ deposit (`labels.infer_deposits`).
+
+Test `test_gold_spark.py::test_flow_sums_do_not_depend_on_row_order` FAIL trên code cũ, PASS trên code mới. `reserve` (tổng cộng dồn theo `ts`, thứ tự cố định) và phân tích ví ở `processing/batch/` không đổi.
+
+**Khi deploy:** buffer tổng của query `netflow_10m` đổi kiểu (double → decimal) ⇒ state cũ không đọc được. Phải xoá checkpoint `<CHECKPOINTS>/stream/netflow_10m` (hoặc chạy `REBUILD=1`). Query đọc lại Kafka từ `earliest` trong retention; điểm netflow ghi vào Cassandra `metric_points` (upsert theo khoá) nên chạy lại không trùng.
 
 ## 5. Thứ tự
 

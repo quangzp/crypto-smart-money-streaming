@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
+from pyspark.sql.types import DecimalType
 
 from smplatform.core.flows import (
     ALERT_THRESHOLD_USD,
@@ -9,6 +10,16 @@ from smplatform.core.flows import (
     CRITICAL_USD,
     EXCHANGE_TYPES,
 )
+
+# Tổng tiền cộng bằng decimal rồi mới về double: cộng double phụ thuộc thứ tự (chia file / lô) ⇒
+# hai lần chạy cùng dữ liệu lệch chữ số cuối, vi phạm I3 (drill DD3 của Batching bắt được; luồng
+# Real-time cùng lỗi). Decimal(38, 18) cộng chính xác ⇒ không phụ thuộc thứ tự.
+SUM_TYPE = DecimalType(38, 18)
+
+
+def exact_sum(col: Column) -> Column:
+    """``sum`` tất định, trả double; chỉ toàn null ⇒ null (như ``F.sum``)."""
+    return F.sum(col.cast(SUM_TYPE)).cast("double")
 
 
 def is_internal() -> Column:
