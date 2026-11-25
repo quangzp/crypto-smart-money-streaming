@@ -8,8 +8,9 @@ from smplatform.core.transfer import TOKEN_CONTRACTS
 from smplatform.infra.resilience import CircuitBreaker, CircuitOpenError
 from smplatform.ingestion.adapters.cursor_store import MemoryCursorStore
 from smplatform.ingestion.adapters.data_api import DataApiClient
+from smplatform.ingestion.adapters.membership import RedisMembership
 from smplatform.ingestion.adapters.sink import MemorySink
-from smplatform.ingestion.poller import Poller, PollerConfig, in_shard
+from smplatform.ingestion.poller import Metrics, Poller, PollerConfig, in_shard
 
 TX = "0x" + "ab" * 32
 
@@ -118,3 +119,78 @@ def test_circuit_breaker_opens_then_half_opens():
         cb.call(lambda: 1)
     now["t"] = 11
     assert cb.state == "half_open" and cb.call(lambda: 1) == 1 and cb.state == "closed"
+
+
+class FakeRedis:
+    def __init__(self) -> None:
+        self.keys: dict[str, str] = {}
+
+    def set(self, key: str, value: str, ex: int | None = None) -> None:
+        self.keys[key] = value
+
+    def delete(self, key: str) -> None:
+        self.keys.pop(key, None)
+
+    def scan_iter(self, match: str):
+        prefix = match.rstrip("*")
+        return [k for k in list(self.keys) if k.startswith(prefix)]
+
+
+class NoMetrics(Metrics):
+    def __init__(self) -> None:
+        self.records = self.lag = self.errors = self.cycle = None
+
+
+def _pollers(redis: FakeRedis, names: list[str], addrs: list[str]) -> list[Poller]:
+    cfg = PollerConfig(addresses=addrs)
+    return [
+        Poller(
+            cfg,
+            None,
+            None,
+            MemoryCursorStore(),
+            None,
+            NoMetrics(),
+            membership=RedisMembership(n, 30, redis),
+        )
+        for n in names
+    ]
+
+
+def _owners(pollers: list[Poller], addrs: list[str]) -> list[int]:
+    return [sum(a in p.addresses for p in pollers) for a in addrs]
+
+
+def test_pollers_reshard_when_scaling_up_and_down():
+    addrs = [f"0x{i:040x}" for i in range(200)]
+    redis = FakeRedis()
+    pollers = _pollers(redis, ["poller-0", "poller-1"], addrs)
+    for p in pollers:
+        p.refresh_shard()
+    assert _owners(pollers, addrs) == [1] * 200
+
+    pollers += _pollers(redis, ["poller-2"], addrs)
+    for p in pollers:
+        p.refresh_shard()
+    assert {p.shard for p in pollers} == {(0, 3), (1, 3), (2, 3)}
+    assert _owners(pollers, addrs) == [1] * 200
+
+    pollers[1].membership.leave()
+    survivors = [pollers[0], pollers[2]]
+    for p in survivors:
+        p.refresh_shard()
+    assert _owners(survivors, addrs) == [1] * 200
+
+
+def test_poller_keeps_shard_when_membership_store_fails():
+    addrs = [f"0x{i:040x}" for i in range(50)]
+    redis = FakeRedis()
+    poller = _pollers(redis, ["poller-0"], addrs)[0]
+    assert poller.shard == (0, 1) and len(poller.addresses) == 50
+
+    def broken():
+        raise ConnectionError("redis down")
+
+    poller.membership.shard = broken
+    assert poller.refresh_shard() is False
+    assert poller.shard == (0, 1) and len(poller.addresses) == 50

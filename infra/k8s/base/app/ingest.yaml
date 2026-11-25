@@ -16,7 +16,6 @@ metadata:
   labels: { app.kubernetes.io/name: poller }
 spec:
   serviceName: poller
-  replicas: 2
   podManagementPolicy: Parallel
   selector:
     matchLabels: { app.kubernetes.io/name: poller }
@@ -33,7 +32,6 @@ spec:
           image: smart-money/platform
           command: ["python", "-m", "smplatform.ingestion.poller"]
           env:
-            - { name: SHARD_COUNT, value: "2" }
             - { name: DATA_API_URL, value: "http://simulator:8000" }
             - { name: KAFKA_BOOTSTRAP, value: "kafka:9092" }
             - { name: REDIS_SENTINEL, value: "redis:26379" }
@@ -92,3 +90,33 @@ spec:
     matchLabels: { app.kubernetes.io/name: poller }
   podMetricsEndpoints:
     - { port: metrics, interval: 15s }
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: poller
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: StatefulSet, name: poller }
+  minReplicaCount: 2
+  maxReplicaCount: 6
+  pollingInterval: 30
+  cooldownPeriod: 300
+  fallback:
+    failureThreshold: 3
+    replicas: 2
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 60
+          policies: [{ type: Pods, value: 2, periodSeconds: 60 }]
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+        query: max(poller_lag_blocks{namespace="smart-money"})
+        threshold: "100"
+        activationThreshold: "0"

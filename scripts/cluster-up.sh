@@ -43,12 +43,14 @@ helm repo add grafana https://grafana.github.io/helm-charts --force-update >/dev
 helm repo add spark-operator https://kubeflow.github.io/spark-operator --force-update >/dev/null
 helm repo add apache-airflow https://airflow.apache.org --force-update >/dev/null
 helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ --force-update >/dev/null
+helm repo add kedacore https://kedacore.github.io/charts --force-update >/dev/null
 helm repo update >/dev/null
 
 step "2. monitoring (Prometheus Operator CRD trước)"
 [ "$ENV_NAME" = "staging" ] && helm_up metrics-server metrics-server/metrics-server "$CHART_METRICS_SERVER" kube-system metrics-server
 helm_up kube-prometheus-stack prometheus-community/kube-prometheus-stack "$CHART_KUBE_PROMETHEUS_STACK" "$MON_NS" kube-prometheus-stack \
     --wait --timeout 10m
+helm_up keda kedacore/keda "$CHART_KEDA" keda keda --wait --timeout 5m
 
 step "3. kho dữ liệu + spark-operator + log"
 helm_up kafka bitnami/kafka "$CHART_KAFKA" "$NS" kafka

@@ -26,6 +26,18 @@ variable "data_machine_type" {
   default     = "e2-standard-4"
 }
 
+variable "data_nodes_per_zone" {
+  description = "Số node pool dữ liệu MỖI zone. Pool rải 3 zone nên tổng node = 3 × giá trị này."
+  type        = number
+  default     = 1
+}
+
+variable "data_max_nodes_per_zone" {
+  description = "Trần autoscale của pool dữ liệu MỖI zone. Lớn hơn data_nodes_per_zone thì Cluster Autoscaler tự thêm node khi pod Pending."
+  type        = number
+  default     = 2
+}
+
 variable "data_disk_gb" {
   description = "Boot disk mỗi node (image + log). PV dữ liệu là PD riêng."
   type        = number

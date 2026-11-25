@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import os
+import signal
+import sys
 import time
 import zlib
 from collections.abc import Iterable
@@ -16,8 +18,9 @@ from smplatform.infra.config import load_registry
 from smplatform.infra.resilience import CircuitOpenError
 from smplatform.ingestion.adapters.cursor_store import MemoryCursorStore, RedisCursorStore
 from smplatform.ingestion.adapters.data_api import DataApiClient
+from smplatform.ingestion.adapters.membership import RedisMembership, StaticMembership
 from smplatform.ingestion.adapters.sink import KafkaSink
-from smplatform.ingestion.ports import CursorStore, Sink
+from smplatform.ingestion.ports import CursorStore, ShardMembership, Sink
 
 log = logging.getLogger("poller")
 
@@ -75,6 +78,7 @@ class Poller:
         cursors: CursorStore,
         prices: PriceBook,
         metrics: Metrics | None = None,
+        membership: ShardMembership | None = None,
     ) -> None:
         self.cfg = cfg
         self.api = api
@@ -82,7 +86,24 @@ class Poller:
         self.cursors = cursors
         self.prices = prices
         self.metrics = metrics or Metrics()
-        self.addresses = [a for a in cfg.addresses if in_shard(a, cfg.shard_index, cfg.shard_count)]
+        self.membership = membership or StaticMembership(cfg.shard_index, cfg.shard_count)
+        self.shard = (0, 0)
+        self.addresses: list[str] = []
+        self.refresh_shard()
+
+    def refresh_shard(self) -> bool:
+        try:
+            shard = self.membership.shard()
+        except Exception as exc:
+            log.warning("không lấy được danh sách poller, giữ shard %s: %s", self.shard, exc)
+            return False
+        if shard == self.shard:
+            return False
+        self.shard = shard
+        index, count = shard
+        self.addresses = [a for a in self.cfg.addresses if in_shard(a, index, count)]
+        log.info("shard %d/%d: %d ví", index, count, len(self.addresses))
+        return True
 
     def poll_address(self, address: str, head: int) -> tuple[int, int]:
         cursor = self.cursors.get(address)
@@ -116,6 +137,7 @@ class Poller:
 
     def run_once(self) -> dict:
         started = time.monotonic()
+        self.refresh_shard()
         head = self.api.head()
         totals = {"valid": 0, "rejected": 0, "failed_addresses": 0}
         for address in self.addresses:
@@ -138,16 +160,16 @@ class Poller:
         return totals
 
     def run_forever(self) -> None:
-        log.info(
-            "shard %d/%d: %d ví", self.cfg.shard_index, self.cfg.shard_count, len(self.addresses)
-        )
-        while True:
-            try:
-                totals = self.run_once()
-                log.info("vòng poll: %s", totals)
-            except Exception as exc:
-                log.exception("vòng poll thất bại: %s", exc)
-            time.sleep(self.cfg.interval_s)
+        try:
+            while True:
+                try:
+                    totals = self.run_once()
+                    log.info("vòng poll: %s", totals)
+                except Exception as exc:
+                    log.exception("vòng poll thất bại: %s", exc)
+                time.sleep(self.cfg.interval_s)
+        finally:
+            self.membership.leave()
 
 
 def build_price_book(lookback_days: int = 400) -> PriceBook:
@@ -164,12 +186,19 @@ def main(argv: Iterable[str] | None = None) -> None:
     from smplatform.infra.redis import configured
 
     cursors: CursorStore = RedisCursorStore(cfg.redis_url) if configured() else MemoryCursorStore()
+    membership: ShardMembership = StaticMembership(cfg.shard_index, cfg.shard_count)
+    if configured() and not os.environ.get("SHARD_COUNT"):
+        member_id = os.environ.get("HOSTNAME") or f"poller-{os.getpid()}"
+        ttl = max(30, int(cfg.interval_s * 3))
+        membership = RedisMembership(member_id, ttl)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     Poller(
         cfg,
         DataApiClient(cfg.data_api_url),
         KafkaSink(cfg.kafka_bootstrap),
         cursors,
         build_price_book(),
+        membership=membership,
     ).run_forever()
 
 

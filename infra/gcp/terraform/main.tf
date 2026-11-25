@@ -92,7 +92,15 @@ resource "google_container_node_pool" "data" {
   cluster        = google_container_cluster.main.id
   location       = var.zones[0]
   node_locations = var.zones
-  node_count     = 1
+  node_count     = var.data_max_nodes_per_zone > var.data_nodes_per_zone ? null : var.data_nodes_per_zone
+
+  dynamic "autoscaling" {
+    for_each = var.data_max_nodes_per_zone > var.data_nodes_per_zone ? [1] : []
+    content {
+      min_node_count = var.data_nodes_per_zone
+      max_node_count = var.data_max_nodes_per_zone
+    }
+  }
 
   management {
     auto_repair  = true

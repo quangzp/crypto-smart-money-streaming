@@ -39,7 +39,7 @@ for q in json.load(sys.stdin).get("quotas", []):
         ok = "OK " if free >= need[m] else "THIẾU"
         print(f"    [{ok}] {m:<18} còn {free:>6.0f} / {lim:.0f} (cần ~{need[m]})")
 ' || warn "chưa đọc được quota (bật compute API: gcloud services enable compute.googleapis.com)"
-    info "CPUS cần: 3×4 (data) + 4×spot_max_nodes. Thiếu → data_machine_type=e2-standard-2 hoặc spot_pool_enabled=false"
+    info "CPUS cần: 3×4×data_max_nodes_per_zone (data, khi autoscale chạm trần) + 4×spot_max_nodes. Thiếu → data_machine_type=e2-standard-2 hoặc spot_pool_enabled=false"
     ;;
 state)
     BUCKET="gs://$PROJECT-tfstate"
@@ -71,13 +71,20 @@ deploy)
     ;;
 pause)
     step "dừng VM (dữ liệu nằm trên PD — vẫn tính tiền đĩa ~\$0.1/GB-tháng)"
+    "${G[@]}" container node-pools update data --cluster "$CLUSTER_NAME" --zone "$ZONE" \
+        --no-enable-autoscaling --quiet 2>/dev/null || true
     "${G[@]}" container clusters resize "$CLUSTER_NAME" --zone "$ZONE" --node-pool data --num-nodes 0 --quiet
     "${G[@]}" container node-pools update batch-spot --cluster "$CLUSTER_NAME" --zone "$ZONE" \
         --enable-autoscaling --min-nodes 0 --max-nodes 0 --quiet 2>/dev/null || true
     ;;
 resume)
-    step "bật lại 1 node/zone — pod StatefulSet gắn lại đúng PD trong zone cũ"
-    "${G[@]}" container clusters resize "$CLUSTER_NAME" --zone "$ZONE" --node-pool data --num-nodes 1 --quiet
+    step "bật lại node pool data (data_nodes_per_zone node/zone) — pod StatefulSet gắn lại đúng PD trong zone cũ"
+    "${G[@]}" container clusters resize "$CLUSTER_NAME" --zone "$ZONE" --node-pool data --num-nodes "$(tfvar data_nodes_per_zone 1)" --quiet
+    if [ "$(tfvar data_max_nodes_per_zone 2)" -gt "$(tfvar data_nodes_per_zone 1)" ]; then
+        "${G[@]}" container node-pools update data --cluster "$CLUSTER_NAME" --zone "$ZONE" \
+            --enable-autoscaling --min-nodes "$(tfvar data_nodes_per_zone 1)" \
+            --max-nodes "$(tfvar data_max_nodes_per_zone 2)" --quiet
+    fi
     "${G[@]}" container node-pools update batch-spot --cluster "$CLUSTER_NAME" --zone "$ZONE" \
         --enable-autoscaling --min-nodes 0 --max-nodes "$(tfvar spot_max_nodes 1)" --quiet 2>/dev/null || true
     ;;
