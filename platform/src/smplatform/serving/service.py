@@ -8,6 +8,7 @@ from smplatform.core.catalog import BY_ID, METRICS, MetricDef
 from smplatform.core.flows import DAY, HOUR
 from smplatform.core.labels import LabelRegistry
 from smplatform.core.signals import classify
+from smplatform.serving.lambda_view import RETRACTED
 from smplatform.serving.repositories.base import Repository
 
 RANGES = {
@@ -279,6 +280,8 @@ class MetricsService:
         items = self.repo.alerts(limit, before)
         top: dict[str, dict] = {}
         for a in self.repo.alerts(500):
+            if a.get("signal_state") == RETRACTED:  # batch đã rút lại ⇒ không tính
+                continue
             t = top.setdefault(
                 a["from_entity"], {"entity": a["from_entity"], "alerts": 0, "value_usd": 0.0}
             )
@@ -287,6 +290,7 @@ class MetricsService:
         return {
             "items": items,
             "top_entities": sorted(top.values(), key=lambda t: -t["value_usd"])[:10],
+            "finalized_through": self.repo.finalized_through(),
         }
 
     def wallet(self, address: str) -> dict:

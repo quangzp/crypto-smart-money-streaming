@@ -15,7 +15,7 @@ from smplatform.core.pricing import PriceBook
 from smplatform.core.quality import Rejected, to_transfer
 from smplatform.infra.clients.binance import BinanceClient, price_book_from_binance
 from smplatform.infra.config import load_registry
-from smplatform.infra.resilience import CircuitOpenError
+from smplatform.infra.resilience import CircuitOpenError, is_client_error
 from smplatform.ingestion.adapters.cursor_store import MemoryCursorStore, RedisCursorStore
 from smplatform.ingestion.adapters.data_api import DataApiClient
 from smplatform.ingestion.adapters.membership import RedisMembership, StaticMembership
@@ -45,6 +45,9 @@ class PollerConfig:
     page_limit: int = int(os.environ.get("PAGE_LIMIT", "1000"))
     interval_s: float = float(os.environ.get("POLL_INTERVAL_S", "5"))
     metrics_port: int = int(os.environ.get("METRICS_PORT", "9108"))
+    # ví bị nguồn trả 4xx: bỏ tạm, chờ tăng dần (giây) rồi thử lại — các ví khác vẫn chạy (D4)
+    skip_base_s: float = float(os.environ.get("ADDRESS_SKIP_BASE_S", "60"))
+    skip_max_s: float = float(os.environ.get("ADDRESS_SKIP_MAX_S", "3600"))
     addresses: list[str] = field(default_factory=list)
 
 
@@ -52,17 +55,36 @@ def in_shard(address: str, index: int, count: int) -> bool:
     return count <= 1 or zlib.crc32(address.encode()) % count == index
 
 
+_PROM: dict = {}
+
+
+def _prometheus() -> dict:
+    """Đăng ký metric Prometheus **một lần** mỗi tiến trình (tạo ``Poller`` thứ hai — test, chạy
+    lại — không bị lỗi trùng tên trong registry)."""
+    if not _PROM:
+        from prometheus_client import Counter, Gauge
+
+        _PROM.update(
+            records=Counter("poller_records_total", "Bản ghi đã xử lý", ["result"]),
+            lag=Gauge("poller_lag_blocks", "Khoảng cách head - cursor nhỏ nhất của shard"),
+            errors=Counter("poller_api_errors_total", "Lỗi gọi Data API", ["kind"]),
+            cycle=Gauge("poller_last_cycle_seconds", "Thời gian 1 vòng poll"),
+            skipped=Counter(
+                "poller_address_skipped_total", "Ví bị bỏ tạm vì nguồn trả 4xx", ["status"]
+            ),
+            skipping=Gauge("poller_addresses_skipping", "Số ví đang bị bỏ tạm"),
+        )
+    return _PROM
+
+
 class Metrics:
     def __init__(self) -> None:
         try:
-            from prometheus_client import Counter, Gauge
-
-            self.records = Counter("poller_records_total", "Bản ghi đã xử lý", ["result"])
-            self.lag = Gauge("poller_lag_blocks", "Khoảng cách head - cursor nhỏ nhất của shard")
-            self.errors = Counter("poller_api_errors_total", "Lỗi gọi Data API", ["kind"])
-            self.cycle = Gauge("poller_last_cycle_seconds", "Thời gian 1 vòng poll")
+            prom = _prometheus()
         except ImportError:  # pragma: no cover
-            self.records = self.lag = self.errors = self.cycle = None
+            prom = dict.fromkeys(("records", "lag", "errors", "cycle", "skipped", "skipping"))
+        self.records, self.lag, self.errors = prom["records"], prom["lag"], prom["errors"]
+        self.cycle, self.skipped, self.skipping = prom["cycle"], prom["skipped"], prom["skipping"]
 
     def inc(self, metric, label: str, n: int = 1) -> None:
         if metric is not None:
@@ -79,6 +101,7 @@ class Poller:
         prices: PriceBook,
         metrics: Metrics | None = None,
         membership: ShardMembership | None = None,
+        clock=time.monotonic,
     ) -> None:
         self.cfg = cfg
         self.api = api
@@ -86,6 +109,10 @@ class Poller:
         self.cursors = cursors
         self.prices = prices
         self.metrics = metrics or Metrics()
+        self._clock = clock
+        # ví → (số lần lỗi liên tiếp, thời điểm được thử lại). Cursor của ví KHÔNG tiến khi lỗi ⇒
+        # thử lại lấy đúng từ chỗ dừng, không mất bản ghi.
+        self.skipping: dict[str, tuple[int, float]] = {}
         self.membership = membership or StaticMembership(cfg.shard_index, cfg.shard_count)
         self.shard = (0, 0)
         self.addresses: list[str] = []
@@ -102,8 +129,20 @@ class Poller:
         self.shard = shard
         index, count = shard
         self.addresses = [a for a in self.cfg.addresses if in_shard(a, index, count)]
+        owned = set(self.addresses)
+        self.skipping = {a: s for a, s in self.skipping.items() if a in owned}
         log.info("shard %d/%d: %d ví", index, count, len(self.addresses))
         return True
+
+    def _skip(self, address: str, exc: httpx.HTTPStatusError) -> None:
+        failures = self.skipping.get(address, (0, 0.0))[0] + 1
+        wait = min(self.cfg.skip_base_s * 2 ** (failures - 1), self.cfg.skip_max_s)
+        self.skipping[address] = (failures, self._clock() + wait)
+        status = exc.response.status_code
+        self.metrics.inc(self.metrics.skipped, str(status))
+        log.warning(
+            "bỏ tạm ví %s %.0fs (HTTP %d, lần %d): %s", address, wait, status, failures, exc
+        )
 
     def poll_address(self, address: str, head: int) -> tuple[int, int]:
         cursor = self.cursors.get(address)
@@ -139,12 +178,24 @@ class Poller:
         started = time.monotonic()
         self.refresh_shard()
         head = self.api.head()
-        totals = {"valid": 0, "rejected": 0, "failed_addresses": 0}
+        totals = {"valid": 0, "rejected": 0, "failed_addresses": 0, "skipped_addresses": 0}
         for address in self.addresses:
+            if self.skipping.get(address, (0, 0.0))[1] > self._clock():
+                totals["skipped_addresses"] += 1
+                continue
             try:
                 ok, bad = self.poll_address(address, head)
                 totals["valid"] += ok
                 totals["rejected"] += bad
+                self.skipping.pop(address, None)
+            except httpx.HTTPStatusError as exc:
+                if not is_client_error(exc):
+                    self.metrics.inc(self.metrics.errors, type(exc).__name__)
+                    totals["failed_addresses"] += 1
+                    log.warning("poll %s lỗi: %s", address, exc)
+                    continue
+                self._skip(address, exc)
+                totals["skipped_addresses"] += 1
             except CircuitOpenError:
                 self.metrics.inc(self.metrics.errors, "circuit_open")
                 totals["failed_addresses"] += 1
@@ -157,6 +208,7 @@ class Poller:
         if self.metrics.lag is not None:
             self.metrics.lag.set(max(lags) if lags else 0)
             self.metrics.cycle.set(time.monotonic() - started)
+            self.metrics.skipping.set(len(self.skipping))
         return totals
 
     def run_forever(self) -> None:

@@ -19,7 +19,7 @@ from smplatform.processing.common.io import (
     write_cassandra,
 )
 from smplatform.processing.common.labels import enrich, labels_with_deposits
-from smplatform.processing.common.rules import flow_legs
+from smplatform.processing.common.rules import exact_sum, flow_legs
 from smplatform.processing.common.schemas import MARKET_SCHEMA, parse_transfers
 from smplatform.processing.common.settings import (
     BRONZE,
@@ -90,6 +90,34 @@ def ensure_bronze(spark: SparkSession) -> None:
     spark.createDataFrame([], schema).write.format("delta").partitionBy("date").save(BRONZE)
 
 
+def netflow_10m(
+    transfers: DataFrame, labels: DataFrame, watermark: str = NETFLOW_WATERMARK
+) -> DataFrame:
+    """Netflow sàn trượt 10 phút / bước 1 phút trên luồng (provisional).
+
+    Bản trùng (cùng ``tx_hash:log_index``, kể cả ở hai lô khác nhau) bị loại trong watermark.
+    Bản ghi trễ hơn watermark bị **bỏ** ở đây (đếm qua ``stream_late_rows_dropped_total``) — gold
+    theo ngày (``refresh_metrics``, tính lại từ silver) và luồng Batching vẫn tính đủ (D9).
+    """
+    return (
+        flow_legs(
+            enrich(
+                transfers.withWatermark("ts", watermark).dropDuplicatesWithinWatermark(gold.KEY),
+                labels,
+            )
+        )
+        .where(F.col("metric") == "exchange_netflow")
+        .groupBy(F.window("ts", "10 minutes", "1 minute"), "entity")
+        .agg(exact_sum(F.col("v")).alias("value"))
+        .select(
+            F.lit("exchange_netflow_10m").alias("metric"),
+            "entity",
+            F.col("window.start").alias("ts"),
+            "value",
+        )
+    )
+
+
 def start_ingest(spark: SparkSession) -> list:
     transfers = parse_transfers(source(spark, "transfers.v1"))
     queries = [
@@ -98,25 +126,7 @@ def start_ingest(spark: SparkSession) -> list:
         ).start(BRONZE)
     ]
 
-    sliding = (
-        flow_legs(
-            enrich(
-                transfers.withWatermark("ts", NETFLOW_WATERMARK).dropDuplicatesWithinWatermark(
-                    gold.KEY
-                ),
-                labels_with_deposits(spark),
-            )
-        )
-        .where(F.col("metric") == "exchange_netflow")
-        .groupBy(F.window("ts", "10 minutes", "1 minute"), "entity")
-        .agg(F.sum("v").alias("value"))
-        .select(
-            F.lit("exchange_netflow_10m").alias("metric"),
-            "entity",
-            F.col("window.start").alias("ts"),
-            "value",
-        )
-    )
+    sliding = netflow_10m(transfers, labels_with_deposits(spark))
     queries.append(
         _query(
             "netflow_10m",

@@ -105,7 +105,48 @@ python -m smbatch.gold.publish --gold-uri s3://lakehouse/lake/batch/gold
 
 # 3.7 Đối soát (T3.3c) — provisional mồ côi → retracted, reliability % + recall → bảng reconcile_runs; delta-rs, trên host
 python -m smbatch.gold.reconcile --silver-uri s3://lakehouse/lake/batch/silver/transfers --config config/gold.yaml
+
+# 3.8 Chốt Lambda (D1, tasks/fault-tolerance-plan.md) — gold final/retracted + provisional mồ côi → Cassandra alerts_final,
+#     rồi tiến finalization_watermark (dấu commit, ghi sau cùng); dashboard gộp alerts + alerts_final, ưu tiên bản chốt.
+#     Cần Cassandra (profile streaming) + schema mới (cassandra-init chạy schema.cql, CREATE IF NOT EXISTS).
+#     Windows + Python 3.12: cassandra-driver cần thêm `pip install pyasyncore` (Linux dùng libev, không cần).
+$env:CASSANDRA_HOSTS = "localhost"
+python -m smbatch.gold.finalize --gold-uri s3://lakehouse/lake/batch/gold --silver-uri s3://lakehouse/lake/batch/silver/transfers
+
+# 3.9 Kiểm bất biến dữ liệu (GĐ1) — I1–I5; mã thoát 1 nếu có FAIL; I4/I5 đọc Cassandra (--serving postgres cho kho cũ)
+python -m smbatch.verify check --bronze-uri s3://lakehouse/lake/batch/bronze/transfers `
+  --silver-uri s3://lakehouse/lake/batch/silver/transfers --quarantine-uri s3://lakehouse/lake/batch/silver/quarantine `
+  --gold-uri s3://lakehouse/lake/batch/gold --report reports/checks.json
+
+# 3.10 Đối chiếu luật alert Real-time ↔ Batching (D2, Batching là chuẩn) — FAIL nếu có lệch chưa giải thích
+python -m smbatch.verify parity --realtime-lake s3a://lakehouse/lake `
+  --silver-uri s3://lakehouse/lake/batch/silver/transfers --gold-uri s3://lakehouse/lake/batch/gold `
+  --report reports/parity.json
 ```
+
+### 3.11. Cả chu kỳ batch một lệnh (GĐ3 — cùng thứ tự với DAG `smart_money_batch`)
+
+Thay cho chạy tay §3.2–3.9: `smbatch.pipeline` chạy prices → ingest → bronze → silver → gate → gold →
+publish → finalize → verify, **dừng ở bước lỗi đầu tiên**. Mọi bước idempotent nên sửa xong chạy
+tiếp bằng `--from <bước>`. Đường dẫn lake lấy từ env của container `spark-job`
+(`batch/compose.batch.yml`, đổi trong `.env`). Lần đầu một `--stream`: đặt `BATCH_START_BLOCK`.
+
+```bash
+scripts/local-batch.sh                     # trong container spark-job (cần Cassandra cho finalize/verify)
+scripts/local-batch.sh --from gold --retries 2
+HOST=1 scripts/local-batch.sh --to silver  # chạy bằng Python trên máy
+python -m smbatch.pipeline list            # xem các bước
+```
+
+| Mã thoát | Nghĩa | Làm gì |
+|---|---|---|
+| 3 | Cổng chất lượng chặn (quarantine vượt ngưỡng `config/gold.yaml` › `quality`) | Xem `python -m smbatch.verify gate`. Sửa nguồn/giá rồi dựng lại silver, hoặc chấp nhận có ghi chú: `python -m smbatch.verify gate --accept-quarantine --note "lý do"` |
+| 75 | Bảng Delta đang có writer khác (advisory lock Postgres) | Đợi job kia xong rồi chạy lại. Chạy một mình không có Postgres: `LAKE_WRITER_LOCK=0` |
+| khác | Lỗi tạm (mạng, R2, Cassandra) | `--retries N` hoặc chạy lại `--from <bước>` |
+
+Lake trên R2: retry/timeout object store qua `LAKE_TIMEOUT`, `LAKE_MAX_RETRIES`, `LAKE_RETRY_TIMEOUT`
+(delta-rs) và `S3A_RETRY_LIMIT`, `S3A_ATTEMPTS`… (Spark). `LAKE_CONDITIONAL_PUT=etag` bật commit
+Delta bằng conditional PUT cho delta-rs (chưa thử trên R2 thật).
 
 Điều khiển clock (load test / demo): `POST http://localhost:8001/control/speed {"speed": 100}`, `/control/loop`, `/control/seek`, `GET /control/status`.
 Để ingest một **cửa sổ** cố định: đặt speed rất nhỏ, `seek` tới block cuối cửa sổ (loop tắt ⇒ head bị chặn tại đó), rồi chạy §3.3 với `--start-block` = đầu cửa sổ.
@@ -126,6 +167,10 @@ python -m smbatch.gold.reconcile --silver-uri s3://lakehouse/lake/batch/silver/t
 | Gold | log `[gold-batch] alerts=… netflow=… netflow_by_token=… {suppressed…}` | synthetic: ① `alerts` CRITICAL (Jump → Binance, $5M) · ② `suppressed_same_entity=1` · ③ CRITICAL (Jump → Binance deposit) · ④ HIGH + `netflow` ±1.5M/−1.2M |
 | Kho phục vụ | `select signal_state, count(*) from alerts group by 1` (cũng `netflow`) | `final` (+ `retracted` khi đối soát rút lại); publish lại không đổi dòng nào (`updated_at` giữ nguyên) |
 | Đối soát | log `[reconcile] {...}` · `select * from reconcile_runs order by run_id desc limit 1` | chạy lại: `retracted_alerts = 0`; chưa có luồng Real-time ⇒ `reliability_pct`/`recall_pct` null |
+| Chốt Lambda | log `[finalize] {...}` · `cqlsh -e "select * from smart_money.finalization_watermark"` | `through_ts` = `block_time` lớn nhất silver; có luồng Real-time ⇒ `reliability_pct`/`recall_pct` có số; `/api/v1/alerts` có `signal_state` + `finalized_through` |
+| Bất biến | `python -m smbatch.verify check` | mọi check PASS (hoặc PENDING khi loader chưa chạy tới) |
+| Cổng chất lượng | `python -m smbatch.verify gate` | `PASS` hoặc `ACCEPTED` (mã 0); `BLOCKED` ⇒ gold không chạy |
+| Đối chiếu luật | `python -m smbatch.verify parity` | PASS; mọi lệch đều có nguyên nhân (không có `unexplained`) |
 
 ### 4.1. Đọc Delta trên MinIO bằng delta-rs (không cần Spark)
 
@@ -161,3 +206,34 @@ một luồng bất biến sau lần chạy đầu), hoặc `delete from ingest_
 | Secrets | env thường (dev) | K8s Secret (T3.6) |
 | Quan sát | log + SQL + Spark UI + `curl /metrics` | kube-prometheus-stack + Grafana + Loki — **tích hợp cuối cùng (T4.8)** |
 | Scaling | 1 worker (`PostgresRangeStore` sẵn nhiều worker song song) | HPA/KEDA batch ingest worker theo `sm_ingest_backlog_blocks` + dynamic allocation (AD7) |
+
+## 7. Cấu hình qua `.env` — lake trên Cloudflare R2 thay cho MinIO
+
+Mọi CLI của `smbatch` (ingest, loader, prices, publish, reconcile, job Spark) tự nạp `.env` ở gốc repo
+(`smbatch/envfile.py`; tìm từ thư mục hiện tại đi ngược lên). Biến đã đặt trong shell **được ưu tiên** hơn
+`.env`. `SMBATCH_ENV_FILE=<đường dẫn>` để dùng file khác, đặt rỗng để tắt. Container `spark-job` nhận
+biến qua `batch/compose.batch.yml` (compose tự đọc `.env` ở gốc repo để thay `${...}`).
+
+`.env` dạng `KEY=value` (không dùng `$env:` — cùng file với `scripts/local-streaming.sh`), đã gitignore:
+
+```dotenv
+# Lake trên R2 — R2 dashboard → R2 Object Storage → Manage API tokens (quyền Object Read & Write)
+MINIO_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+MINIO_ROOT_USER=<Access Key ID>
+MINIO_ROOT_PASSWORD=<Secret Access Key>
+MINIO_ALLOW_HTTP=false
+AWS_REGION=auto
+
+# Postgres vẫn chạy trong compose (đổi cổng nếu 5432 bận)
+POSTGRES_DSN=postgresql://smart_money:smart_money_dev@localhost:5433/smart_money
+```
+
+- Host và container `spark-job` dùng chung `MINIO_ENDPOINT`. Endpoint `localhost`/`127.0.0.1` (MinIO local
+  nhìn từ host) được job trong container tự đổi thành `minio:9000` (`MINIO_LOCALHOST_ALIAS`).
+- Tạo bucket tên **`lakehouse`** trên R2 (mọi URI trong runbook là `s3://lakehouse/lake/batch/...`); khi đó
+  không cần `minio`/`minio-init`, chỉ bật `postgres` ở §3.1.
+- Quay lại MinIO local: bỏ các dòng `MINIO_*`/`AWS_REGION` khỏi `.env` (mặc định là MinIO trong compose),
+  đặt `MINIO_ENDPOINT=http://localhost:9000` trong shell như §3.
+- Biến đọc lúc import (`API_BASE_URL`, `RAW_ZONE_DIR`, `BINANCE_API_BASE`, `PRICE_CACHE_PATH` làm giá trị
+  mặc định) không lấy từ `.env` — đặt trong shell hoặc truyền cờ CLI.
+- Test (`batch/tests/conftest.py`) tắt việc nạp `.env`, nên `pytest` không bao giờ chạm R2 thật.

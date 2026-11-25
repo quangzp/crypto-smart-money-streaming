@@ -11,15 +11,41 @@ services:
     profiles: [jobs]   # cần stack `platform` (minio, postgres) đã chạy — không depends_on để chạy riêng profile jobs
     entrypoint: ["python"]
     working_dir: /app
+    # Lưu trữ lake: mặc định MinIO trong compose. Muốn dùng Cloudflare R2 (hay S3 khác) thì điền
+    # MINIO_* vào `.env` ở gốc repo (compose tự đọc để thay ${...}) — docs/design/local-run.md §7.
+    # Endpoint: MINIO_ENDPOINT (chung với host), không đặt → minio:9000. MINIO_ENDPOINT trỏ
+    # localhost/127.0.0.1 (MinIO local nhìn từ host) được job đổi thành MINIO_LOCALHOST_ALIAS.
     environment:
       PYTHONPATH: /app/batch/src
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_LOCALHOST_ALIAS: minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_ALLOW_HTTP: ${MINIO_ALLOW_HTTP:-true}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
       POSTGRES_DSN: postgresql://smart_money:smart_money_dev@postgres:5432/smart_money
+      # Đường dẫn lake + dịch vụ cho `python -m smbatch.pipeline run` (scripts/local-batch.sh):
+      # mỗi bước đọc env thay cho tham số CLI. Đổi trong `.env` nếu lake ở chỗ khác (vd. R2).
+      RAW_ZONE_URI: ${RAW_ZONE_URI:-s3://lakehouse/lake/batch/raw}
+      BRONZE_URI: ${BRONZE_URI:-s3://lakehouse/lake/batch/bronze/transfers}
+      PRICES_URI: ${PRICES_URI:-s3://lakehouse/lake/batch/gold/prices_daily}
+      SILVER_URI: ${SILVER_URI:-s3://lakehouse/lake/batch/silver/transfers}
+      STREAM_CHECKPOINT_URI: ${STREAM_CHECKPOINT_URI:-s3://lakehouse/lake/batch/silver/checkpoints/silver}
+      STREAM_QUARANTINE_URI: ${STREAM_QUARANTINE_URI:-s3://lakehouse/lake/batch/silver/quarantine}
+      STREAM_QUALITY_URI: ${STREAM_QUALITY_URI:-s3://lakehouse/lake/batch/silver/quality_runs}
+      GOLD_URI: ${GOLD_URI:-s3://lakehouse/lake/batch/gold}
+      GOLD_CONFIG: /app/config/gold.yaml
+      SEED_ADDRESSES: /app/config/seed_addresses.yaml
+      MANUAL_LABELS: /app/config/manual_labels.yaml
+      API_BASE_URL: ${API_BASE_URL:-http://host.docker.internal:8000}
+      BATCH_STREAM: ${BATCH_STREAM:-transfers_v3}
+      BATCH_START_BLOCK: ${BATCH_START_BLOCK:-}
+      CASSANDRA_HOSTS: ${CASSANDRA_HOSTS:-cassandra}
       SPARK_EXTRA_PACKAGES: org.apache.hadoop:hadoop-aws:3.3.4
       SPARK_MASTER: local[2]
       SPARK_UI_ENABLED: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # simulator Data API chạy trên máy host
     ports:
       - "4040:4040"   # Spark UI (một job tại một thời điểm)
     volumes:

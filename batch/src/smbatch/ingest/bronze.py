@@ -18,6 +18,8 @@ import pyarrow as pa
 import pyarrow.dataset as pads
 from deltalake import DeltaTable, write_deltalake
 
+from smbatch.envfile import minio_endpoint
+
 BRONZE_PARTITION_COLUMN = "date"
 
 # Bronze v2 (2026-10-16): suy ra từ raw zone, 1 dòng / transfer, KHÔNG lọc — bản hỏng vẫn giữ để
@@ -83,9 +85,19 @@ def _typed(fields: dict) -> dict:
 
 
 def storage_options_from_env(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
-    """delta-rs storage options cho MinIO/S3 từ env; None → local FS (dev/test)."""
+    """delta-rs storage options cho MinIO/S3/R2 từ env; None → local FS (dev/test).
+
+    Chịu lỗi mạng (GĐ3): mọi request object store có timeout và được retry có backoff
+    (``LAKE_TIMEOUT``, ``LAKE_CONNECT_TIMEOUT``, ``LAKE_MAX_RETRIES``, ``LAKE_RETRY_TIMEOUT``) — R2
+    qua Internet hay trả 5xx/timeout lẻ tẻ; mặc định của object_store ngắn hơn một job batch.
+
+    Commit ``_delta_log``: mặc định ``AWS_S3_ALLOW_UNSAFE_RENAME`` (chỉ đúng khi một writer/bảng —
+    ``smbatch.lakelock``). ``LAKE_CONDITIONAL_PUT=etag`` (R2, MinIO hỗ trợ ``If-Match``) ⇒
+    delta-rs commit bằng conditional PUT, hai writer delta-rs không ghi đè được nhau; Spark vẫn
+    cần khoá.
+    """
     environ = os.environ if env is None else env
-    endpoint = environ.get("MINIO_ENDPOINT")
+    endpoint = minio_endpoint(environ)
     if not endpoint:
         return None
     options: dict[str, str] = {
@@ -93,8 +105,16 @@ def storage_options_from_env(env: Mapping[str, str] | None = None) -> dict[str, 
         "AWS_ACCESS_KEY_ID": environ.get("MINIO_ROOT_USER", "minioadmin"),
         "AWS_SECRET_ACCESS_KEY": environ.get("MINIO_ROOT_PASSWORD", "minioadmin"),
         "AWS_ALLOW_HTTP": environ.get("MINIO_ALLOW_HTTP", "true"),
-        "AWS_S3_ALLOW_UNSAFE_RENAME": "true",
+        "timeout": environ.get("LAKE_TIMEOUT", "120s"),
+        "connect_timeout": environ.get("LAKE_CONNECT_TIMEOUT", "10s"),
+        "max_retries": environ.get("LAKE_MAX_RETRIES", "10"),
+        "retry_timeout": environ.get("LAKE_RETRY_TIMEOUT", "300s"),
     }
+    conditional_put = environ.get("LAKE_CONDITIONAL_PUT", "").strip()
+    if conditional_put:
+        options["conditional_put"] = conditional_put
+    else:
+        options["AWS_S3_ALLOW_UNSAFE_RENAME"] = "true"
     region = environ.get("AWS_REGION")
     if region:
         options["AWS_REGION"] = region

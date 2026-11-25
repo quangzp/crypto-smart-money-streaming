@@ -4,6 +4,10 @@ Mỗi drill: **precheck** (hệ thống khỏe) → **inject** đúng 1 lỗi, m
 **verify** bất biến dữ liệu → **recover**. Kết quả tự nối vào [`results.md`](results.md) — bằng chứng cho Lessons Learned
 "Chịu lỗi", "Xử lý luồng", "Giám sát & gỡ lỗi" (kèm ảnh Grafana cùng khung giờ).
 
+Drill **dữ liệu** (DD1–DD12: dữ liệu có còn đúng sau sự cố — bất biến I1–I6, proxy lỗi trước Data API,
+bộ drill offline `python -m smbatch.drills run`, drill Real-time trên Docker `python -m smplatform.drills run`, chu kỳ batch `python -m smbatch.drills_docker run`):
+xem [data-drills.md](data-drills.md).
+
 ```bash
 ./scripts/drills/run-all.sh             # staging (kind)
 ENV_NAME=prod ./scripts/drills/run-all.sh   # GKE
@@ -25,6 +29,13 @@ ENV_NAME=prod ./scripts/drills/run-all.sh   # GKE
 | 11 | Giết 1/2 **Hive Metastore** | Stateless sau Service | Thrift :9083 trả lời (≤ 1 lần lỗi / 15 lần thăm dò) |
 
 ## Ghi chú khi viết báo cáo
+
+- **Trạng thái 2026-11-22 — chưa chạy lại 01, 07, 09, 10 kèm verify dữ liệu.** Cụm kind HA (1+3 node)
+  cần ~16–18 GB RAM trong Docker; máy dev hiện có 23,7 GB, WSL giới hạn 10 GB — không đủ, và lần chạy
+  tải nặng cùng ngày đã làm WSL treo. Chịu lỗi **dữ liệu** đã có bằng chứng đầy đủ qua DD1–DD12
+  ([data-drills.md](data-drills.md)); 4 drill này bổ sung bằng chứng **HA hạ tầng** (replication Kafka,
+  quorum MinIO, Spark Operator tự khởi động lại, versioning MinIO). Chạy sau trên GKE
+  (`ENV_NAME=prod ./scripts/drills/run-all.sh 01 07 09 10`) hoặc trên kind khi máy đủ RAM.
 
 - **"Exactly-once" (drill 09)** nói đúng là *effectively-once*: Kafka source replay được + checkpoint offset + sink idempotent.
   Kết quả đúng ngay cả khi một micro-batch được chạy lại.

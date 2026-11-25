@@ -23,8 +23,12 @@ class CircuitBreaker:
         failure_threshold: int = 5,
         reset_after: float = 30.0,
         clock: Callable[[], float] = time.monotonic,
+        is_failure: Callable[[Exception], bool] = lambda _exc: True,
     ) -> None:
         self.name = name
+        # lỗi nào nói lên sức khoẻ dịch vụ: 4xx do chính yêu cầu sai (vd. ví không có trong
+        # seed của nguồn) không được làm mở mạch — nếu không, một ví hỏng chặn cả shard (D4)
+        self.is_failure = is_failure
         self.failure_threshold = failure_threshold
         self.reset_after = reset_after
         self._clock = clock
@@ -43,8 +47,9 @@ class CircuitBreaker:
             raise CircuitOpenError(f"circuit '{self.name}' đang mở — bỏ qua lần gọi")
         try:
             result = fn()
-        except Exception:
-            self._on_failure()
+        except Exception as exc:
+            if self.is_failure(exc):
+                self._on_failure()
             raise
         self._on_success()
         return result
@@ -58,6 +63,19 @@ class CircuitBreaker:
         if self._state == self.HALF_OPEN or self._failures >= self.failure_threshold:
             self._state = self.OPEN
             self._opened_at = self._clock()
+
+
+def is_client_error(exc: BaseException) -> bool:
+    """4xx do chính yêu cầu (trừ 429 quá tải): thử lại không giúp gì, dịch vụ vẫn khoẻ."""
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return False
+    status = exc.response.status_code
+    return 400 <= status < 500 and status != 429
+
+
+def is_service_failure(exc: BaseException) -> bool:
+    """Lỗi tính cho circuit breaker và đáng thử lại: mạng, 5xx, 429."""
+    return isinstance(exc, httpx.HTTPError) and not is_client_error(exc)
 
 
 http_retry = retry(

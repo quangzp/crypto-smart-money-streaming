@@ -31,6 +31,7 @@ from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
+from smbatch.envfile import load_env_file
 from smbatch.registry.heuristic import deposit_labels
 from smbatch.rules.schema import (
     G_LABEL_REGISTRY_SCHEMA,
@@ -184,6 +185,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     args = build_parser().parse_args(argv)
     from smbatch.spark import build_spark_session
 

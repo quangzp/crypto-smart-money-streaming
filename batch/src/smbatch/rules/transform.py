@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
+from pyspark.sql.types import DecimalType
 
 from smbatch.rules.baseline import apply_z_score
 from smbatch.rules.schema import (
@@ -244,18 +245,36 @@ def _netflow(enriched_df: DataFrame, config: GoldConfig, by_token: bool) -> Data
     grouped = (
         contrib.groupBy(*group_keys)
         .agg(
-            F.sum(F.when(is_in, F.col("value_usd")).otherwise(0.0)).alias("inflow_usd"),
-            F.sum(F.when(~is_in, F.col("value_usd")).otherwise(0.0)).alias("outflow_usd"),
+            _decimal_sum(F.when(is_in, F.col("value_usd"))).alias("inflow_dec"),
+            _decimal_sum(F.when(~is_in, F.col("value_usd"))).alias("outflow_dec"),
             F.sum(F.when(is_in, F.lit(1)).otherwise(0)).alias("tx_in_count"),
             F.sum(F.when(~is_in, F.lit(1)).otherwise(0)).alias("tx_out_count"),
         )
-        .withColumn("netflow_usd", F.col("inflow_usd") - F.col("outflow_usd"))
+        .withColumn("inflow_usd", F.col("inflow_dec").cast("double"))
+        .withColumn("outflow_usd", F.col("outflow_dec").cast("double"))
+        .withColumn("netflow_usd", (F.col("inflow_dec") - F.col("outflow_dec")).cast("double"))
         .withColumn("window_minutes", F.lit(config.netflow_window_minutes))
         .withColumn("signal_state", F.lit("final"))
         .withColumn("retract_reason", F.lit(None).cast("string"))
     )
     schema = G_NETFLOW_BY_TOKEN_SCHEMA if by_token else G_NETFLOW_SCHEMA
     return grouped.select(*[f.name for f in schema.fields])
+
+
+# Tổng tiền tính bằng decimal rồi mới về double: cộng double phụ thuộc thứ tự (cách chia file /
+# partition của silver) ⇒ lệch chữ số cuối giữa hai lần chạy cùng dữ liệu — drill DD3 bắt được
+# sau khi silver bị giết rồi chạy lại. Decimal(38, 18) cộng chính xác ⇒ gold identical (I3).
+USD_SUM_TYPE = DecimalType(38, 18)
+
+
+def _decimal_sum(col: Column) -> Column:
+    """``sum`` không phụ thuộc thứ tự; null (bên không có) ⇒ 0."""
+    return F.coalesce(F.sum(col.cast(USD_SUM_TYPE)), F.lit(0).cast(USD_SUM_TYPE))
+
+
+def exact_sum_usd(col: Column) -> Column:
+    """Tổng USD tất định, kiểu double (dùng cho mọi tổng tiền của gold)."""
+    return _decimal_sum(col).cast("double")
 
 
 def build_netflow(enriched_df: DataFrame, config: GoldConfig) -> DataFrame:

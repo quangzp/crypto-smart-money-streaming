@@ -23,10 +23,12 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 
 from delta.tables import DeltaTable
 from pyspark.sql import functions as F
 
+from smbatch.envfile import load_env_file
 from smbatch.rules.schema import (
     G_ALERTS_SCHEMA,
     G_NETFLOW_BY_TOKEN_SCHEMA,
@@ -97,10 +99,14 @@ def run_gold_batch(
     registry_path: str | None = None,
     config_path: str | None = None,
     manual_labels_path: str | None = None,
+    run_id: str | None = None,
 ) -> dict[str, int]:
     """Làm mới label registry (seed + nhãn tay + deposit, SCD2) rồi tính gold từ silver.
 
     ``registry_path`` = seed list (``config/seed_addresses.yaml``) — nguồn nhãn gốc của registry.
+
+    D5: đọc silver ở **một version cố định** và ghi ``<gold>/_manifest`` sau cùng
+    (``smbatch.gold.manifest``) — người đọc gold luôn thấy một snapshot nhất quán.
     """
     from smbatch.baseline.job import refresh_baseline
     from smbatch.gold.retract import retract_alerts, retract_windows
@@ -114,7 +120,12 @@ def run_gold_batch(
 
     config = load_config(config_path)
     to_spark_uri = _to_spark_uri
-    silver_df = spark.read.format("delta").load(to_spark_uri(silver_uri))
+    silver_spark_uri = to_spark_uri(silver_uri)
+    silver_version = _latest_version(spark, silver_spark_uri)
+    silver_df = (
+        spark.read.format("delta").option("versionAsOf", silver_version).load(silver_spark_uri)
+    )
+    bounds = silver_df.agg(F.min("block_time"), F.max("block_time")).first()
     registry, registry_stats = refresh_registry(
         spark, silver_df, gold_uri, config, registry_path, manual_labels_path
     )
@@ -158,6 +169,23 @@ def run_gold_batch(
 
     alerts_with_z = alerts.filter(F.col("z_score").isNotNull()).count()
     spark.catalog.clearCache()
+
+    # dấu commit của cả lượt: chỉ ghi khi mọi bảng gold đã commit (D5)
+    from smbatch.gold import manifest
+    from smbatch.ingest.bronze import storage_options_from_env
+
+    snapshot = manifest.Manifest(
+        run_id=run_id or time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
+        silver_version=silver_version,
+        silver_min_ts=bounds[0],
+        silver_max_ts=bounds[1],
+        versions={
+            "alerts": _latest_version(spark, alerts_uri),
+            "netflow": _latest_version(spark, netflow_uri),
+            "netflow_by_token": _latest_version(spark, by_token_uri),
+        },
+    )
+    manifest.write(gold_uri, snapshot, storage_options_from_env())
     retracted = {
         "alerts_retracted": alerts_retracted,
         "netflow_retracted": netflow_retracted,
@@ -165,7 +193,8 @@ def run_gold_batch(
     }
     print(
         f"[gold-batch] alerts={alerts_count} alerts_with_z={alerts_with_z} netflow={netflow_count} "
-        f"netflow_by_token={by_token_count} {retracted} {suppressed.as_dict()}",
+        f"netflow_by_token={by_token_count} {retracted} {suppressed.as_dict()} "
+        f"manifest={snapshot.as_row()}",
         flush=True,
     )
     return {
@@ -178,6 +207,10 @@ def run_gold_batch(
         **registry_stats,
         **baseline_stats,
     }
+
+
+def _latest_version(spark, uri: str) -> int:
+    return DeltaTable.forPath(spark, uri).history(1).select("version").first()[0]
 
 
 def _to_spark_uri(uri: str) -> str:
@@ -197,21 +230,44 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--registry", default=os.environ.get("SEED_ADDRESSES"))
     parser.add_argument("--manual-labels", default=os.environ.get("MANUAL_LABELS"))
     parser.add_argument("--config", default=os.environ.get("GOLD_CONFIG"))
+    parser.add_argument(
+        "--quality-uri",
+        default=os.environ.get("STREAM_QUALITY_URI", "data/lake/batch/silver/quality_runs"),
+        help="bảng quality_runs của cổng chất lượng (D6)",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     args = build_parser().parse_args(argv)
+    from smbatch.ingest.bronze import storage_options_from_env
+    from smbatch.lakelock import run_exclusive
+    from smbatch.rules import quality_gate
     from smbatch.spark import build_spark_session
 
-    spark = build_spark_session("sm-gold-batch")
-    try:
-        run_gold_batch(
-            spark, args.silver_uri, args.gold_uri, args.registry, args.config, args.manual_labels
-        )
-    finally:
-        spark.stop()
-    return 0
+    # D6: không tính gold trên silver mà cổng chất lượng đang chặn (kể cả khi chạy tay)
+    gate = quality_gate.latest(args.quality_uri, storage_options_from_env())
+    if not quality_gate.is_open(gate):
+        print(f"[gold-batch] cổng chất lượng BLOCKED ({gate['alerts']}) — không chạy", flush=True)
+        return quality_gate.EXIT_QUALITY_GATE
+
+    def job() -> int:
+        spark = build_spark_session("sm-gold-batch")
+        try:
+            run_gold_batch(
+                spark,
+                args.silver_uri,
+                args.gold_uri,
+                args.registry,
+                args.config,
+                args.manual_labels,
+            )
+        finally:
+            spark.stop()
+        return 0
+
+    return run_exclusive([args.gold_uri], job)
 
 
 if __name__ == "__main__":

@@ -213,10 +213,11 @@ def upsert_sql(table: Table) -> str:
     """
 
 
-def upsert_rows(conn, table: Table, rows: Iterable[Sequence]) -> int:
+def upsert_rows(conn, table: Table, rows: Iterable[Sequence], *, commit: bool = True) -> int:
     """Upsert các dòng (tuple theo ``table.columns``) — COPY vào bảng tạm rồi merge.
 
-    Trả về số dòng gửi lên (không phải số dòng bị đổi). Tự commit.
+    Trả về số dòng gửi lên (không phải số dòng bị đổi). ``commit=False``: để người gọi gộp nhiều
+    bảng vào **một** transaction (publish gold nhất quán, D5); bảng tạm bị xoá ngay sau merge.
     """
     cols = ", ".join(table.columns)
     sent = 0
@@ -229,5 +230,7 @@ def upsert_rows(conn, table: Table, rows: Iterable[Sequence]) -> int:
                 copy.write_row(row)
                 sent += 1
         cur.execute(upsert_sql(table))
-    conn.commit()
+        cur.execute("DROP TABLE _stage")
+    if commit:
+        conn.commit()
     return sent

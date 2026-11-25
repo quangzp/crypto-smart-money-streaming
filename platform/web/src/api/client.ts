@@ -83,6 +83,9 @@ export interface Alert {
   amount: number;
   value_usd: number;
   severity: "HIGH" | "CRITICAL";
+  // Lambda: provisional (Real-time) | final / retracted (Batching đã chốt)
+  signal_state?: "provisional" | "final" | "retracted";
+  retract_reason?: string | null;
 }
 
 export interface TransferLeg {
@@ -181,7 +184,12 @@ export const api = {
       `/api/v1/assets/eth/metrics/${id}?entity=${encodeURIComponent(p.entity)}&interval=${p.interval}&range=${p.range}&price=${p.price}`,
     ),
   exchanges: () => get<Exchanges>("/api/v1/assets/eth/exchanges"),
-  alerts: (limit = 100) => get<{ items: Alert[]; top_entities: { entity: string; alerts: number; value_usd: number }[] }>(
+  alerts: (limit = 100) =>
+    get<{
+      items: Alert[];
+      top_entities: { entity: string; alerts: number; value_usd: number }[];
+      finalized_through?: number | null;
+    }>(
     `/api/v1/alerts?limit=${limit}`,
   ),
   wallet: (address: string) => get<Wallet>(`/api/v1/wallets/${address}`),

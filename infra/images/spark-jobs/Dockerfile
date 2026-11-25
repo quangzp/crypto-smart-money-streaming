@@ -6,5 +6,7 @@ RUN pip install --no-cache-dir "pydantic>=2.9" "pyyaml>=6.0" "httpx>=0.27" "tena
 COPY platform/src/smplatform /opt/app/smplatform
 COPY config /opt/app/config
 ENV PYTHONPATH=/opt/app:${PYTHONPATH} \
-    LABELS_PATH=/opt/app/config/seed_addresses.yaml
+    LABELS_PATH=/opt/app/config/seed_addresses.yaml \
+    MANUAL_LABELS=/opt/app/config/manual_labels.yaml \
+    GOLD_CONFIG=/opt/app/config/gold.yaml
 USER 185

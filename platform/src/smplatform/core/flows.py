@@ -5,11 +5,12 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from smplatform.core.labels import Label, LabelRegistry
+from smplatform.infra.config import alert_bands
 
 HOUR, DAY = 3600, 86400
 INTERVAL_SECONDS = {"1h": HOUR, "1d": DAY}
-ALERT_THRESHOLD_USD = 1_000_000.0
-CRITICAL_USD = 10_000_000.0
+# Ngưỡng alert đọc từ config/gold.yaml, chung với luồng Batching (D2, AD8-2: CRITICAL ≥ $5M)
+ALERT_THRESHOLD_USD, CRITICAL_USD = alert_bands()
 WHALE_TOP_N = 10
 DEPOSIT_SHARE = 0.9
 DEPOSIT_MIN_USD = 1_000.0

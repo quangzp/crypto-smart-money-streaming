@@ -20,12 +20,14 @@ from pathlib import Path
 
 from pyarrow import fs as pafs
 
+from smbatch.envfile import minio_endpoint
+
 DEFAULT_ROOT = os.environ.get("RAW_ZONE_DIR", "data/lake/batch/raw")
 
 
 def _s3_filesystem(env: Mapping[str, str] | None = None) -> pafs.S3FileSystem:
     environ = os.environ if env is None else env
-    endpoint = environ.get("MINIO_ENDPOINT")
+    endpoint = minio_endpoint(environ)
     allow_http = environ.get("MINIO_ALLOW_HTTP", "true").lower() == "true"
     kwargs: dict = {
         "access_key": environ.get("MINIO_ROOT_USER", "minioadmin"),

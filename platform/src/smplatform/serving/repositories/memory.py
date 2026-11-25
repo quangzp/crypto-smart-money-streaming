@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from smplatform.core.flows import Points, WalletView
+from smplatform.serving.lambda_view import merge_alerts
 
 
 class MemoryRepository:
@@ -10,10 +11,13 @@ class MemoryRepository:
         alerts: list[dict],
         wallets: dict[str, WalletView],
         reserve_relative: bool = True,
+        final_alerts: list[dict] | None = None,
+        finalized_through: int | None = None,
     ) -> None:
         self.reserve_relative = reserve_relative
         self._points = {k: sorted(v.items()) for k, v in points.items()}
-        self._alerts = sorted(alerts, key=lambda a: -a["ts"])
+        self._alerts = merge_alerts(alerts, final_alerts or [])
+        self._finalized_through = finalized_through
         self._wallets = wallets
 
     def points(
@@ -29,6 +33,9 @@ class MemoryRepository:
     def alerts(self, limit: int = 50, before: int | None = None) -> list[dict]:
         rows = (a for a in self._alerts if before is None or a["ts"] < before)
         return [a for _, a in zip(range(limit), rows, strict=False)]
+
+    def finalized_through(self) -> int | None:
+        return self._finalized_through
 
     def wallet(self, address: str) -> dict | None:
         view = self._wallets.get(address.lower())

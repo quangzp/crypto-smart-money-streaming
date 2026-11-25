@@ -11,6 +11,7 @@ from smplatform.core.flows import (
 )
 from smplatform.infra.config import load_registry
 from smplatform.processing.common.io import table_exists
+from smplatform.processing.common.rules import exact_sum
 from smplatform.processing.common.settings import LAKE
 
 
@@ -30,8 +31,8 @@ def infer_deposits(silver: DataFrame, labels: DataFrame) -> DataFrame:
         .join(F.broadcast(cex), "to_address", "left")
         .groupBy("from_address")
         .agg(
-            F.sum("value_usd").alias("out_total"),
-            F.sum(F.when(F.col("cex").isNotNull(), F.col("value_usd"))).alias("to_cex"),
+            exact_sum(F.col("value_usd")).alias("out_total"),
+            exact_sum(F.when(F.col("cex").isNotNull(), F.col("value_usd"))).alias("to_cex"),
             F.countDistinct("cex").alias("n_cex"),
             F.first("cex", ignorenulls=True).alias("entity_name"),
         )

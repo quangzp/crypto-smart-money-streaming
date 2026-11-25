@@ -13,7 +13,11 @@ Chạy:
 Cấu hình qua CLI hoặc env (12-factor): ``BRONZE_URI`` (hoặc ``STREAM_SOURCE_URI``),
 ``STREAM_SOURCE_FORMAT`` (``delta`` | ``synthetic``), ``PRICES_URI``, ``SILVER_URI``,
 ``STREAM_CHECKPOINT_URI``, ``STREAM_QUARANTINE_URI``, ``MAX_FILES_PER_TRIGGER``,
-``STREAM_TRIGGER_INTERVAL``, ``STREAM_AVAILABLE_NOW``.
+``STREAM_TRIGGER_INTERVAL``, ``STREAM_AVAILABLE_NOW``, ``STREAM_QUALITY_URI``.
+
+Cổng chất lượng (D6): mỗi lượt ghi một dòng ``quality_runs`` (``rules.quality_gate``). Silver vẫn
+thoát 0 (silver đúng, chỉ là nguồn có vấn đề); bước ``gate`` và chính job gold đọc dòng mới nhất và
+từ chối chạy khi ``BLOCKED``. Giữ khoá ghi bảng silver suốt lượt (D7, ``smbatch.lakelock``).
 
 Spark session + jars Delta + MinIO: ``smbatch.spark``.
 """
@@ -28,8 +32,18 @@ from pathlib import Path
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.streaming import StreamingQuery
 
+from smbatch.envfile import load_env_file
+from smbatch.ingest.bronze import storage_options_from_env
+from smbatch.lakelock import run_exclusive
 from smbatch.rules.quality import PRICES_SCHEMA
-from smbatch.rules.quarantine_monitor import QuarantineThresholds
+from smbatch.rules.quality_gate import (
+    DEFAULT_QUALITY_URI,
+    RunTotals,
+    is_open,
+    latest,
+    record_run,
+)
+from smbatch.rules.quarantine_monitor import QuarantineThresholds, evaluate_quarantine
 from smbatch.rules.schema import DEFAULT_CONFIG_PATH, load_config
 from smbatch.silver.sink import make_batch_writer
 from smbatch.silver.source import DELTA_FORMAT, SYNTHETIC_FORMAT, StreamSourceConfig
@@ -66,6 +80,7 @@ def run_stream_job(
     trigger_interval: str | None = None,
     available_now: bool = False,
     thresholds: QuarantineThresholds | None = None,
+    totals: RunTotals | None = None,
 ) -> StreamingQuery:
     """Dựng và chạy streaming query; trả về StreamingQuery đã start."""
     from smbatch.silver.source import build_source
@@ -76,6 +91,7 @@ def run_stream_job(
         to_spark_uri(quarantine_uri),
         load_prices(spark, prices_uri),
         thresholds,
+        totals,
     )
     query = (
         build_source(spark, source)
@@ -134,6 +150,11 @@ def build_parser() -> argparse.ArgumentParser:
         if os.environ.get("MAX_FILES_PER_TRIGGER")
         else None,
     )
+    parser.add_argument(
+        "--quality-uri",
+        default=os.environ.get("STREAM_QUALITY_URI", DEFAULT_QUALITY_URI),
+        help="bảng quality_runs của cổng chất lượng (D6)",
+    )
     parser.add_argument("--trigger-interval", default=os.environ.get("STREAM_TRIGGER_INTERVAL"))
     parser.add_argument(
         "--available-now",
@@ -149,6 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     args = build_parser().parse_args(argv)
     source = StreamSourceConfig(
         format=args.source_format,
@@ -162,21 +184,50 @@ def main(argv: list[str] | None = None) -> int:
         if config_path.exists()
         else QuarantineThresholds()
     )
-    spark = build_spark_session("sm-stream-silver")
-    try:
-        run_stream_job(
-            spark,
-            source,
-            args.silver_uri,
-            args.checkpoint_uri,
-            args.quarantine_uri,
-            prices_uri=args.prices_uri,
-            trigger_interval=args.trigger_interval,
-            available_now=args.available_now,
-            thresholds=thresholds,
-        )
-    finally:
-        spark.stop()
+
+    def job() -> int:
+        totals = RunTotals()
+        spark = build_spark_session("sm-stream-silver")
+        try:
+            run_stream_job(
+                spark,
+                source,
+                args.silver_uri,
+                args.checkpoint_uri,
+                args.quarantine_uri,
+                prices_uri=args.prices_uri,
+                trigger_interval=args.trigger_interval,
+                available_now=args.available_now,
+                thresholds=thresholds,
+                totals=totals,
+            )
+        finally:
+            spark.stop()
+        return close_quality_run(args.quality_uri, totals, thresholds)
+
+    return run_exclusive([args.silver_uri, args.quarantine_uri, args.quality_uri], job)
+
+
+def close_quality_run(quality_uri: str, totals: RunTotals, thresholds: QuarantineThresholds) -> int:
+    """Ghi kết quả lượt vào ``quality_runs`` và in trạng thái cổng (D6). Luôn trả 0.
+
+    Cổng xét dòng **mới nhất**, không chỉ lượt này: chạy lại không có dữ liệu mới vẫn bị chặn
+    cho tới khi có người ``gate --accept-quarantine`` hoặc silver được dựng lại sạch. Silver
+    không tự thoát lỗi: retry silver (lỗi tạm thời) và chặn gold (lỗi dữ liệu) là hai việc khác.
+    """
+    options = storage_options_from_env()
+    alerts = evaluate_quarantine(totals.rows, dict(totals.by_reason), thresholds)
+    record_run(quality_uri, totals, alerts, options)
+    current = latest(quality_uri, options)
+    if is_open(current):
+        status = current["status"] if current else "EMPTY"
+        print(f"[quality-gate] {status} rows={totals.rows} by_reason={dict(totals.by_reason)}")
+        return 0
+    print(
+        f"[quality-gate] BLOCKED — gold sẽ không chạy. Lỗi: {current['alerts']}. Sửa nguồn rồi"
+        " dựng lại silver, hoặc: python -m smbatch.verify gate --accept-quarantine --note '...'",
+        flush=True,
+    )
     return 0
 
 
