@@ -2,7 +2,22 @@
 source "$(dirname "$0")/lib/common.sh"
 
 TF_DIR="$ROOT/infra/gcp/terraform"
-case "${1:-help}" in preflight|state|infra|build|deploy|pause|resume|price|cost|destroy) ;; *) sed -n '2,15p' "$0"; exit 0 ;; esac
+usage() {
+    cat <<EOF
+./scripts/gcp.sh <lệnh>
+  preflight  kiểm đăng nhập, billing, quota CPU/đĩa
+  price      đơn giá E2 + pd-balanced thật
+  state      tạo bucket GCS cho Terraform state (1 lần)
+  infra      terraform apply: cluster, node pool, Artifact Registry
+  build      Cloud Build các image (amd64) lên Artifact Registry
+  deploy     get-credentials + cluster-up.sh prod
+  pause      tắt VM (chỉ còn tiền đĩa)
+  resume     bật lại VM
+  cost       liệt kê VM và đĩa đang tính tiền
+  destroy    xoá namespace, cluster và soát đĩa mồ côi
+EOF
+}
+case "${1:-help}" in preflight|state|infra|build|deploy|pause|resume|price|cost|destroy) ;; *) usage; exit 0 ;; esac
 need gcloud
 
 tfvar() {
@@ -29,9 +44,14 @@ preflight)
     billing="$("${G[@]}" billing projects describe "$PROJECT" --format='value(billingEnabled)' 2>/dev/null || true)"
     [ "$billing" = "True" ] && info "billing: bật" || warn "billing chưa bật/không đọc được — gắn billing account dùng thử cho project"
     step "quota region $REGION (dùng thử KHÔNG xin tăng quota được)"
-    "${G[@]}" compute regions describe "$REGION" --format=json 2>/dev/null | python3 -c '
-import json, sys
-need = {"CPUS": 16, "SSD_TOTAL_GB": 0, "DISKS_TOTAL_GB": 400, "IN_USE_ADDRESSES": 4}
+    vcpu() { local n="${1##*-}"; [[ "$n" =~ ^[0-9]+$ ]] && echo "$n" || echo 4; }
+    cpus=$(( 3 * $(vcpu "$(tfvar data_machine_type e2-standard-4)") * $(tfvar data_max_nodes_per_zone 2) ))
+    [ "$(tfvar spot_pool_enabled true)" = "false" ] \
+        || cpus=$(( cpus + $(vcpu "$(tfvar spot_machine_type e2-standard-4)") * $(tfvar spot_max_nodes 1) ))
+    info "terraform.tfvars cần tối đa $cpus vCPU (pool data chạm trần autoscale + pool Spot)"
+    "${G[@]}" compute regions describe "$REGION" --format=json 2>/dev/null | NEED_CPUS="$cpus" python3 -c '
+import json, os, sys
+need = {"CPUS": int(os.environ["NEED_CPUS"]), "SSD_TOTAL_GB": 0, "DISKS_TOTAL_GB": 400, "IN_USE_ADDRESSES": 4}
 for q in json.load(sys.stdin).get("quotas", []):
     if q["metric"] in need:
         m, lim = q["metric"], q["limit"]
@@ -39,7 +59,8 @@ for q in json.load(sys.stdin).get("quotas", []):
         ok = "OK " if free >= need[m] else "THIẾU"
         print(f"    [{ok}] {m:<18} còn {free:>6.0f} / {lim:.0f} (cần ~{need[m]})")
 ' || warn "chưa đọc được quota (bật compute API: gcloud services enable compute.googleapis.com)"
-    info "CPUS cần: 3×4×data_max_nodes_per_zone (data, khi autoscale chạm trần) + 4×spot_max_nodes. Thiếu → data_machine_type=e2-standard-2 hoặc spot_pool_enabled=false"
+    warn "tài khoản dùng thử (Free Trial) còn giới hạn tổng vCPU chạy cùng lúc, có thể thấp hơn quota region ở trên"
+    info "thiếu → data_machine_type=e2-highmem-2, data_max_nodes_per_zone=1, spot_pool_enabled=false; hoặc Upgrade tài khoản (giữ credit còn lại)"
     ;;
 state)
     BUCKET="gs://$PROJECT-tfstate"
@@ -63,7 +84,7 @@ build)
     step "Cloud Build → $REGISTRY"
     "${G[@]}" builds submit "$ROOT" --config "$ROOT/infra/gcp/cloudbuild.yaml" \
         --service-account "$sa" --region "$REGION" \
-        --substitutions "_REGISTRY=$REGISTRY,_FORCE=${FORCE:-0}"
+        --substitutions "_REGISTRY=${REGISTRY%/smart-money},_FORCE=${FORCE:-0}"
     ;;
 deploy)
     "${G[@]}" container clusters get-credentials "$CLUSTER_NAME" --zone "$ZONE"
@@ -139,6 +160,6 @@ destroy)
     info "còn đĩa nào ở trên → gcloud compute disks delete <tên> --zone <zone>"
     ;;
 *)
-    sed -n '2,15p' "$0"
+    usage
     ;;
 esac

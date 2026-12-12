@@ -11,8 +11,9 @@ locals {
       "roles/serviceusage.serviceUsageConsumer",
     ]
     viewer = [
-      "roles/container.clusterViewer",
+      "roles/container.viewer",
       "roles/logging.viewer",
+      "roles/monitoring.viewer",
     ]
   }
 

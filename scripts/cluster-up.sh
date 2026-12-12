@@ -30,6 +30,10 @@ for ref in "$IMG_HIVE_METASTORE" "$IMG_PLATFORM" "$IMG_SIMULATOR" "$IMG_SPARK_JO
         || die "overlays/$ENV_NAME lệch tag với versions.env ($ref)"
 done
 grep -q "tag: ${IMG_AIRFLOW##*:}" "$ROOT/infra/helm/airflow/values.yaml" || die "airflow tag lệch versions.env"
+for ref in "$IMG_SPARK" "$IMG_SPARK_JOBS" "$IMG_SMBATCH"; do
+    grep -q "/$ref\$" "$ROOT/infra/helm/airflow/values-$ENV_NAME.yaml" \
+        || die "airflow values-$ENV_NAME lệch tag với versions.env ($ref)"
+done
 info "OK"
 
 step "1. Namespace + PriorityClass"
@@ -51,6 +55,7 @@ step "2. monitoring (Prometheus Operator CRD trước)"
 helm_up kube-prometheus-stack prometheus-community/kube-prometheus-stack "$CHART_KUBE_PROMETHEUS_STACK" "$MON_NS" kube-prometheus-stack \
     --wait --timeout 10m
 helm_up keda kedacore/keda "$CHART_KEDA" keda keda --wait --timeout 5m
+grafana_dashboards
 
 step "3. kho dữ liệu + spark-operator + log"
 helm_up kafka bitnami/kafka "$CHART_KAFKA" "$NS" kafka
@@ -58,7 +63,8 @@ helm_up minio bitnami/minio "$CHART_MINIO" "$NS" minio
 helm_up cassandra bitnami/cassandra "$CHART_CASSANDRA" "$NS" cassandra
 helm_up redis bitnami/redis "$CHART_REDIS" "$NS" redis
 helm_up postgresql bitnami/postgresql "$CHART_POSTGRESQL" "$NS" postgresql
-helm_up spark-operator spark-operator/spark-operator "$CHART_SPARK_OPERATOR" "$SPARK_OP_NS" spark-operator
+helm_up spark-operator spark-operator/spark-operator "$CHART_SPARK_OPERATOR" "$SPARK_OP_NS" spark-operator \
+    --wait --timeout 5m
 helm_up loki grafana/loki "$CHART_LOKI" "$MON_NS" loki
 helm_up alloy grafana/alloy "$CHART_ALLOY" "$MON_NS" alloy
 
@@ -68,6 +74,10 @@ kubectl create configmap cassandra-schema -n "$NS" --from-file=schema.cql="$ROOT
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl kustomize "$ROOT/infra/k8s/overlays/$ENV_NAME" | render_registry | kubectl apply -f - >/dev/null
 info "đã áp manifest"
+if _has_secret "$NS" telegram-credentials; then
+    kubectl scale deploy/telegram-notifier -n "$NS" --replicas=1 >/dev/null
+    info "telegram-notifier bật (có telegram-credentials)"
+fi
 
 step "5. Airflow + kafka-exporter"
 helm_up airflow apache-airflow/airflow "$CHART_AIRFLOW" "$NS" airflow \
@@ -84,6 +94,24 @@ wait_job "$NS" kafka-topics-init
 wait_job "$NS" minio-setup
 wait_job "$NS" hive-metastore-schema
 wait_job "$NS" cassandra-schema
+
+step "7. Batching: database smart_money + pool Airflow lake_writer"
+kubectl exec -i -n "$NS" postgresql-0 -c postgresql -- \
+    sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -U postgres -h 127.0.0.1 -v ON_ERROR_STOP=1 -q' >/dev/null <<SQL
+DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'smbatch') THEN
+    CREATE ROLE smbatch LOGIN PASSWORD '$(secret_value "$NS" smbatch-postgres password)';
+  ELSE
+    ALTER ROLE smbatch PASSWORD '$(secret_value "$NS" smbatch-postgres password)';
+  END IF;
+END \$\$;
+SELECT 'CREATE DATABASE smart_money OWNER smbatch'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'smart_money')\gexec
+SQL
+info "postgres: role smbatch, database smart_money"
+kubectl exec -n "$NS" deploy/airflow-scheduler -c scheduler -- \
+    airflow pools set lake_writer 1 "Delta single writer" >/dev/null
+info "airflow: pool lake_writer (1 slot)"
 
 step "xong — cluster $ENV_NAME"
 kubectl get pods -n "$NS" -o wide --sort-by=.spec.nodeName | awk '{print $1, $2, $3, $7}' | column -t

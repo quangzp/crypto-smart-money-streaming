@@ -61,3 +61,13 @@ wait_job() {
         die "job/$job không hoàn tất"
     fi
 }
+
+grafana_dashboards() {
+    local f name
+    for f in "$ROOT"/infra/grafana/dashboards/*.json; do
+        name="dashboard-$(basename "$f" .json)"
+        kubectl create configmap "$name" -n "$MON_NS" --from-file="$(basename "$f")=$f" \
+            --dry-run=client -o yaml | kubectl label --local -f - grafana_dashboard=1 -o yaml | kubectl apply -f - >/dev/null
+        info "grafana: $name"
+    done
+}

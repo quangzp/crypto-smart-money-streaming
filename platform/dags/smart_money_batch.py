@@ -34,6 +34,10 @@ STEPS = [
     ("verify", "smbatch.verify", ["check"], False),
 ]
 NO_RETRY = {"gate"}
+RESOURCES = k8s.V1ResourceRequirements(
+    requests={"cpu": "500m", "memory": "1536Mi"},
+    limits={"cpu": "2", "memory": "2560Mi"},
+)
 
 DEFAULTS = {
     "retries": 3,
@@ -62,6 +66,7 @@ with DAG(
             arguments=args,
             env_from=[k8s.V1EnvFromSource(secret_ref=k8s.V1SecretEnvSource(name="smbatch-env"))],
             env_vars={"SPARK_MASTER": "local[2]", "AIRFLOW_RUN_ID": "{{ run_id }}"},
+            container_resources=RESOURCES,
             pool="lake_writer" if writes_lake else "default_pool",
             retries=0 if name in NO_RETRY else DEFAULTS["retries"],
             get_logs=True,

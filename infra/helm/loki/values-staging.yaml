@@ -4,3 +4,6 @@ singleBinary:
     limits: { cpu: "1", memory: 512Mi }
   persistence:
     size: 5Gi
+loki:
+  limits_config:
+    retention_period: 24h

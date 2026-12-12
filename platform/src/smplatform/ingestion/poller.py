@@ -174,14 +174,28 @@ class Poller:
         self.metrics.inc(self.metrics.records, "rejected", bad)
         return ok, bad
 
+    def _behind(self, address: str, head: int) -> int:
+        return head + 1 - (self.cursors.get(address) or self.cfg.start_block)
+
+    def _report_lag(self, behind: dict[str, int]) -> None:
+        if self.metrics.lag is not None:
+            self.metrics.lag.set(max(behind.values(), default=0))
+
     def run_once(self) -> dict:
         started = time.monotonic()
+        cycle_start = self._clock()
         self.refresh_shard()
         head = self.api.head()
         totals = {"valid": 0, "rejected": 0, "failed_addresses": 0, "skipped_addresses": 0}
+        behind = {
+            a: self._behind(a, head)
+            for a in self.addresses
+            if self.skipping.get(a, (0, 0.0))[1] <= cycle_start
+        }
         for address in self.addresses:
             if self.skipping.get(address, (0, 0.0))[1] > self._clock():
                 totals["skipped_addresses"] += 1
+                behind.pop(address, None)
                 continue
             try:
                 ok, bad = self.poll_address(address, head)
@@ -204,9 +218,15 @@ class Poller:
                 self.metrics.inc(self.metrics.errors, type(exc).__name__)
                 totals["failed_addresses"] += 1
                 log.warning("poll %s lỗi: %s", address, exc)
-        lags = [head + 1 - (self.cursors.get(a) or self.cfg.start_block) for a in self.addresses]
+            finally:
+                if address in self.skipping:
+                    behind.pop(address, None)
+                else:
+                    behind[address] = self._behind(address, head)
+                if self._clock() - cycle_start >= self.cfg.interval_s:
+                    self._report_lag(behind)
+        self._report_lag(behind)
         if self.metrics.lag is not None:
-            self.metrics.lag.set(max(lags) if lags else 0)
             self.metrics.cycle.set(time.monotonic() - started)
             self.metrics.skipping.set(len(self.skipping))
         return totals

@@ -27,6 +27,7 @@ Chi tiết poller trên KEDA:
 - Prometheus không trả lời 3 lần liền thì giữ 2 pod (`fallback`).
 - KEDA giữ quyền đặt số pod, nên manifest không còn `replicas`. `kubectl scale` bằng tay sẽ bị KEDA ghi đè.
 - Thêm/bớt pod an toàn nhờ poller tự chia lại ví (§7).
+- `poller_lag_blocks` = số block còn phải đọc của ví chậm nhất trong shard, không tính ví đang bị tạm bỏ qua vì 4xx (thêm pod không giúp gì cho ví đó). Vòng poll ngắn hơn `POLL_INTERVAL_S` thì metric chỉ cập nhật cuối vòng (bình thường = 0). Vòng kéo dài hơn `POLL_INTERVAL_S`, tức poller đang không theo kịp, thì metric cập nhật sau mỗi ví để KEDA thấy tồn đọng ngay trong vòng đó. Trước đây metric chỉ tính cuối vòng với head đầu vòng nên luôn ≈ 0, KEDA không bao giờ scale.
 
 **Không tự động scale (cố ý):** Kafka, Cassandra, MinIO, Redis. Thêm pod cho các hệ này phải chia lại dữ liệu (§5), làm tự động dễ mất dữ liệu hoặc làm cluster quá tải lúc đang cao điểm.
 
@@ -117,7 +118,30 @@ Thứ tự scale tay an toàn: thêm node → scale các hệ dữ liệu (Kafka
 
 Code: `platform/src/smplatform/ingestion/adapters/membership.py`, `platform/src/smplatform/ingestion/poller.py`. Test: `platform/tests/test_ingestion.py`.
 
-## 8. Chưa làm
+## 8. Demo KEDA trên kind
+
+`scripts/demo-keda.sh` dựng lại tình huống poller bị tồn đọng để thấy KEDA tăng rồi giảm pod:
+
+```bash
+./scripts/demo-keda.sh setup    # build platform (nếu thiếu), cài KEDA, áp poller + ScaledObject
+./scripts/demo-keda.sh watch    # terminal 2: lag, pod hiện tại/mong muốn, pod theo node
+./scripts/demo-keda.sh load     # tạo tồn đọng
+./scripts/demo-keda.sh reset    # trả cấu hình poller về bình thường
+```
+
+Xem bằng biểu đồ: dashboard Grafana **KEDA autoscaling: poller** (`infra/grafana/dashboards/keda-poller.json`, `setup` và `cluster-up.sh` tự cài, hoặc `./scripts/demo-keda.sh dashboard`), mở http://localhost:30300/d/keda-poller. Gồm lag so với ngưỡng 100 block (thang log), số pod KEDA muốn và đang chạy (kèm min/max), bản ghi/giây theo từng pod (thấy pod mới nhận phần việc), số pod poller trên mỗi node.
+
+`load` làm 2 việc:
+- `PAGE_LIMIT=2`: mỗi request chỉ lấy 2 bản ghi, giả lập nguồn bị giới hạn tốc độ (Etherscan free: 3 request/giây). Dữ liệu simulator chỉ ~72k giao dịch, để nguyên 1000 bản ghi/request thì đọc lại hết trong vài chục giây, ngắn hơn chu kỳ phản ứng của KEDA (đo mỗi 30 giây, chờ ổn định 60 giây).
+- Kéo lùi cursor của mọi ví trong Redis về 0 (`REWIND=all`, hoặc `REWIND=<số block>`).
+
+Diễn biến mong đợi: lag vọt lên hàng triệu block → khoảng 1–2 phút sau KEDA nâng 2 → 4 → 6 pod → các pod mới ghi danh vào Redis và nhận phần ví của mình → lag về 0 → sau 5 phút ổn định, giảm 1 pod mỗi 2 phút về lại 2.
+
+Lưu ý:
+- Đọc lại gửi trùng ~72k bản ghi vào `transfers.v1`. Spark streaming khử trùng trước silver/gold, và bản ghi cũ đã quá watermark nên không đổi kết quả.
+- Node kind gần hết RAM thì pod poller mới có thể Pending (mỗi pod xin 192Mi), cũng là một cảnh minh hoạ: trên GKE lúc đó Cluster Autoscaler sẽ thêm node.
+
+## 9. Chưa làm
 
 - `rpc-ingester` chưa chia được theo khoảng block, nên chỉ chạy 1 pod.
 - `discord-notifier` cần ledger dùng chung (Postgres hoặc Redis) thì mới chạy được nhiều pod.

@@ -22,6 +22,7 @@ htmlcov/
 infra/gcp/terraform/.terraform/
 infra/gcp/terraform/*.tfstate*
 infra/gcp/terraform/terraform.tfvars
+infra/gcp/terraform/.build/
 infra/team/members.yaml
 
 *.db

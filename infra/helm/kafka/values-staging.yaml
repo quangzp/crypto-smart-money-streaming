@@ -5,3 +5,8 @@ controller:
     limits: { cpu: "1", memory: 1Gi }
   persistence:
     size: 4Gi
+
+overrideConfiguration:
+  log.retention.hours: 48
+  log.retention.bytes: 268435456
+  log.segment.bytes: 67108864

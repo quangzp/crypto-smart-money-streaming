@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telegram-notifier
+  labels: { app.kubernetes.io/name: telegram-notifier }
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app.kubernetes.io/name: telegram-notifier }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: telegram-notifier, app.kubernetes.io/part-of: smart-money-app }
+    spec:
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: notifier
+          image: smart-money/platform
+          command: ["python", "-m", "smplatform.notification.telegram"]
+          env:
+            - { name: KAFKA_BOOTSTRAP, value: "kafka:9092" }
+            - { name: ALERTS_TOPIC, value: "alerts.v1" }
+            - { name: REDIS_SENTINEL, value: "redis:26379" }
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: redis-credentials, key: redis-password } }
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom: { secretKeyRef: { name: telegram-credentials, key: bot-token } }
+            - name: TELEGRAM_CHAT_ID
+              valueFrom: { secretKeyRef: { name: telegram-credentials, key: chat-id } }
+            - name: TELEGRAM_MIN_SEVERITY
+              valueFrom: { secretKeyRef: { name: telegram-credentials, key: min-severity, optional: true } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 20m, memory: 96Mi }
+            limits: { cpu: 300m, memory: 256Mi }

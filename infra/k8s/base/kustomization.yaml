@@ -17,6 +17,7 @@ resources:
   - app/metrics-api.yaml
   - app/alert-relay.yaml
   - app/discord-notifier.yaml
+  - app/telegram-notifier.yaml
 
 configurations:
   - app/kustomizeconfig.yaml

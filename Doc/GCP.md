@@ -16,6 +16,15 @@
 **Chi phí:** chạy `./scripts/gcp.sh price` để lấy đơn giá thật từ Billing Catalog API (con số phụ thuộc region, không ghi cứng ở đây).
 Nguyên tắc: **chỉ bật node khi làm việc** (`gcp.sh pause` / `resume`) — khi pause chỉ còn tiền đĩa.
 
+Rule chặn chi tiêu (terraform tạo khi có `billing_account_id`):
+
+| Rule | Cấu hình (`terraform.tfvars`) | Tác dụng |
+|---|---|---|
+| Budget | `budget_amount`, `budget_currency` (phải trùng tiền tệ billing account, tài khoản VN là `VND`) | Email ở 25/50/80/100% chi thực tế và khi dự báo vượt 100%. Chỉ cảnh báo, không tự dừng |
+| Tự pause | `auto_pause_hour` (mặc định 1h sáng, `Asia/Ho_Chi_Minh`; `-1` = tắt) | 3 job Cloud Scheduler (nằm trong 3 job miễn phí) gọi GKE API: tắt autoscale pool `data`, resize về 0, hạ `batch-spot` max 0. Giống `gcp.sh pause`, quên tắt thì tối đa mất tiền máy tới 1h sáng |
+
+Sáng hôm sau chạy `./scripts/gcp.sh resume` như bình thường.
+
 ## 2. Việc BẠN phải tự làm (cần thẻ / đăng nhập — Claude không làm thay)
 
 1. Tạo tài khoản dùng thử tại https://cloud.google.com/free (cần thẻ để xác minh, không tự trừ tiền).
@@ -39,21 +48,32 @@ Nguyên tắc: **chỉ bật node khi làm việc** (`gcp.sh pause` / `resume`) 
 ./scripts/gcp.sh state       # 1 lần: bucket GCS cho Terraform state
 ./scripts/gcp.sh infra       # terraform apply (~10 phút) — xem plan, gõ yes
 ./scripts/team.sh            # namespace dev-<name> cho thành viên (sau khi có cluster)
-./scripts/gcp.sh build       # Cloud Build 4 image (~20 phút lần đầu)
+./scripts/gcp.sh build       # Cloud Build 7 image (~20 phút lần đầu)
 ./scripts/gcp.sh deploy      # get-credentials + cluster-up.sh prod
 ./scripts/smoke-test.sh      # kiểm từng thành phần + job Spark tích hợp + DAG Airflow
 ENV_NAME=prod ./scripts/drills/run-all.sh   # diễn tập lỗi (Doc/drills/)
 ./scripts/gcp.sh pause       # xong buổi → tắt VM
 ```
 
-Quota thiếu (preflight báo THIẾU): sửa `terraform.tfvars` → `data_machine_type = "e2-standard-2"` hoặc `spot_pool_enabled = false`.
+Quota thiếu (preflight báo THIẾU): sửa `terraform.tfvars` → `data_machine_type = "e2-highmem-2"` (2 vCPU, vẫn 16 GB),
+`data_max_nodes_per_zone = 1`, `spot_pool_enabled = false`. Tài khoản dùng thử còn giới hạn tổng vCPU chạy cùng lúc,
+có thể thấp hơn quota region mà preflight in ra; `infra` báo lỗi quota thì hạ cấu hình như trên hoặc Upgrade tài khoản
+(credit còn lại vẫn giữ, hết credit mới trừ thẻ — nên đặt `billing_account_id` để có budget cảnh báo).
+
+`deploy` còn chuẩn bị luồng Batching chạy theo giờ (DAG `smart_money_batch`):
+- image `smbatch` (`batch/Dockerfile.spark`), Airflow Variable `smbatch_image` đặt qua `AIRFLOW_VAR_SMBATCH_IMAGE`;
+- Secret `smbatch-env` dựng từ các secret có sẵn (MinIO user `lakehouse`, Cassandra, Postgres role `smbatch`);
+- database `smart_money` + role `smbatch` trên Postgres, pool Airflow `lake_writer` 1 slot.
+
+Mã nguồn gửi lên Cloud Build lọc theo `.gcloudignore` (gồm cả `.gitignore`): `.env`, `learn/`, `*.db`,
+`terraform.tfvars` không bị upload. Kiểm tra trước: `gcloud meta list-files-for-upload .`
 
 ## 4. Làm việc nhóm trên 1 project
 
 - **Chỉ chủ project cần thẻ/credit.** Thành viên được cấp quyền bằng Gmail, tự `gcloud auth login`.
 - Danh sách thành viên: `cp infra/team/members.example.yaml infra/team/members.yaml` rồi điền `name`/`email`/`role`
   (file thật nằm trong `.gitignore` — email không lên git). Một file dùng cho cả 2 việc:
-  - `./scripts/gcp.sh infra` → Terraform cấp IAM: developer = deploy/kubectl + Cloud Build + xem log; viewer = chỉ xem
+  - `./scripts/gcp.sh infra` → Terraform cấp IAM: developer = deploy/kubectl + Cloud Build + xem log; viewer = chỉ xem pod, log, metric (không đọc Secret, không exec/port-forward, không sửa gì)
   - `./scripts/team.sh` → namespace thử nghiệm `dev-<name>` cho từng người (quota 1 CPU / 3 GiB, RoleBinding `edit`)
 - **Terraform state dùng chung** trên GCS (`./scripts/gcp.sh state` tạo bucket `<project>-tfstate`, bật versioning):
   có khóa → 2 người không `apply` chồng nhau; ai có quyền cũng chạy được.

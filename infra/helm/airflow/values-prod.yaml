@@ -6,11 +6,16 @@ env:
   - name: AIRFLOW_CONN_KUBERNETES_DEFAULT
     value: '{"conn_type": "kubernetes", "extra": {"in_cluster": true}}'
   - name: AIRFLOW_VAR_SPARK_IMAGE
-    value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark:3.5.9-2
+    value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark:3.5.9-3
   - name: AIRFLOW_VAR_SPARK_JOBS_IMAGE
     value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark-jobs:0.3.0-4
+  - name: AIRFLOW_VAR_SMBATCH_IMAGE
+    value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/smbatch:0.1.0-1
 
 apiServer:
+  startupProbe:
+    failureThreshold: 30
+    periodSeconds: 10
   resources:
     requests: { cpu: 100m, memory: 512Mi }
     limits: { cpu: "1", memory: 1Gi }

@@ -71,8 +71,9 @@ build "$IMG_AIRFLOW" "$I/airflow/Dockerfile" "$ROOT"
 build "$IMG_SPARK_JOBS" "$I/spark-jobs/Dockerfile" "$ROOT" --build-arg SPARK_IMAGE="$(img "$IMG_SPARK")"
 build "$IMG_PLATFORM" "$ROOT/platform/Dockerfile" "$ROOT"
 build "$IMG_SIMULATOR" "$ROOT/simulator/Dockerfile" "$ROOT"
+build "$IMG_SMBATCH" "$ROOT/batch/Dockerfile.spark" "$ROOT"
 
 step "xong — image trên $REGISTRY:"
-for r in "$IMG_HIVE_METASTORE" "$IMG_SPARK" "$IMG_AIRFLOW" "$IMG_SPARK_JOBS" "$IMG_PLATFORM" "$IMG_SIMULATOR"; do
+for r in "$IMG_HIVE_METASTORE" "$IMG_SPARK" "$IMG_AIRFLOW" "$IMG_SPARK_JOBS" "$IMG_PLATFORM" "$IMG_SIMULATOR" "$IMG_SMBATCH"; do
     info "$(img "$r")"
 done

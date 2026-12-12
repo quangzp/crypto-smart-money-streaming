@@ -13,7 +13,7 @@ images:
     newTag: 0.2.0-4
   - name: smart-money/simulator
     newName: localhost:5001/smart-money/simulator
-    newTag: 0.1.0-1
+    newTag: 0.1.0-2
   - name: smart-money/spark-jobs
     newName: localhost:5001/smart-money/spark-jobs
     newTag: 0.3.0-4

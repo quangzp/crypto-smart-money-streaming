@@ -194,3 +194,67 @@ def test_poller_keeps_shard_when_membership_store_fails():
     poller.membership.shard = broken
     assert poller.refresh_shard() is False
     assert poller.shard == (0, 1) and len(poller.addresses) == 50
+
+
+class FakeGauge:
+    def __init__(self) -> None:
+        self.values: list[float] = []
+
+    def set(self, value: float) -> None:
+        self.values.append(value)
+
+
+class LagMetrics(NoMetrics):
+    def __init__(self) -> None:
+        super().__init__()
+        self.lag, self.cycle, self.skipping = FakeGauge(), FakeGauge(), FakeGauge()
+
+
+class SlowApi:
+    def __init__(self, now: dict, head: int, seconds_per_address: float) -> None:
+        self.now, self.head_block, self.cost = now, head, seconds_per_address
+
+    def head(self) -> int:
+        return self.head_block
+
+    def transfers(self, address, from_block, to_block, limit) -> dict:
+        self.now["t"] += self.cost
+        return {"transfers": [], "next_cursor": None}
+
+
+def test_lag_reports_backlog_during_long_cycle_and_ignores_skipped(prices):
+    addrs = [f"0x{i:040x}" for i in range(3)]
+    skipped = "0x" + "f" * 40
+    now = {"t": 0.0}
+    cursors = MemoryCursorStore()
+    metrics = LagMetrics()
+    poller = Poller(
+        PollerConfig(addresses=[*addrs, skipped], start_block=0, interval_s=5),
+        SlowApi(now, head=1000, seconds_per_address=4),
+        MemorySink(),
+        cursors,
+        prices,
+        metrics,
+        clock=lambda: now["t"],
+    )
+    poller.skipping[skipped] = (1, 10_000.0)
+    poller.run_once()
+    assert metrics.lag.values[0] == 1001
+    assert metrics.lag.values[-1] == 0
+    assert all(cursors.get(a) == 1001 for a in addrs) and cursors.get(skipped) is None
+
+
+def test_lag_stays_zero_when_cycle_is_fast(prices):
+    now = {"t": 0.0}
+    metrics = LagMetrics()
+    poller = Poller(
+        PollerConfig(addresses=[f"0x{i:040x}" for i in range(3)], start_block=0, interval_s=5),
+        SlowApi(now, head=1000, seconds_per_address=0.01),
+        MemorySink(),
+        MemoryCursorStore(),
+        prices,
+        metrics,
+        clock=lambda: now["t"],
+    )
+    poller.run_once()
+    assert metrics.lag.values == [0]

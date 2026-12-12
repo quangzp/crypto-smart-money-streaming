@@ -6,6 +6,12 @@ locals {
     "cloudbuild.googleapis.com",
     "cloudbilling.googleapis.com",
     "billingbudgets.googleapis.com",
+    "cloudscheduler.googleapis.com",
+    "cloudresourcemanager.googleapis.com",
+    "pubsub.googleapis.com",
+    "cloudfunctions.googleapis.com",
+    "run.googleapis.com",
+    "eventarc.googleapis.com",
   ]
 }
 
@@ -154,21 +160,183 @@ resource "google_container_node_pool" "batch_spot" {
 resource "google_billing_budget" "trial" {
   count           = var.billing_account_id == "" ? 0 : 1
   billing_account = var.billing_account_id
-  display_name    = "smart-money ${var.budget_usd} USD"
+  display_name    = "smart-money ${var.budget_amount} ${var.budget_currency}"
 
   budget_filter { projects = ["projects/${data.google_project.this.number}"] }
 
   amount {
     specified_amount {
-      currency_code = "USD"
-      units         = tostring(var.budget_usd)
+      currency_code = var.budget_currency
+      units         = tostring(var.budget_amount)
     }
   }
+  threshold_rules { threshold_percent = 0.25 }
   threshold_rules { threshold_percent = 0.5 }
   threshold_rules { threshold_percent = 0.8 }
   threshold_rules { threshold_percent = 1.0 }
+  threshold_rules {
+    threshold_percent = 1.0
+    spend_basis       = "FORECASTED_SPEND"
+  }
+
+  dynamic "all_updates_rule" {
+    for_each = local.budget_guard ? [1] : []
+    content {
+      pubsub_topic                   = google_pubsub_topic.budget[0].id
+      disable_default_iam_recipients = false
+    }
+  }
+}
+
+locals {
+  node_pool_api = "https://container.googleapis.com/v1/projects/${var.project_id}/locations/${var.zones[0]}/clusters/${google_container_cluster.main.name}/nodePools"
+  auto_pause_all = {
+    "1-data-autoscaling-off" = { minute = 0, path = "data:setAutoscaling", body = jsonencode({ autoscaling = { enabled = false } }) }
+    "2-data-size-0"          = { minute = 5, path = "data:setSize", body = jsonencode({ nodeCount = 0 }) }
+    "3-spot-max-0"           = { minute = 10, path = "batch-spot:setAutoscaling", body = jsonencode({ autoscaling = { enabled = true, minNodeCount = 0, maxNodeCount = 0 } }) }
+  }
+  auto_pause_jobs = {
+    for k, v in local.auto_pause_all : k => v
+    if var.auto_pause_hour >= 0 && (var.spot_pool_enabled || !startswith(k, "3-"))
+  }
+}
+
+resource "google_service_account" "auto_pause" {
+  count        = var.auto_pause_hour < 0 && !local.budget_guard ? 0 : 1
+  account_id   = "smart-money-auto-pause"
+  display_name = "Cloud Scheduler tự pause node pool"
+}
+
+resource "google_project_iam_member" "auto_pause" {
+  count   = var.auto_pause_hour < 0 && !local.budget_guard ? 0 : 1
+  project = var.project_id
+  role    = "roles/container.clusterAdmin"
+  member  = "serviceAccount:${google_service_account.auto_pause[0].email}"
+}
+
+resource "google_cloud_scheduler_job" "auto_pause" {
+  for_each  = local.auto_pause_jobs
+  name      = "smart-money-auto-pause-${each.key}"
+  region    = var.region
+  schedule  = "${each.value.minute} ${var.auto_pause_hour} * * *"
+  time_zone = var.auto_pause_time_zone
+
+  retry_config { retry_count = 3 }
+
+  http_target {
+    http_method = "POST"
+    uri         = "${local.node_pool_api}/${each.value.path}"
+    body        = base64encode(each.value.body)
+    headers     = { "Content-Type" = "application/json" }
+    oauth_token {
+      service_account_email = google_service_account.auto_pause[0].email
+      scope                 = "https://www.googleapis.com/auth/cloud-platform"
+    }
+  }
+
+  depends_on = [google_project_service.apis, google_project_iam_member.auto_pause, google_container_node_pool.data]
 }
 
 data "google_project" "this" {
   project_id = var.project_id
+}
+
+locals {
+  budget_guard = var.billing_account_id != "" && var.budget_auto_pause
+}
+
+resource "google_pubsub_topic" "budget" {
+  count      = local.budget_guard ? 1 : 0
+  name       = "smart-money-budget"
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_storage_bucket" "functions" {
+  count                       = local.budget_guard ? 1 : 0
+  name                        = "${var.project_id}-functions"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = true
+}
+
+data "archive_file" "budget_guard" {
+  type        = "zip"
+  source_dir  = "${path.module}/../functions/budget_guard"
+  output_path = "${path.module}/.build/budget_guard.zip"
+}
+
+resource "google_storage_bucket_object" "budget_guard" {
+  count  = local.budget_guard ? 1 : 0
+  name   = "budget_guard-${data.archive_file.budget_guard.output_md5}.zip"
+  bucket = google_storage_bucket.functions[0].name
+  source = data.archive_file.budget_guard.output_path
+}
+
+resource "google_service_account" "fn_build" {
+  count        = local.budget_guard ? 1 : 0
+  account_id   = "smart-money-fn-build"
+  display_name = "Cloud Build — Cloud Functions"
+}
+
+resource "google_project_iam_member" "fn_build" {
+  for_each = local.budget_guard ? toset([
+    "roles/logging.logWriter",
+    "roles/artifactregistry.writer",
+    "roles/storage.objectViewer",
+  ]) : toset([])
+  project = var.project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.fn_build[0].email}"
+}
+
+resource "google_project_iam_member" "budget_guard_invoker" {
+  for_each = local.budget_guard ? toset([
+    "roles/run.invoker",
+    "roles/eventarc.eventReceiver",
+    "roles/serviceusage.serviceUsageConsumer",
+  ]) : toset([])
+  project = var.project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.auto_pause[0].email}"
+}
+
+resource "google_cloudfunctions2_function" "budget_guard" {
+  count    = local.budget_guard ? 1 : 0
+  name     = "smart-money-budget-guard"
+  location = var.region
+
+  build_config {
+    runtime         = "python312"
+    entry_point     = "handle"
+    service_account = google_service_account.fn_build[0].id
+    source {
+      storage_source {
+        bucket = google_storage_bucket.functions[0].name
+        object = google_storage_bucket_object.budget_guard[0].name
+      }
+    }
+  }
+
+  service_config {
+    max_instance_count    = 1
+    available_memory      = "256M"
+    timeout_seconds       = 540
+    service_account_email = google_service_account.auto_pause[0].email
+    environment_variables = {
+      CLUSTER   = "projects/${var.project_id}/locations/${var.zones[0]}/clusters/${google_container_cluster.main.name}"
+      LOCATION  = "projects/${var.project_id}/locations/${var.zones[0]}"
+      SPOT_POOL = tostring(var.spot_pool_enabled)
+    }
+  }
+
+  event_trigger {
+    trigger_region        = var.region
+    event_type            = "google.cloud.pubsub.topic.v1.messagePublished"
+    pubsub_topic          = google_pubsub_topic.budget[0].id
+    retry_policy          = "RETRY_POLICY_DO_NOT_RETRY"
+    service_account_email = google_service_account.auto_pause[0].email
+  }
+
+  depends_on = [google_project_iam_member.fn_build, google_project_iam_member.budget_guard_invoker]
 }

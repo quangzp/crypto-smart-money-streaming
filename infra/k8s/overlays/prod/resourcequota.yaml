@@ -4,9 +4,9 @@ metadata:
   name: smart-money-quota
 spec:
   hard:
-    requests.cpu: "10"
+    requests.cpu: "14"
     requests.memory: 32Gi
-    limits.cpu: "40"
+    limits.cpu: "80"
     limits.memory: 56Gi
     pods: "120"
     persistentvolumeclaims: "40"

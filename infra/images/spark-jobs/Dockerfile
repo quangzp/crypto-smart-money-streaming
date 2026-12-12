@@ -1,4 +1,4 @@
-ARG SPARK_IMAGE=smart-money/spark:3.5.9-2
+ARG SPARK_IMAGE=smart-money/spark:3.5.9-3
 FROM ${SPARK_IMAGE}
 
 USER root

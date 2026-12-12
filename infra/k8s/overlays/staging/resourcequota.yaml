@@ -6,7 +6,7 @@ spec:
   hard:
     requests.cpu: "6"
     requests.memory: 15Gi
-    limits.cpu: "32"
+    limits.cpu: "48"
     limits.memory: 32Gi
     pods: "80"
     persistentvolumeclaims: "30"
