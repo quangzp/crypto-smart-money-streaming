@@ -20,7 +20,9 @@ EOF
 case "${1:-help}" in setup|load|watch|reset|dashboard) ;; *) usage; exit 0 ;; esac
 need kubectl
 ctx="$(kubectl config current-context)"
-[[ "$ctx" == kind-* ]] || die "demo chạy trên kind (context hiện tại: $ctx)"
+if [ "$1" = setup ]; then
+    [[ "$ctx" == kind-* ]] || die "setup chỉ dành cho kind; trên GKE poller + KEDA đã cài sẵn qua gcp.sh deploy (context: $ctx)"
+fi
 
 prom() {
     local q

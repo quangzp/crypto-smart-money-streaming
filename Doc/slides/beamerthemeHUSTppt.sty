@@ -1,0 +1,158 @@
+% beamerthemeHUSTppt -- Beamer theme that reproduces HUST_PPT_template_2022_Blue_16x9.pptx.
+%
+% Backgrounds are the template's own images (ppt/media/*.png, downscaled to 3200x1800), and every
+% position, size and colour below is read from the pptx XML, so a compiled PDF looks like the
+% PowerPoint deck rather than like a Beamer approximation of it:
+%   page        33.867 x 19.05 cm (12192000 x 6858000 EMU)
+%   frame title 28 pt, white, bold, box at x 0.94 cm, y 0.31 cm, h 1.21 cm (slideLayout2 "title")
+%   body        x 0.94 cm, from y 2.94 cm, width 31.98 cm (slideLayout2 body placeholder)
+%   page number 12 pt navy 00376F, bottom right (sldNum)
+%   title page  logo at (1.07, 0.92) cm, 8.82 cm wide; title 54 pt red C00000 at y 6.16 cm
+%   thank you   72 pt red C00000, box at x 15.57 cm, y 7.97 cm
+% Compile with XeLaTeX (fontspec, Arial). See slide/README or the hust-slides skill.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{beamerthemeHUSTppt}[2026/11/27 HUST pptx-2022 look for Beamer]
+
+\RequirePackage{tikz}
+\RequirePackage{xcolor}
+\RequirePackage{graphicx}
+\RequirePackage{fontspec}
+
+\setsansfont{Arial}
+\setmainfont{Arial}
+\renewcommand{\familydefault}{\sfdefault}
+
+\definecolor{hustnavy}{HTML}{00376F}
+\definecolor{hustred}{HTML}{C00000}
+\definecolor{hustbody}{HTML}{1F1F1F}
+\definecolor{hustgrey}{HTML}{6B6B6B}
+\definecolor{hustlight}{HTML}{E8EEF6}
+
+% exact pptx page; beamer's own 16:9 is 16x9 cm and would force every pptx size to be rescaled
+\setlength{\paperwidth}{33.867cm}
+\setlength{\paperheight}{19.05cm}
+\geometry{paperwidth=33.867cm,paperheight=19.05cm}
+
+\newcommand{\hustbgdir}{theme/bg/}
+\newcommand{\hust@bg}{content-full}
+\newcommand{\hustBackground}[1]{\renewcommand{\hust@bg}{#1}}
+% the four content backgrounds of the template: footer = logo+name | logo | HUST+name | HUST
+\newcommand{\useStyleFull}{\hustBackground{content-full}}
+\newcommand{\useStyleLogoOnly}{\hustBackground{content-logo}}
+\newcommand{\useStyleHustFull}{\hustBackground{content-hust-text}}
+\newcommand{\useStyleHustOnly}{\hustBackground{content-hust}}
+
+\newif\ifHustPageNum \HustPageNumtrue
+\newcommand{\showPageNumber}{\HustPageNumtrue}
+\newcommand{\hidePageNumber}{\HustPageNumfalse}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{background}{%
+  \includegraphics[width=\paperwidth,height=\paperheight]{\hustbgdir\hust@bg.png}%
+  \ifHustPageNum
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=east,text=hustnavy,font=\fontsize{14}{14}\selectfont\bfseries]
+      at ([xshift=-1.55cm,yshift=1.45cm]current page.south east) {\insertframenumber};
+  \end{tikzpicture}%
+  \fi}
+
+% frame title inside the navy bar
+\setbeamertemplate{headline}{\vspace*{2.3cm}}
+\setbeamertemplate{frametitle}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=west,text=white,font=\fontsize{28}{32}\selectfont\bfseries,inner sep=0pt]
+      at ([xshift=0.94cm,yshift=-0.92cm]current page.north west) {\insertframetitle};
+  \end{tikzpicture}}
+\setbeamersize{text margin left=0.94cm,text margin right=0.94cm}
+
+% body type: pptx body placeholder defaults to 28/24/20 pt by level; 20 pt keeps a slide dense
+\setbeamerfont{normal text}{size=\fontsize{20}{25}}
+\AtBeginDocument{\usebeamerfont{normal text}\selectfont}
+\setbeamerfont{itemize/enumerate body}{size=\fontsize{20}{25}}
+\setbeamerfont{itemize/enumerate subbody}{size=\fontsize{18}{22}}
+\setbeamerfont{block title}{size=\fontsize{20}{24},series=\bfseries}
+\setbeamerfont{caption}{size=\fontsize{15}{18},shape=\itshape}
+\setbeamerfont{footnote}{size=\fontsize{13}{16}}
+\setbeamercolor{normal text}{fg=hustbody}
+\setbeamercolor{structure}{fg=hustnavy}
+\setbeamercolor{block title}{bg=,fg=hustnavy}
+\setbeamercolor{block body}{bg=,fg=hustbody}
+\setbeamercolor{block title alerted}{bg=,fg=hustnavy}
+\setbeamercolor{block body alerted}{bg=,fg=hustbody}
+\setbeamercolor{alerted text}{fg=hustbody}
+\setbeamerfont{alerted text}{series=\bfseries}
+\setbeamercolor{caption name}{fg=hustgrey}
+\setbeamertemplate{caption}{\centering\color{hustgrey}\insertcaption\par}
+\setbeamertemplate{itemize item}{\color{hustnavy}\textbullet}
+\setbeamertemplate{itemize subitem}{\color{hustnavy}--}
+\setbeamertemplate{enumerate item}{\color{hustnavy}\insertenumlabel.}
+% blocks: navy bold title over a thin rule, no fill (design language, SKILL.md 3b)
+\setbeamertemplate{block begin}{\par\vskip2pt{\usebeamerfont{block title}\color{hustnavy}\insertblocktitle\par}%
+  \vskip1pt{\color{hustnavy}\hrule height 0.8pt}\vskip5pt\usebeamercolor[fg]{block body}}
+\setbeamertemplate{block end}{\par\vskip4pt}
+\setbeamertemplate{block alerted begin}{\par\vskip2pt{\usebeamerfont{block title}\color{hustnavy}\insertblocktitle\par}%
+  \vskip1pt{\color{hustnavy}\hrule height 0.8pt}\vskip5pt\usebeamercolor[fg]{block body}}
+\setbeamertemplate{block alerted end}{\par\vskip4pt}
+\setlength{\leftmargini}{1.1em}
+
+% ---- special pages ---------------------------------------------------------------------------
+\newcommand{\hustintropage}{{%
+  \setbeamertemplate{background}{\includegraphics[width=\paperwidth,height=\paperheight]{\hustbgdir intro.png}}%
+  \begin{frame}[plain]\end{frame}}}
+
+% \husttitlepage{title}{subtitle}{authors}  -- template slide 3 / old deck slide 2
+\newcommand{\husttitlepage}[3]{{%
+  \setbeamertemplate{background}{%
+    \includegraphics[width=\paperwidth,height=\paperheight]{\hustbgdir title.png}%
+    \begin{tikzpicture}[remember picture,overlay]
+      \node[anchor=north west,inner sep=0pt] at ([xshift=1.07cm,yshift=-0.92cm]current page.north west)
+        {\includegraphics[width=8.82cm]{\hustbgdir logo-title.png}};
+    \end{tikzpicture}}%
+  \begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+      \node[anchor=north west,text width=19cm,inner sep=0pt,align=left] at ([xshift=2.4cm,yshift=-6.16cm]current page.north west)
+        {{\color{hustred}\fontsize{46}{52}\selectfont\bfseries #1\par}
+         \vspace{0.5cm}{\color{hustred}\fontsize{26}{31}\selectfont\bfseries #2\par}
+         \vspace{0.9cm}{\color{hustred}\fontsize{22}{30}\selectfont\bfseries #3\par}};
+    \end{tikzpicture}
+  \end{frame}}}
+
+% section divider (left HUST panel). Use for at most the 4-5 top-level parts, never per sub-topic.
+\newcommand{\hustsectionpage}[1]{{%
+  \setbeamertemplate{background}{\includegraphics[width=\paperwidth,height=\paperheight]{\hustbgdir section.png}}%
+  \begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+      \node[text width=16cm,align=center,text=hustred,font=\fontsize{60}{68}\selectfont\bfseries]
+        at ([xshift=6.15cm]current page.center) {#1};
+    \end{tikzpicture}
+  \end{frame}}}
+
+\newcommand{\hustthankyou}[1][THANK YOU !]{{%
+  \setbeamertemplate{background}{\includegraphics[width=\paperwidth,height=\paperheight]{\hustbgdir section.png}}%
+  \begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+      \node[text=hustred,font=\fontsize{66}{72}\selectfont\bfseries]
+        at ([xshift=6.15cm]current page.center) {#1};
+    \end{tikzpicture}
+  \end{frame}}}
+
+% ---- helpers for dense, readable slides ----------------------------------------------------
+% \takeaway{...}: one closing sentence, "Nhận xét:" + thin navy rule on the left; no box, no arrow
+\newcommand{\takeaway}[1]{%
+  \par\vfill
+  \noindent\begin{tikzpicture}\node[inner sep=0pt,text width=\dimexpr\textwidth-0.6cm\relax,
+      font=\fontsize{19}{24}\selectfont,anchor=north west] (t) at (0.45cm,0) {\textbf{Nhận xét:} #1};
+    \draw[hustnavy,line width=2.2pt] (0,0.05cm) -- (0,0 |- t.south);\end{tikzpicture}\par\vspace{1.55cm}}
+% figure / table labels: "Hình n." / "Bảng n." in grey, numbered through the deck
+\newcounter{hustfig}\newcounter{husttab}
+\newcommand{\figcap}[1]{\par\vspace{2pt}{\centering\fontsize{14}{17}\selectfont\color{hustgrey}\stepcounter{hustfig}Hình \thehustfig. #1\par}}
+\newcommand{\tabcap}[1]{\par\vspace{2pt}{\fontsize{14}{17}\selectfont\color{hustgrey}\stepcounter{husttab}Bảng \thehusttab. #1\par}\vspace{2pt}}
+% \source{...}: small grey provenance line (dataset, n, resolution, run)
+\newcommand{\source}[1]{{\par\fontsize{13}{16}\selectfont\color{hustgrey}#1\par}}
+% \pending{w}{h}{what}: dashed grey box for content that does not exist yet. Never fill it with invented numbers.
+\newcommand{\pending}[3]{%
+  \begin{tikzpicture}\node[draw=hustgrey,dashed,line width=1pt,minimum width=#1,minimum height=#2,
+    text width=\dimexpr#1-0.8cm\relax,align=center,font=\fontsize{16}{20}\selectfont,text=hustgrey]
+    {\textbf{Chờ số liệu}\\[2pt]#3};\end{tikzpicture}}
+% \review{...}: note for the draft -- something the group must confirm before the real deck
+\newcommand{\review}[1]{{\fontsize{14}{17}\selectfont\color{hustgrey}\textbf{[Cần xác nhận]} #1}}

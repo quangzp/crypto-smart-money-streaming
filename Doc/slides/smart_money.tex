@@ -1,0 +1,416 @@
+\documentclass[t,20pt]{beamer}
+\usetheme{HUSTppt}
+\usepackage{booktabs,array,amsmath,amssymb,adjustbox}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\renewcommand{\arraystretch}{1.25}
+\setmonofont{Menlo}[Scale=0.85]
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\tb}{\fontsize{16}{20}\selectfont\setlength{\tabcolsep}{5pt}}
+\newcommand{\tbs}{\fontsize{15}{18.5}\selectfont\setlength{\tabcolsep}{5pt}}
+\newcommand{\sub}[1]{{\color{hustnavy}\textbf{#1}}\par\vspace{3pt}}
+
+\begin{document}
+\husttitlepage{Smart Money Tracking}{Giám sát dòng tiền on-chain bằng Kafka, Spark và Kubernetes}{Nhóm:\\Nguyễn Vũ Mạnh – 20250134E\\{}[Họ tên – MSSV]\\{}[Họ tên – MSSV]\\{}[Họ tên – MSSV]}
+
+\begin{frame}{Nội dung trình bày}
+\vspace{0.4cm}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{enumerate}
+\item \textbf{Bài toán} – phát hiện quỹ nạp tiền lên sàn, đo dòng tiền ròng, yêu cầu chất lượng
+\item \textbf{Kiến trúc} – vì sao cần hai luồng, từng bước xử lý, vì sao chọn từng công nghệ
+\end{enumerate}
+\column{0.48\textwidth}
+\begin{enumerate}
+\setcounter{enumi}{2}
+\item \textbf{Triển khai} – Kubernetes, chịu lỗi, tự mở rộng, chạy trên GKE
+\item \textbf{Kết quả và kết luận} – số đo khi chạy thật, khôi phục dữ liệu, hạn chế
+\end{enumerate}
+\end{columns}
+\vspace{0.6cm}
+Hệ thống đọc giao dịch Ethereum thật, gắn nhãn ví, gửi cảnh báo lên Discord trong vài giây và mỗi giờ tính lại số chính thức từ dữ liệu gốc.
+\end{frame}
+
+% =================================================================
+\hustsectionpage{Bài toán}
+
+\begin{frame}{Quỹ nạp tiền lên sàn thường là dấu hiệu sắp bán}
+\begin{columns}[T]
+\column{0.52\textwidth}
+\begin{itemize}
+\item Trên blockchain mọi giao dịch đều công khai, nhưng chỉ hiện địa chỉ ví, không có tên chủ ví.
+\item Quỹ, market maker và cá voi giữ tài sản ở ví riêng. Họ chuyển lên sàn khi định bán.
+\item Lệnh nạp lên sàn xuất hiện trên chuỗi \textbf{trước khi} lệnh bán vào sổ lệnh. Ai thấy sớm thì có thời gian phản ứng.
+\end{itemize}
+\vspace{4pt}
+\sub{Đầu vào}
+Mỗi giao dịch có \code{tx\_hash}, thời gian, ví gửi, ví nhận, token, số lượng và giá trị USD tại thời điểm đó.
+\column{0.45\textwidth}
+\noindent{\tb\begin{tabular}{L{2.9cm}L{10.6cm}}\toprule
+\textbf{Nhãn} & \textbf{Gồm những ví nào} \\ \midrule
+\code{FUND\_MM} & Quỹ (a16z, Paradigm), market maker (Wintermute, Jump), cá voi \\
+\code{CEX} & Ví nóng và ví nạp của Binance, Coinbase, OKX, Bybit \\
+\code{OTHER} & Smart contract, bridge, người dùng nhỏ lẻ \\
+\bottomrule\end{tabular}\par}
+\tabcap{Ba nhóm ví. Nhãn lấy từ danh bạ \code{eth-labels} cộng ví nóng của sàn, lưu theo SCD Type 2 vì nhãn đổi theo thời gian.}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Hai bài toán: một giao dịch lớn và xu hướng trong 10 phút}
+\noindent{\tb\begin{tabular}{L{4.2cm}L{13.1cm}L{13.1cm}}\toprule
+ & \textbf{Bài toán 1: cảnh báo nạp sàn} & \textbf{Bài toán 2: dòng tiền ròng (NetFlow)} \\ \midrule
+Đơn vị xét & từng giao dịch & mọi giao dịch của một thực thể trong cửa sổ $W$ \\
+Điều kiện / công thức & gửi là \code{FUND\_MM}, nhận là \code{CEX}, giá trị $\ge$ 1 triệu USD; bỏ chuyển nội bộ giữa ví cùng chủ & $\mathrm{NetFlow}(E,W)=\sum_{to\in E}v-\sum_{from\in E}v$, cửa sổ 10 phút trượt mỗi 1 phút \\
+Đọc kết quả & mức HIGH hoặc CRITICAL theo giá trị & âm lớn: đang xả hàng; dương lớn: đang gom; gần 0: chuyển nội bộ \\
+Độ trễ cần & vài giây & cập nhật mỗi phút \\
+Dùng để & báo động sớm & kiểm tra cảnh báo có đi kèm rút vốn thật không \\
+\bottomrule\end{tabular}\par}
+\tabcap{$v$ là giá trị USD của giao dịch. Ngưỡng 1 triệu USD tránh cảnh báo từ giao dịch thử và phí gas.}
+\vspace{6pt}
+Ví dụ khi chạy thật trên GKE: Spartan Group (\code{FUND\_MM}) chuyển khoảng \textbf{4,3 triệu USD} lên Binance, cảnh báo được gửi lên Discord.
+\end{frame}
+
+\begin{frame}{Năm yêu cầu chất lượng gắn lên đầu ra của hai bài toán}
+\noindent{\tb\begin{tabular}{L{8.2cm}L{17.6cm}L{4.6cm}}\toprule
+\textbf{Yêu cầu} & \textbf{Cách hệ thống đáp ứng} & \textbf{Bài toán} \\ \midrule
+Bớt cảnh báo giả, đo được & ngưỡng động theo z-score so với baseline của từng thực thể (median, MAD theo giờ trong ngày) & 1 \\
+Biết tín hiệu nào đã chắc & mỗi tín hiệu có trạng thái \code{provisional}, batch đối soát lại và chuyển thành \code{final} & 1, 2 \\
+Nhãn ví đổi theo thời gian & tra nhãn đúng tại thời điểm giao dịch (bảng SCD2) & 1, 2 \\
+Nhìn toàn thị trường & NetFlow theo từng token, so với phân vị lịch sử & 2 \\
+Công bố được độ tin cậy & tỉ lệ \code{provisional} khớp \code{final}, mục tiêu $\ge$ 95\% & 1, 2 \\
+\bottomrule\end{tabular}\par}
+\tabcap{Không thêm bài toán nghiệp vụ mới. Mỗi yêu cầu là một cơ chế dữ liệu. Tham khảo cách làm của Glassnode, CryptoQuant, Whale Alert.}
+\takeaway{Streaming cho số nhanh nhưng có thể sai; batch đối soát lại nên mỗi con số đều biết đã \textbf{chắc} hay chưa.}
+\end{frame}
+
+% =================================================================
+\hustsectionpage{Kiến trúc}
+
+\begin{frame}{Kiến trúc Lambda: streaming cho số tạm, batch cho số chính thức}
+\noindent{\tb\begin{tabular}{L{5.4cm}L{12.5cm}L{12.5cm}}\toprule
+ & \textbf{Luồng streaming (speed layer)} & \textbf{Luồng batch} \\ \midrule
+Nguồn & Infura RPC, Ethereum mainnet theo từng block & Etherscan API theo khoảng block \\
+Vận chuyển & Kafka \code{transfers.v1}, 12 partition & file gốc trong raw zone \\
+Xử lý & Spark Structured Streaming, lô 15 s & Spark, Airflow chạy mỗi giờ \\
+Lưu & Delta trên MinIO, Cassandra & Delta trên Cloudflare R2, Postgres, Cassandra \\
+Đầu ra & cảnh báo, NetFlow tạm thời & số chính thức, ghi đè số tạm \\
+Độ trễ & vài giây & khoảng 1 giờ \\
+\bottomrule\end{tabular}\par}
+\tabcap{Hai luồng độc lập. Mỗi bảng Delta chỉ có đúng một job ghi.}
+\takeaway{Batch tính lại từ dữ liệu gốc không đổi, nên dữ liệu đến trễ, bản trùng hay nhãn sai ở luồng streaming đều được sửa ở lần chạy sau.}
+\end{frame}
+
+\begin{frame}{Vì sao cần cả hai luồng mà không chỉ streaming}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\sub{Streaming nhanh nhưng có thể sai}
+\begin{itemize}
+\item Dữ liệu đến trễ, bản trùng, nhãn ví đổi sau khi đã cảnh báo đều làm số streaming sai.
+\item Batch đọc lại dữ liệu đã chốt và ghi đè số chính thức, giống cách Glassnode sửa số khi nhãn đổi.
+\item Thiết kế đầu cho cảnh báo đi qua batch, không đạt dưới 60 s, nên tách cảnh báo ra luồng riêng.
+\item Không chọn Kappa (chỉ streaming): nhãn SCD2, baseline, KMeans cần tính trên toàn lịch sử.
+\end{itemize}
+\column{0.47\textwidth}
+\sub{Batch còn nuôi ngược cho streaming}
+\begin{itemize}
+\item Trên dữ liệu thật, số giao dịch $\ge$ 1 triệu USD từ quỹ \textbf{thẳng} tới ví sàn đã biết là \textbf{0}.
+\item 335 giao dịch (khoảng 948 triệu USD) đi qua một ví chưa có nhãn rồi vào sàn trong 24 giờ.
+\item Batch suy ra các ví nạp trung gian này, gắn nhãn \code{CEX}; streaming nạp lại danh bạ bằng broadcast join.
+\end{itemize}
+\source{Số liệu từ lần phân tích dữ liệu Etherscan của nhóm, ghi trong \code{docs/design/architecture.md} mục 10.1.}
+\end{columns}
+\takeaway{Chỉ dùng danh bạ ví có sẵn thì luật cảnh báo không khớp giao dịch nào; batch gắn nhãn ví nạp mới làm cảnh báo hoạt động.}
+\end{frame}
+
+\begin{frame}{Sơ đồ luồng dữ liệu}
+\vspace{-0.3cm}
+{\centering\includegraphics[height=12.6cm]{images/data-flow.png}\par}
+\figcap{Nguồn bên trái, xử lý ở giữa (streaming phía trên, batch phía dưới), lưu trữ phía dưới, phục vụ và cảnh báo bên phải.}
+\end{frame}
+
+\begin{frame}{Luồng streaming: từ block Ethereum tới Discord trong vài giây}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\begin{enumerate}
+\item \code{rpc-ingester} đọc từng block qua Infura, ghi vào Kafka \code{transfers.v1}, key là địa chỉ ví.
+\item Spark Streaming xử lý mỗi 15 s: bronze (thô), silver (bỏ trùng, watermark), gold (cảnh báo, NetFlow).
+\item Kết quả ghi vào Cassandra cho dashboard và Delta trên MinIO.
+\item \code{alert-relay} đọc thay đổi của bảng gold alerts, đẩy sang Kafka \code{alerts.v1}.
+\item \code{discord-notifier} gửi tin, ghi sổ để không gửi trùng.
+\end{enumerate}
+\column{0.42\textwidth}
+\sub{Exactly-once}
+\begin{itemize}
+\item Offset Kafka lưu trong checkpoint trên MinIO.
+\item Ghi Delta theo \code{batchId}, ghi Cassandra kiểu upsert: chạy lại một lô không sinh bản trùng.
+\item Driver chết thì chạy lại từ checkpoint.
+\end{itemize}
+\vspace{4pt}
+\sub{Dữ liệu lỗi}
+Bản ghi sai schema hoặc không qua kiểm tra chất lượng đi vào \code{transfers.v1.dlq}.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Luồng batch: mỗi giờ chạy 8 bước, có cổng kiểm tra trước gold}
+\begin{columns}[T]
+\column{0.6\textwidth}
+\noindent{\tb\begin{tabular}{L{3.2cm}L{14.6cm}}\toprule
+\textbf{Bước} & \textbf{Làm gì} \\ \midrule
+raw & lấy giao dịch theo khoảng block, giữ nguyên file gốc \\
+bronze & nạp vào bảng Delta, chưa sửa gì \\
+silver & kiểm tra, gắn giá USD, bỏ trùng \\
+gate & kiểm tra chất lượng; không đạt thì dừng \\
+gold & tính cảnh báo, NetFlow, NetFlow theo token \\
+publish & đẩy sang Postgres và Cassandra \\
+finalize & chuyển \code{provisional} thành \code{final} \\
+verify & kiểm các bất biến, lưu dấu vân tay dữ liệu \\
+\bottomrule\end{tabular}\par}
+\tabcap{DAG Airflow \code{smart\_money\_batch}, mỗi bước là một pod (KubernetesPodOperator).}
+\column{0.37\textwidth}
+\begin{itemize}
+\item Mọi bước tất định và chạy lại được: chạy hai lần cho cùng kết quả.
+\item S3 không có rename nguyên tử, nên mỗi bảng Delta chỉ có một job ghi.
+\item DAG hằng ngày chạy thêm KMeans (MLlib) cho hồ sơ ví và GraphFrames cho đồ thị chuyển tiền.
+\end{itemize}
+\end{columns}
+\takeaway{Silver không qua cổng kiểm tra thì gold giữ nguyên bản cũ, nên dashboard không nhận số sai.}
+\end{frame}
+
+\begin{frame}{Vì sao chọn từng công nghệ: thu thập, xử lý, lưu trữ}
+\noindent{\tbs\begin{tabular}{L{3.6cm}L{5.4cm}L{12.4cm}L{8.4cm}}\toprule
+\textbf{Công nghệ} & \textbf{Dùng để} & \textbf{Vì sao chọn} & \textbf{Đã cân nhắc, không chọn} \\ \midrule
+Kafka 4.0 & hàng đợi giữa thu thập và Spark & giữ log nên đọc lại được sau sự cố; partition theo ví giữ thứ tự giao dịch; KRaft không cần ZooKeeper & RabbitMQ, Redis Pub/Sub: xoá tin sau khi đọc \\
+Spark 3.5 & streaming và batch & một engine, một bộ luật cho cả hai luồng; lô 15 s đủ cho cảnh báo dưới 30 s; có MLlib, GraphFrames & Flink: chỉ hơn khi cần dưới 1 s, phải duy trì hai engine \\
+Delta Lake & định dạng bảng trong lake & ACID; time travel để khôi phục; MERGE ghi đè số chính thức; Change Data Feed cho \code{alert-relay} & Parquet thuần: không có giao dịch, không có phiên bản \\
+MinIO & lake trong cluster & S3 API; 4 pod erasure coding EC:2 chịu mất 1 pod, tự heal & HDFS HA: thêm 11 pod JVM \\
+Cloudflare R2 & lake của batch & miễn phí 10 GB và phí đọc ra ngoài; cả nhóm dùng chung & S3: tính phí đọc ra; streaming ghi mỗi 15 s nên giữ ở MinIO \\
+Cassandra 5 & kho phục vụ dashboard & đề yêu cầu NoSQL; ghi chuỗi thời gian nhiều, partition theo (chỉ số, tài sản, ngày); RF=3 & Postgres: một node ghi; vẫn dùng cho metadata \\
+\bottomrule\end{tabular}\par}
+\tabcap{Nguồn: \code{Doc/ARCHITECTURE.md}, \code{Doc/R2.md}, \code{docs/design/architecture.md}.}
+\end{frame}
+
+\begin{frame}{Vì sao chọn từng công nghệ: điều phối, mở rộng, hạ tầng}
+\noindent{\tbs\begin{tabular}{L{3.6cm}L{5.4cm}L{12.4cm}L{8.4cm}}\toprule
+\textbf{Công nghệ} & \textbf{Dùng để} & \textbf{Vì sao chọn} & \textbf{Đã cân nhắc, không chọn} \\ \midrule
+Kubernetes, Helm & chạy toàn bộ hệ thống & cùng một bộ manifest cho kind và GKE; tự khởi động lại pod lỗi; anti-affinity rải bản sao qua 3 zone & docker-compose: chỉ một máy, không chịu lỗi \\
+Airflow 3.2 & lập lịch batch & DAG thể hiện thứ tự các bước, có retry, lưu lịch sử chạy; mỗi task là một pod & cron: không có phụ thuộc giữa bước, không retry \\
+KEDA & mở rộng poller & poller chủ yếu chờ mạng, CPU thấp; KEDA scale theo số block còn trễ đọc từ Prometheus & HPA theo CPU: không thấy tồn đọng \\
+Redis Sentinel & cache API, con trỏ và chia ví cho poller & đọc dưới 1 ms; Sentinel tự chuyển master khi node chết & lưu con trỏ trong pod: mất khi pod chết \\
+Hive Metastore & catalog bảng & Delta không hỗ trợ \code{bucketBy}, cần catalog cho bảng Parquet chia bucket & -- \\
+Prometheus, Grafana, Loki & giám sát và log & có sẵn exporter cho Kafka, Cassandra, MinIO, Redis; KEDA đọc trực tiếp số đo & -- \\
+GKE, Terraform & chạy trên cloud & 300 USD credit; Cluster Autoscaler; node Spot cho batch; dựng lại bằng mã & AWS: 200 USD credit \\
+\bottomrule\end{tabular}\par}
+\tabcap{Nguyên tắc chung: không thêm hệ thống mới nếu stack hiện có làm được. Neo4j, ClickHouse, RabbitMQ bị loại vì thêm khoảng 5 hệ thống có trạng thái.}
+\end{frame}
+
+% =================================================================
+\hustsectionpage{Triển khai}
+
+\begin{frame}{Toàn bộ hệ thống chạy trên Kubernetes, dựng bằng một lệnh}
+\begin{columns}[T]
+\column{0.6\textwidth}
+\vspace{-0.3cm}
+{\centering\includegraphics[height=12.4cm]{images/k8s-deployment.png}\par}
+\figcap{Các thành phần theo namespace trên GKE.}
+\column{0.37\textwidth}
+\noindent{\tb\begin{tabular}{L{2.6cm}L{8.6cm}}\toprule
+\textbf{Môi trường} & \textbf{Hạ tầng} \\ \midrule
+dev & docker-compose \\
+staging & kind, 1 control-plane + 3 worker, mỗi worker một zone \\
+prod & GKE \code{asia-southeast1}, 3 zone \\
+\bottomrule\end{tabular}\par}
+\tabcap{Mỗi môi trường có file cấu hình riêng.}
+\vspace{6pt}
+\begin{itemize}
+\item Namespace: \code{smart-money}, \code{monitoring}, \code{spark-operator}, \code{keda}.
+\item Ưu tiên pod: kho dữ liệu, rồi streaming, rồi batch.
+\item Lệnh dựng: \code{cluster-up.sh} (kind), \code{gcp.sh} (GKE).
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Mất một node, mọi kho dữ liệu vẫn đọc và ghi được}
+\noindent{\tb\begin{tabular}{L{4.6cm}C{2.8cm}L{12.2cm}L{10.8cm}}\toprule
+\textbf{Thành phần} & \textbf{Bản sao} & \textbf{Cơ chế} & \textbf{Khi mất 1 node} \\ \midrule
+Kafka & 3 & RF=3, min ISR=2, \code{acks=all} & leader chuyển sang node khác \\
+MinIO & 4 & erasure coding EC:2, tự heal & vẫn đọc và ghi \\
+Cassandra & 3 & RF=3, đọc ghi \code{LOCAL\_QUORUM} & quorum 2/3 vẫn đạt \\
+Redis & 3 & Sentinel, quorum 2 & replica lên làm master \\
+Spark streaming & 1 driver & checkpoint trên MinIO, task retry & driver chạy lại từ checkpoint \\
+Airflow & 1 pod / task & KubernetesExecutor & task chạy lại theo retry \\
+\bottomrule\end{tabular}\par}
+\tabcap{Mỗi pod của Kafka, Cassandra, Redis nằm ở một node khác nhau (anti-affinity bắt buộc). Postgres chạy 1 bản, đây là điểm yếu còn lại.}
+\takeaway{Đã viết 11 kịch bản diễn tập lỗi: tắt node, mất pod MinIO, mất quorum ghi, xoá nhầm bảng gold.}
+\end{frame}
+
+\begin{frame}{Tải tăng thì hệ thống tự thêm pod, hết chỗ thì GKE tự thêm node}
+\begin{columns}[T]
+\column{0.6\textwidth}
+\noindent{\tb\begin{tabular}{L{4.4cm}L{5.2cm}L{8.2cm}}\toprule
+\textbf{Thành phần} & \textbf{Cơ chế} & \textbf{Phạm vi, tín hiệu} \\ \midrule
+\code{poller} & KEDA & 2–6 pod, theo số block còn trễ \\
+\code{metrics-api} & HPA & 3–6 pod, CPU trên 70\% \\
+Executor Spark & dynamic allocation & 1–3 executor \\
+Pool \code{data} & Cluster Autoscaler & 3–6 node \\
+Pool \code{batch-spot} & Cluster Autoscaler & 0–N node Spot \\
+\bottomrule\end{tabular}\par}
+\tabcap{Cấu hình trong \code{infra/k8s/base/app} và \code{infra/gcp/terraform}.}
+\column{0.37\textwidth}
+\begin{itemize}
+\item Poller tự chia lại danh sách ví qua Redis khi số pod đổi.
+\item Kafka, Cassandra, MinIO, Redis \textbf{không} tự mở rộng: thêm bản sao phải chia lại dữ liệu, làm tự động lúc cao điểm dễ mất dữ liệu.
+\end{itemize}
+\end{columns}
+\takeaway{Lúc đầu KEDA không bao giờ thêm pod vì độ trễ chỉ tính ở cuối vòng poll nên luôn gần 0; sửa thành cập nhật sau mỗi ví.}
+\end{frame}
+
+\begin{frame}{Chạy trên GKE với giới hạn chi tiêu và tự tắt}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\sub{Hạ tầng viết bằng Terraform}
+\begin{itemize}
+\item Pool \code{data}: e2-standard-4, trải 3 zone. Pool \code{batch-spot}: 0–1 node Spot.
+\item Cloud Build dựng image, đẩy vào Artifact Registry.
+\item State lưu trên GCS. Thành viên chỉ có quyền xem.
+\end{itemize}
+Vòng đời: \code{gcp.sh infra}, \code{build}, \code{deploy}, \code{pause}, \code{resume}, \code{destroy}.
+\column{0.47\textwidth}
+\noindent{\tb\begin{tabular}{L{5.6cm}L{8.6cm}}\toprule
+\textbf{Quy tắc} & \textbf{Thực hiện} \\ \midrule
+Ngân sách & 500.000₫, email ở 25, 50, 80, 100\% \\
+Vượt ngân sách & Pub/Sub gọi Cloud Function, đưa node pool về 0 \\
+Quên tắt & Cloud Scheduler tự tắt lúc 01:00 \\
+Sau buổi demo & xoá cluster và image \\
+\bottomrule\end{tabular}\par}
+\tabcap{Đã thử bằng một tin nhắn vượt ngân sách giả: function gọi lệnh tắt node pool đúng, node rút chậm vì phải chờ PodDisruptionBudget.}
+\end{columns}
+\takeaway{Một buổi demo đầy đủ tốn khoảng \textbf{2–2,5 USD} credit; dựng lại từ đầu mất khoảng 40 phút.}
+\end{frame}
+
+% =================================================================
+\hustsectionpage{Kết quả và kết luận}
+
+\begin{frame}{Chạy thật trên GKE: streaming chạy trọn, batch tới bước gold}
+\noindent{\tb\begin{tabular}{L{6.4cm}L{15.0cm}L{9.0cm}}\toprule
+\textbf{Hạng mục} & \textbf{Kết quả} & \textbf{Cách kiểm} \\ \midrule
+Thu thập & Kafka \code{transfers.v1} tăng khoảng 23 bản ghi mỗi 30 s & đếm offset Kafka \\
+Streaming & Spark chạy 3 executor, Cassandra có Exchange Reserve, NetFlow, funding, open interest & dashboard, truy vấn Cassandra \\
+Cảnh báo & 5 cảnh báo cá voi, ví dụ Spartan Group lên Binance 4,3 triệu USD & bảng gold alerts \\
+Gửi tin & Discord nhận tin thật (HTTP 200) & kênh Discord \\
+Batch & qua prices, ingest, bronze, silver, gate; đang chạy gold khi tắt cluster & Airflow \\
+Tính đúng & Spark batch khớp bản tham chiếu Python, $\max|\Delta|=0$ & so từng dòng, chạy local \\
+\bottomrule\end{tabular}\par}
+\tabcap{GKE \code{asia-southeast1}, 3 node e2-standard-4, tháng 12/2026.}
+\takeaway{Luồng streaming chạy trọn từ block tới Discord; luồng batch chưa chạy hết DAG trên GKE vì tắt cluster để tiết kiệm.}
+\end{frame}
+
+\begin{frame}{Spark giữ 4 truy vấn streaming chạy liên tục hơn một ngày}
+\vspace{6pt}
+{\centering\includegraphics[width=27cm]{images/spark-ui.png}\par}
+\figcap{Spark UI, tab Structured Streaming của ứng dụng \code{smart-money-pipeline} (cụm kind local).}
+\vspace{6pt}
+\begin{itemize}
+\item \code{bronze} ghi giao dịch từ Kafka vào Delta; \code{netflow\_10m} tính dòng tiền ròng theo cửa sổ 10 phút; \code{market} ghi funding, open interest vào Cassandra.
+\item \code{silver\_gold} khử trùng, gắn nhãn ví, ghi silver, gold và cảnh báo.
+\end{itemize}
+\takeaway{Mỗi truy vấn có checkpoint riêng trên MinIO nên khởi động lại không đọc trùng. Cụm local đang không có dữ liệu vào nên tốc độ hiện NaN.}
+\end{frame}
+
+\begin{frame}{Lakehouse trên MinIO: tách checkpoint, dữ liệu chia tầng}
+\vspace{4pt}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}\centering
+\includegraphics[width=0.92\linewidth]{images/minio-lakehouse.png}
+\figcap{Bucket \code{lakehouse}: \code{checkpoints/} và \code{lake/}.}
+\end{column}
+\begin{column}{0.49\textwidth}\centering
+\includegraphics[width=0.92\linewidth]{images/minio-lake.png}
+\figcap{Bên trong \code{lake/}: hai tầng \code{bronze/}, \code{silver/}.}
+\end{column}
+\end{columns}
+\vspace{4pt}
+Bucket \code{lakehouse}: 3.059 object, 72,8 MiB. Ngoài ra có \code{airflow-logs} và \code{cassandra-backup}.
+\takeaway{\code{gold/} chỉ được tạo khi có giao dịch mới qua \code{silver\_gold}; cụm local chưa có nên chưa thấy.}
+\end{frame}
+
+\begin{frame}{Dashboard gom chỉ số on-chain và thị trường phái sinh trên một trang}
+\vspace{4pt}
+{\centering\includegraphics[height=10.6cm]{images/dash-summary.png}\par}
+\figcap{Trang Summary của dashboard SmartMoney Quant (cụm kind local).}
+\takeaway{Chỉ số on-chain hiện “chưa đủ dữ liệu” vì cụm local chưa có giao dịch lớn; funding và open interest đã có số.}
+\end{frame}
+
+\begin{frame}{Grafana: namespace smart-money dùng nhiều tài nguyên nhất}
+\vspace{4pt}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}\centering
+\includegraphics[width=0.92\linewidth]{images/grafana-cluster.png}
+\figcap{Toàn cluster theo namespace.}
+\end{column}
+\begin{column}{0.49\textwidth}\centering
+\includegraphics[width=0.92\linewidth]{images/grafana-ns.png}
+\figcap{Từng pod trong \code{smart-money}.}
+\end{column}
+\end{columns}
+\vspace{4pt}
+\code{smart-money}: 31 pod, khoảng 2,2 core và 9 GiB RAM; mỗi node Cassandra khoảng 1,3 GiB.
+\takeaway{Dùng các số này để đặt request/limit cho pod khi chạy trên GKE.}
+\end{frame}
+
+\begin{frame}{Khôi phục dữ liệu: bảng gold về bản đúng trong 0,08 giây}
+\noindent{\tb\begin{tabular}{L{7.6cm}L{11.0cm}C{2.4cm}L{9.2cm}}\toprule
+\textbf{Dữ liệu hỏng} & \textbf{Cách khôi phục} & \textbf{RPO} & \textbf{RTO đo được} \\ \midrule
+Gold bị ghi đè & \code{restore-gold} về manifest gần nhất & 0 & \textbf{0,08 s}, 3 bảng × 200k dòng \\
+Một bảng Delta & time travel \code{restore --version N} & 0 & cùng bậc trên \\
+Thư mục bảng bị xoá & chạy lại pipeline từ tầng dưới & 0 & bằng thời gian chạy Spark \\
+Raw zone & \code{backup-raw} sang bucket thứ hai & 1 giờ & 0,6 s cho 500 trang \\
+Postgres & \code{pg-backup.sh} hằng ngày & 24 giờ & \code{pg\_restore} rồi publish \\
+\bottomrule\end{tabular}\par}
+\tabcap{Đo trên máy local ngày 21/11/2026 bằng delta-rs. Dấu vân tay dữ liệu sau khôi phục khớp 100\%.}
+\takeaway{Mọi tầng đều dựng lại được từ tầng dưới vì các bước tất định; replication không chống được lệnh xoá nhầm, phải có versioning.}
+\end{frame}
+
+\begin{frame}{Những lỗi đã gặp và cách xử lý}
+\noindent{\tb\begin{tabular}{L{9.0cm}L{10.6cm}L{10.6cm}}\toprule
+\textbf{Lỗi} & \textbf{Nguyên nhân} & \textbf{Cách xử lý} \\ \midrule
+HDFS HA cần 11 pod JVM & NameNode HA phải có JournalNode, ZooKeeper & đổi sang MinIO 4 pod, bớt khoảng 6 GiB RAM mỗi node \\
+Delta trên S3 ghi hỏng nếu 2 job cùng ghi & S3 không có rename nguyên tử & mỗi bảng một job ghi, DAG chạy tuần tự \\
+Airflow trên GKE khởi động lại liên tục & node quá tải, probe chỉ chờ 60 s & tăng thời gian chờ lên 5 phút \\
+Cassandra thiếu bản sao thứ 3 & quota CPU của namespace đã đầy & nâng quota prod \\
+Image không pull được & đường dẫn registry bị lặp \code{smart-money} 2 lần & sửa tham số Cloud Build \\
+\bottomrule\end{tabular}\par}
+\tabcap{Ghi lại trong \code{Doc/IMPLEMENTATION.md} và \code{Doc/GCP.md}.}
+\end{frame}
+
+\begin{frame}{Kết luận, hạn chế và hướng phát triển}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\sub{Đã làm được}
+\begin{itemize}
+\item Hai bài toán chạy trên dữ liệu Ethereum thật, cảnh báo tới Discord trong vài giây.
+\item Kiến trúc Lambda với exactly-once, chịu mất một node, tự mở rộng.
+\item Chạy được trên cả kind (máy cá nhân) và GKE.
+\end{itemize}
+\vspace{4pt}
+\sub{Hạn chế}
+\begin{itemize}
+\item Postgres chạy 1 bản. Kafka và MinIO chưa bật TLS.
+\item \code{alert-relay} kẹt nếu khởi động trước khi bảng gold alerts có dữ liệu.
+\end{itemize}
+\column{0.48\textwidth}
+\sub{Hướng phát triển}
+\begin{enumerate}
+\item Phát hiện xả hàng qua ví trung gian (nhiều bước chuyển), kèm điểm tin cậy.
+\item Ngưỡng cảnh báo riêng cho từng quỹ thay cho 1 triệu USD cố định.
+\item Đo tỉ lệ cảnh báo đúng so với biến động giá sau đó.
+\item Thêm kênh Telegram (đã có code, chưa triển khai).
+\item Postgres HA, TLS cho Kafka và MinIO.
+\end{enumerate}
+\end{columns}
+\end{frame}
+
+\hustthankyou
+
+\end{document}
