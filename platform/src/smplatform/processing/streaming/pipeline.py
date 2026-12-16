@@ -31,7 +31,7 @@ from smplatform.processing.common.settings import (
     KAFKA,
     SILVER,
 )
-from smplatform.processing.streaming import metrics
+from smplatform.processing.streaming import fast_alerts, metrics
 
 log = logging.getLogger("pipeline")
 SINK = os.environ.get("SINK", "cassandra")
@@ -45,7 +45,7 @@ VACUUM_RETAIN_HOURS = int(os.environ.get("VACUUM_RETAIN_HOURS", "168"))
 OWNED_TABLES = [BRONZE, BRONZE_MARKET, SILVER, GOLD_METRICS_1H, GOLD_METRICS_1D, GOLD_ALERTS]
 
 
-def source(spark: SparkSession, topic: str) -> DataFrame:
+def source(spark: SparkSession, topic: str, starting_offsets: str = "earliest") -> DataFrame:
     if os.environ.get("SOURCE") == "files":
         raw = spark.readStream.schema("value string").text(
             os.path.join(os.environ["INPUT_DIR"], topic)
@@ -60,7 +60,7 @@ def source(spark: SparkSession, topic: str) -> DataFrame:
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", KAFKA)
         .option("subscribe", topic)
-        .option("startingOffsets", "earliest")
+        .option("startingOffsets", starting_offsets)
         .option("maxOffsetsPerTrigger", MAX_OFFSETS)
         .option("failOnDataLoss", "false")
         .load()
@@ -72,12 +72,12 @@ def cassandra(df: DataFrame, table: str) -> None:
         write_cassandra(df, table)
 
 
-def _query(name: str, writer):
+def _query(name: str, writer, trigger: str = TRIGGER):
     SparkSession.getActiveSession().sparkContext.setLocalProperty("spark.scheduler.pool", name)
     writer = writer.option("checkpointLocation", f"{CHECKPOINTS}/stream/{name}").queryName(name)
     if AVAILABLE_NOW:
         return writer.trigger(availableNow=True)
-    return writer.trigger(processingTime=TRIGGER)
+    return writer.trigger(processingTime=trigger)
 
 
 def ensure_bronze(spark: SparkSession) -> None:
@@ -156,7 +156,23 @@ def start_ingest(spark: SparkSession) -> list:
     queries.append(
         _query("market", market.writeStream.outputMode("append").foreachBatch(write_market)).start()
     )
+    if fast_alerts.ENABLED and not AVAILABLE_NOW and os.environ.get("SOURCE") != "files":
+        queries.append(start_fast_alerts(spark))
     return queries
+
+
+def start_fast_alerts(spark: SparkSession):
+    """Query riêng, đọc ``transfers.v1`` từ offset mới nhất ở lần chạy đầu (checkpoint giữ tiếp
+    các lần sau): cảnh báo nhanh chỉ có nghĩa với giao dịch mới, lịch sử đã có ở gold."""
+    live = parse_transfers(source(spark, "transfers.v1", starting_offsets="latest"))
+    candidates = fast_alerts.alert_candidates(live, labels_with_deposits(spark))
+    return _query(
+        "fast_alerts",
+        candidates.writeStream.outputMode("append").foreachBatch(
+            fast_alerts.publish_batch(spark, KAFKA)
+        ),
+        trigger=fast_alerts.TRIGGER,
+    ).start()
 
 
 def start_refine(spark: SparkSession):

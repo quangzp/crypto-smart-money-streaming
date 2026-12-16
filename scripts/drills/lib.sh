@@ -2,6 +2,14 @@
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 source "$ROOT/scripts/lib/secrets.sh"
 
+if [ "$ENV_NAME" = prod ] && [ "$REGISTRY" = localhost:5001 ]; then
+    # IMG_* đã có tiền tố smart-money/ nên registry chỉ tới project (khác REGISTRY trong gcp.sh)
+    _tfvars="$ROOT/infra/gcp/terraform/terraform.tfvars"
+    _tf() { sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"?([^\"#[:space:]]*)\"?.*/\1/p" "$_tfvars" | head -1; }
+    _region="$(_tf region)"
+    REGISTRY="${_region:-asia-southeast1}-docker.pkg.dev/$(_tf project_id)"
+fi
+
 RESULTS="$ROOT/Doc/drills/results.md"
 DRILL="${DRILL:-$(basename "$0" .sh)}"
 T0=0

@@ -13,11 +13,14 @@ info "master = $victim ($master_ip) · quan sát từ $other"
 
 mark_t0
 kill_pod "$victim"
+# master quay lại trước down-after-milliseconds thì Sentinel không failover: ghi nhận, không thoát
+failover=1
 wait_until 120 "Sentinel bầu master mới" bash -c \
-    "m=\$(kubectl exec -n $NS $other -c sentinel -- redis-cli -p 26379 -a '$PW' --no-auth-warning sentinel get-master-addr-by-name mymaster | head -1); [ -n \"\$m\" ] && [ \"\$m\" != '$master_ip' ] && ! echo \"\$m\" | grep -q '^$victim'"
+    "m=\$(kubectl exec -n $NS $other -c sentinel -- redis-cli -p 26379 -a '$PW' --no-auth-warning sentinel get-master-addr-by-name mymaster | head -1); [ -n \"\$m\" ] && [ \"\$m\" != '$master_ip' ] && ! echo \"\$m\" | grep -q '^$victim'" || failover=0
 rto="$(elapsed)"
+[ "$failover" = 1 ] || note "không failover: $victim Ready lại trước khi Sentinel đánh dấu down (down-after-milliseconds); master vẫn là $master_ip"
 new="$(sentinel "$other" sentinel get-master-addr-by-name mymaster | head -1)"
-wrote="$(kx "$other" -c redis -- redis-cli -h "$new" -a "$PW" --no-auth-warning set drill:after-failover "$(now)")"
+wrote="$(kx "$other" -c redis -- redis-cli -h "$new" -a "$PW" --no-auth-warning set drill:after-failover "$(now)" || true)"
 note "master mới: $new · SET → $wrote"
-wait_until 300 "$victim quay lại (làm replica)" pod_ready "$victim"
+wait_until 300 "$victim Ready lại" pod_ready "$victim" || true
 [ "$wrote" = OK ] && drill_end PASS "$rto" || drill_end FAIL "$rto"

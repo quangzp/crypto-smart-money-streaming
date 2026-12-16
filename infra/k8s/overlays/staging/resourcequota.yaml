@@ -5,7 +5,7 @@ metadata:
 spec:
   hard:
     requests.cpu: "6"
-    requests.memory: 15Gi
+    requests.memory: 16Gi  # đủ chỗ cho 1 executor stream (1433Mi) khi alert-relay đang giữ 1 executor
     limits.cpu: "48"
     limits.memory: 32Gi
     pods: "80"

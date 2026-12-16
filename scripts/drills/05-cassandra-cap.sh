@@ -4,7 +4,8 @@ drill_start "Cassandra mất 1 rồi 2 node — QUORUM vs ONE"
 PW="$(secret_value "$NS" cassandra-credentials cassandra-password)"
 
 cql() {
-    kx "$1" -c cassandra -- cqlsh -u cassandra -p "$PW" --request-timeout=10 -e "CONSISTENCY $2; $3" 2>&1
+    # QUORUM bị từ chối là kết quả mong đợi ở pha 2: không để set -e thoát script
+    kx "$1" -c cassandra -- cqlsh -u cassandra -p "$PW" --request-timeout=10 -e "CONSISTENCY $2; $3" 2>&1 || true
 }
 cql cassandra-0 QUORUM "CREATE TABLE IF NOT EXISTS smart_money.drill_kv (k text PRIMARY KEY, v text);" >/dev/null
 cql cassandra-0 QUORUM "INSERT INTO smart_money.drill_kv (k, v) VALUES ('before', 'ok');" | grep -qi error && die "precheck: ghi QUORUM lỗi"

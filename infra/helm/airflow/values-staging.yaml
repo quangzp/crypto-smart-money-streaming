@@ -8,7 +8,7 @@ env:
   - name: AIRFLOW_VAR_SPARK_IMAGE
     value: localhost:5001/smart-money/spark:3.5.9-3
   - name: AIRFLOW_VAR_SPARK_JOBS_IMAGE
-    value: localhost:5001/smart-money/spark-jobs:0.3.0-4
+    value: localhost:5001/smart-money/spark-jobs:0.3.0-6
   - name: AIRFLOW_VAR_SMBATCH_IMAGE
     value: localhost:5001/smart-money/smbatch:0.1.0-1
 
