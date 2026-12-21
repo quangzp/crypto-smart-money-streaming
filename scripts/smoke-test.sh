@@ -54,8 +54,12 @@ ready="$(kubectl get deploy hive-metastore -n "$NS" -o jsonpath='{.status.readyR
 [ "$ready" = 2 ] && pass "hive-metastore 2/2 Ready" || fail "hive-metastore ready=$ready"
 
 step "Monitoring — target Prometheus"
-PROM="$(kubectl get pod -n "$MON_NS" -l app.kubernetes.io/name=prometheus -o name | head -1)"
-q() { kubectl exec -n "$MON_NS" "$PROM" -c prometheus -- wget -qO- "http://localhost:9090/api/v1/query?query=$1" 2>/dev/null; }
+# Hỏi qua API server: image Prometheus mới không có sh/wget
+q() {
+    local expr="$1"
+    expr="${expr//\{/%7B}"; expr="${expr//\}/%7D}"; expr="${expr//\"/%22}"
+    MSYS_NO_PATHCONV=1 kubectl get --raw "/api/v1/namespaces/$MON_NS/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query=$expr" 2>/dev/null
+}
 up1="$(q 'count(up==1)' | sed -E 's/.*"value":\[[^,]+,"([0-9]+)".*/\1/')"
 up0="$(q 'count(up==0)' | sed -E 's/.*"value":\[[^,]+,"([0-9]+)".*/\1/;s/.*"result":\[\].*/0/')"
 [ "${up0:-0}" = 0 ] && pass "$up1 target UP, 0 DOWN" || fail "$up1 UP / $up0 DOWN"
@@ -71,7 +75,7 @@ ready="$(kubectl get deploy metrics-api -n "$NS" -o jsonpath='{.status.readyRepl
 [ "${ready:-0}" -ge 3 ] && pass "metrics-api $ready replica Ready (sau Service, HPA 3–6)" || fail "metrics-api ready=$ready"
 state="$(kubectl get sparkapplication smart-money-stream -n "$NS" -o jsonpath='{.status.applicationState.state}')"
 [ "$state" = RUNNING ] && pass "SparkApplication smart-money-stream RUNNING" || fail "stream state=${state:-?}"
-rows="$(kx cassandra-0 -c cassandra -- cqlsh -u cassandra -p "$cpw" -e "SELECT count(*) FROM smart_money.metric_points;" | awk 'NR==4 {print $1}')"
+rows="$(kx cassandra-0 -c cassandra -- cqlsh --request-timeout=60 -u cassandra -p "$cpw" -e "SELECT count(*) FROM smart_money.metric_points;" | awk 'NR==4 {print $1}' || true)"
 [ "${rows:-0}" -gt 0 ] && pass "Cassandra metric_points: $rows điểm" || warn "metric_points chưa có dữ liệu (stream mới chạy?)"
 produced="$(kx kafka-controller-0 -c kafka -- env -u JMX_PORT kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic transfers.v1 --time -1 | awk -F: '{s+=$3} END {print s+0}')"
 [ "${produced:-0}" -gt 0 ] && pass "transfers.v1: $produced bản ghi từ poller" || fail "transfers.v1 trống — xem log poller"
@@ -97,9 +101,9 @@ if [ "${SKIP_AIRFLOW:-0}" != 1 ]; then
     step "Airflow — DAG infra_smoke_spark_pi (KubernetesExecutor → SparkApplication)"
     SCH="deploy/airflow-scheduler"
     kx "$SCH" -c scheduler -- airflow dags unpause infra_smoke_spark_pi >/dev/null
-    kx "$SCH" -c scheduler -- airflow dags trigger infra_smoke_spark_pi >/dev/null
+    kx "$SCH" -c scheduler -- airflow dags trigger infra_smoke_spark_pi --logical-date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >/dev/null
     for _ in $(seq 1 60); do
-        st="$(kx "$SCH" -c scheduler -- airflow dags list-runs infra_smoke_spark_pi -o plain | awk 'NR==2{print $3}')"
+        st="$(kx "$SCH" -c scheduler -- airflow dags list-runs infra_smoke_spark_pi -o plain | awk '$1=="infra_smoke_spark_pi"{print $3; exit}')"
         case "$st" in success|failed) break ;; esac
         sleep 10
     done

@@ -1,0 +1,11 @@
+# CodeBuild: build + push image lên ECR trên AWS, không dùng Docker ở máy cá nhân (gọi bằng ./scripts/aws.sh build)
+version: 0.2
+env:
+  shell: bash
+phases:
+  pre_build:
+    commands:
+      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$REGISTRY"
+  build:
+    commands:
+      - ./scripts/build-images.sh

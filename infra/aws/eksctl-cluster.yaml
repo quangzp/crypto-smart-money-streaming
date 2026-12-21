@@ -1,0 +1,103 @@
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: smart-money
+  region: ap-southeast-2
+  # 1.34 trở xuống đã sang extended support (control plane $0.60/giờ thay vì $0.10)
+  version: "1.35"
+  tags:
+    project: smart-money
+
+iam:
+  withOIDC: true
+
+# 3 AZ tạo 3 failure domain thật cho Kafka/Cassandra (RF=3) và MinIO (EC:2)
+availabilityZones:
+  - ap-southeast-2a
+  - ap-southeast-2b
+  - ap-southeast-2c
+
+vpc:
+  # Tắt NAT Gateway để tiết kiệm chi phí; node nằm ở public subnet để ra Internet qua IGW
+  nat:
+    gateway: Disable
+  clusterEndpoints:
+    publicAccess: true
+    privateAccess: true
+
+managedNodeGroups:
+  # Free plan chỉ cho loại máy trong danh sách Free Tier; m7i-flex.large (2 vCPU/8 GB) là lớn nhất.
+  # 6 máy (2/AZ) = 12 vCPU/48 GB, bằng tổng và bằng giá 3 × m6i.xlarge.
+  # Tách 1 nodegroup mỗi AZ để EBS zonal gắn lại đúng node sau khi pause/resume
+  - name: data-a
+    availabilityZones: [ap-southeast-2a]
+    instanceType: m7i-flex.large
+    privateNetworking: false
+    minSize: 0
+    maxSize: 2
+    desiredCapacity: 2
+    volumeSize: 40
+    volumeType: gp3
+    labels:
+      smart-money.io/pool: data
+    tags:
+      project: smart-money
+
+  - name: data-b
+    availabilityZones: [ap-southeast-2b]
+    instanceType: m7i-flex.large
+    privateNetworking: false
+    minSize: 0
+    maxSize: 2
+    desiredCapacity: 2
+    volumeSize: 40
+    volumeType: gp3
+    labels:
+      smart-money.io/pool: data
+    tags:
+      project: smart-money
+
+  - name: data-c
+    availabilityZones: [ap-southeast-2c]
+    instanceType: m7i-flex.large
+    privateNetworking: false
+    minSize: 0
+    maxSize: 2
+    desiredCapacity: 2
+    volumeSize: 40
+    volumeType: gp3
+    labels:
+      smart-money.io/pool: data
+    tags:
+      project: smart-money
+
+  # Spot cho Spark batch; taint khớp toleration trong platform/dags/spark/batch_job.yaml
+  - name: batch-spot
+    spot: true
+    instanceTypes:
+      - m7i-flex.large
+    privateNetworking: false
+    minSize: 0
+    maxSize: 1
+    desiredCapacity: 0
+    volumeSize: 50
+    volumeType: gp3
+    labels:
+      smart-money.io/pool: batch
+    taints:
+      - key: smart-money.io/spot
+        value: "true"
+        effect: NoSchedule
+    tags:
+      project: smart-money
+
+addons:
+  - name: vpc-cni
+  - name: coredns
+  - name: kube-proxy
+  - name: aws-ebs-csi-driver
+    wellKnownPolicies:
+      ebsCSIController: true
+  # HPA của metrics-api cần metrics-server (GKE có sẵn, EKS cần bật addon)
+  - name: metrics-server

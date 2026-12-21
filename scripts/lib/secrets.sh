@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 
+# File khóa tùy chọn; ENV_FILE=/dev/null để triển khai không dùng khóa nào
+ENV_FILE="${ENV_FILE:-$ROOT/.env}"
+
 _rand() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c "${1:-24}"; }
-_fernet() { python3 -c 'import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())'; }
+_fernet() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '\r\n'; }
 
 _has_secret() { kubectl get secret "$2" -n "$1" >/dev/null 2>&1; }
 
 _dotenv() {
-    sed -n "s/^$1=//p" "${2:-$ROOT/.env}" | tail -1 | sed -E \
+    sed -n "s/^$1=//p" "${2:-$ENV_FILE}" | tail -1 | sed -E \
         -e 's/\r$//' -e 's/^"([^"]*)".*/\1/' -e "s/^'([^']*)'.*/\1/" -e 's/[[:space:]]+#.*$//' -e 's/[[:space:]]+$//'
 }
 
@@ -58,9 +61,9 @@ CREATE DATABASE airflow OWNER airflow;
             --from-literal=access-key="lakehouse" --from-literal=secret-key="$(_rand 32)" >/dev/null
         info "lakehouse-s3"
     fi
-    if ! _has_secret "$NS" etherscan-api-key && [ -f "$ROOT/.env" ]; then
+    if ! _has_secret "$NS" etherscan-api-key && [ -f "$ENV_FILE" ]; then
         local es_key
-        es_key="$(sed -n 's/^ETHERSCAN_API_KEY=//p' "$ROOT/.env" | tail -1)"
+        es_key="$(sed -n 's/^ETHERSCAN_API_KEY=//p' "$ENV_FILE" | tail -1)"
         if [ -n "$es_key" ]; then
             kubectl create secret generic etherscan-api-key -n "$NS" \
                 --from-literal=api-key="$es_key" >/dev/null
@@ -68,9 +71,9 @@ CREATE DATABASE airflow OWNER airflow;
         fi
     fi
 
-    if ! _has_secret "$NS" infura-api-key && [ -f "$ROOT/.env" ]; then
+    if ! _has_secret "$NS" infura-api-key && [ -f "$ENV_FILE" ]; then
         local infura_key
-        infura_key="$(sed -n 's/^INFURA_API_KEY=//p' "$ROOT/.env" | tail -1)"
+        infura_key="$(sed -n 's/^INFURA_API_KEY=//p' "$ENV_FILE" | tail -1)"
         if [ -n "$infura_key" ]; then
             kubectl create secret generic infura-api-key -n "$NS" \
                 --from-literal=api-key="$infura_key" >/dev/null
@@ -78,7 +81,7 @@ CREATE DATABASE airflow OWNER airflow;
         fi
     fi
 
-    if [ -f "$ROOT/.env" ]; then
+    if [ -f "$ENV_FILE" ]; then
         local discord_token
         discord_token="$(_dotenv DISCORD_BOT_TOKEN)"
         if [ -n "$discord_token" ]; then
@@ -93,7 +96,7 @@ CREATE DATABASE airflow OWNER airflow;
         fi
     fi
 
-    if [ -f "$ROOT/.env" ]; then
+    if [ -f "$ENV_FILE" ]; then
         local tg_token tg_chat
         tg_token="$(_dotenv TELEGRAM_BOT_TOKEN)"
         tg_chat="$(_dotenv TELEGRAM_CHAT_ID)"

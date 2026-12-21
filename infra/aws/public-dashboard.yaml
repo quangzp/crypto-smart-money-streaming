@@ -1,0 +1,21 @@
+# NLB + 1 Elastic IP cho cổng vào edge (infra/aws/edge.yaml). http://<IP> chỉ ra dashboard ETH;
+# các giao diện khác chỉ vào được qua CloudFront. Áp bằng ./scripts/aws.sh expose, gỡ bằng unexpose.
+apiVersion: v1
+kind: Service
+metadata:
+  name: metrics-api-public
+  namespace: smart-money
+  labels: { app.kubernetes.io/name: metrics-api-public }
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: nlb
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+    # 1 subnet = 1 IPv4; cross-zone để NLB vẫn chuyển được tới node ở cả 3 AZ
+    service.beta.kubernetes.io/aws-load-balancer-subnets: __SUBNET__
+    service.beta.kubernetes.io/aws-load-balancer-eip-allocations: __EIP_ALLOC__
+    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+    service.beta.kubernetes.io/aws-load-balancer-additional-resource-tags: project=smart-money
+spec:
+  type: LoadBalancer
+  selector: { app.kubernetes.io/name: edge }
+  ports:
+    - { name: http, port: 80, targetPort: http }

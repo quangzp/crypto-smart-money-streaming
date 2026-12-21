@@ -31,6 +31,11 @@ fetch() {
 exists_in_registry() {
     local name="${1%%:*}" tag="${1##*:}"
     [ -z "$PLATFORMS" ] || return 1
+    if [[ "$REGISTRY" == *.dkr.ecr.*.amazonaws.com ]]; then
+        aws ecr describe-images --region "$(cut -d. -f4 <<<"$REGISTRY")" --repository-name "$name" \
+            --image-ids imageTag="$tag" >/dev/null 2>&1
+        return
+    fi
     curl -fsS -o /dev/null \
         -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.v2+json,application/vnd.oci.image.manifest.v1+json" \
         "http://$REGISTRY/v2/$name/manifests/$tag" 2>/dev/null
@@ -51,6 +56,11 @@ build() {
     fi
 }
 
+mkdir -p "$CACHE"
+# Tarball Apache chỉ dùng cho 2 image này; đã có trên registry thì khỏi tải
+if [ "$FORCE" != 1 ] && exists_in_registry "$IMG_HIVE_METASTORE" && exists_in_registry "$IMG_SPARK"; then
+    SKIP_FETCH=1
+fi
 if [ "${SKIP_FETCH:-0}" != 1 ]; then
     need curl
     step "tarball Apache → $CACHE"

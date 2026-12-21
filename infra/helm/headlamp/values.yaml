@@ -1,0 +1,10 @@
+clusterRoleBinding:
+  create: true
+  clusterRoleName: view
+
+service:
+  type: ClusterIP
+
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { cpu: 200m, memory: 192Mi }

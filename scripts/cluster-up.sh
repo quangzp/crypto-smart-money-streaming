@@ -48,6 +48,7 @@ helm repo add spark-operator https://kubeflow.github.io/spark-operator --force-u
 helm repo add apache-airflow https://airflow.apache.org --force-update >/dev/null
 helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ --force-update >/dev/null
 helm repo add kedacore https://kedacore.github.io/charts --force-update >/dev/null
+helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/ --force-update >/dev/null
 helm repo update >/dev/null
 
 step "2. monitoring (Prometheus Operator CRD trước)"
@@ -67,6 +68,7 @@ helm_up spark-operator spark-operator/spark-operator "$CHART_SPARK_OPERATOR" "$S
     --wait --timeout 5m
 helm_up loki grafana/loki "$CHART_LOKI" "$MON_NS" loki
 helm_up alloy grafana/alloy "$CHART_ALLOY" "$MON_NS" alloy
+helm_up headlamp headlamp/headlamp "$CHART_HEADLAMP" "$MON_NS" headlamp
 
 step "4. Hive Metastore + Job khởi tạo (overlays/$ENV_NAME)"
 kubectl delete job -n "$NS" -l app.kubernetes.io/component=bootstrap --ignore-not-found >/dev/null
@@ -74,6 +76,10 @@ kubectl create configmap cassandra-schema -n "$NS" --from-file=schema.cql="$ROOT
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl kustomize "$ROOT/infra/k8s/overlays/$ENV_NAME" | render_registry | kubectl apply -f - >/dev/null
 info "đã áp manifest"
+if ! _has_secret "$NS" infura-api-key; then
+    kubectl scale deploy/rpc-ingester -n "$NS" --replicas=0 >/dev/null
+    info "rpc-ingester tắt (chưa có infura-api-key)"
+fi
 if _has_secret "$NS" telegram-credentials; then
     kubectl scale deploy/telegram-notifier -n "$NS" --replicas=1 >/dev/null
     info "telegram-notifier bật (có telegram-credentials)"
@@ -123,6 +129,7 @@ if [ "$ENV_NAME" = "staging" ]; then
   MinIO       http://localhost:31001   (console, lakehouse) · API localhost:31000
   Cassandra   localhost:30942          (cqlsh)
   Dashboard   kubectl -n $NS port-forward svc/metrics-api 8080:80   → http://localhost:8080
+  Headlamp    kubectl -n $MON_NS port-forward svc/headlamp 4466:80   → http://localhost:4466   (token: ./scripts/credentials.sh)
 
   Kiểm tra:   ./scripts/smoke-test.sh
 EOF

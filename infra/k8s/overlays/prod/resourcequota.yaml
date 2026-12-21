@@ -5,9 +5,9 @@ metadata:
 spec:
   hard:
     requests.cpu: "14"
-    requests.memory: 32Gi
+    requests.memory: 38Gi  # stream 3 executor 2g + 1 job batch
     limits.cpu: "80"
-    limits.memory: 56Gi
+    limits.memory: 64Gi
     pods: "120"
     persistentvolumeclaims: "40"
     services.nodeports: "0"

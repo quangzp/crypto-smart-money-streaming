@@ -17,3 +17,10 @@ images:
   - name: smart-money/spark-jobs
     newName: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark-jobs
     newTag: 0.3.0-6
+patches:
+  # 1g bị OOMKilled khi chạy đủ 5 query (GKE 16/12, EKS 21/12); 2g chạy ổn định
+  - target: { kind: SparkApplication, name: smart-money-stream }
+    patch: |
+      - op: replace
+        path: /spec/executor/memory
+        value: 2g

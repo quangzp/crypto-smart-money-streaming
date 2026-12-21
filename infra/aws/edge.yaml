@@ -1,0 +1,122 @@
+# Cổng vào công khai: CloudFront (HTTPS) → NLB → edge → từng giao diện. Áp bằng ./scripts/aws.sh expose
+# CloudFront gắn X-Origin-Key (bí mật) + X-Site-Name. Thiếu hoặc sai khóa → chỉ thấy dashboard ETH (vốn công khai),
+# nên gõ thẳng IP không vào được Grafana, Airflow, Spark UI, MinIO, Headlamp.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edge-nginx
+  namespace: smart-money
+data:
+  default.conf: |
+    include /etc/nginx/auth/origin.conf;   # map $http_x_origin_key → $edge_ok
+    resolver __DNS__ valid=10s;            # tên service phân giải lúc chạy: pod/service tạo lại vẫn vào được
+    server_tokens off;
+    limit_req_zone $login_key zone=login:1m rate=10r/m;
+    limit_req_status 429;
+
+    map "$edge_ok:$http_x_site_name" $site {
+        default      eth;
+        "1:grafana"  grafana;
+        "1:airflow"  airflow;
+        "1:spark"    spark;
+        "1:minio"    minio;
+        "1:headlamp" headlamp;
+    }
+    map $site $upstream {
+        eth      metrics-api.smart-money.svc.cluster.local:80;
+        grafana  kube-prometheus-stack-grafana.monitoring.svc.cluster.local:80;
+        airflow  airflow-api-server.smart-money.svc.cluster.local:8080;
+        spark    smart-money-stream-ui-svc.smart-money.svc.cluster.local:4040;
+        minio    minio-console.smart-money.svc.cluster.local:9090;
+        headlamp headlamp.monitoring.svc.cluster.local:80;
+    }
+    # Spark UI không có đăng nhập → thêm mật khẩu ở đây; các trang khác tự đăng nhập
+    map $site $realm { default off; spark "Spark UI"; }
+    # Không cho dừng job Spark từ web; không lộ /metrics của trang quản trị
+    map "$site:$uri" $blocked {
+        default 0;
+        "~*^spark:.*/kill" 1;
+        "~^(grafana|airflow|minio|headlamp):/metrics" 1;
+    }
+    # Chống dò mật khẩu: tối đa 10 lần đăng nhập/phút cho mỗi IP
+    map $http_cloudfront_viewer_address $viewer_ip { default $remote_addr; "~^(?<ip>.+):\d+$" $ip; }
+    map "$site:$request_method:$uri" $login_key {
+        default "";
+        "~^grafana:POST:/login" $viewer_ip;
+        "~^airflow:POST:/auth/(login|token)" $viewer_ip;
+        "~^minio:POST:/api/v1/login" $viewer_ip;
+    }
+    map $edge_ok $proto { default http; 1 https; }
+    map $http_upgrade $connection_upgrade { default upgrade; "" ""; }
+
+    server {
+        listen 8080;
+        absolute_redirect off;   # không chèn http://...:8080 vào chuyển hướng
+        location = /edge-healthz { access_log off; return 200 "ok\n"; }
+        location / {
+            if ($blocked) { return 404; }
+            limit_req zone=login burst=10 nodelay;
+            auth_basic $realm;
+            auth_basic_user_file /etc/nginx/auth/htpasswd;
+            proxy_pass http://$upstream;
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Forwarded-Proto $proto;
+            proxy_set_header X-Forwarded-For $viewer_ip;
+            proxy_set_header X-Origin-Key "";
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_redirect http://$http_host/ /;
+            proxy_read_timeout 300s;
+            proxy_buffer_size 16k;
+            proxy_buffers 8 16k;
+        }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge
+  namespace: smart-money
+  labels: { app.kubernetes.io/name: edge }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/name: edge }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: edge }
+      annotations: { checksum/config: "__CHECKSUM__" }
+    spec:
+      automountServiceAccountToken: false
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: { app.kubernetes.io/name: edge }
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        fsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /edge-healthz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /edge-healthz, port: http }, periodSeconds: 20 }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: conf, mountPath: /etc/nginx/conf.d }
+            - { name: auth, mountPath: /etc/nginx/auth, readOnly: true }
+      volumes:
+        - { name: conf, configMap: { name: edge-nginx } }
+        - { name: auth, secret: { secretName: edge-auth, defaultMode: 0440 } }
