@@ -21,6 +21,8 @@ spec:
     spark.hadoop.fs.s3a.path.style.access: "true"
     spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
     spark.hadoop.fs.s3a.aws.credentials.provider: com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+    # MinIO bật versioning vẫn liệt kê _temporary đã xóa của lần chạy trước; committer v1 đọc phải → FileNotFound từ lần ghi thứ 2
+    spark.hadoop.mapreduce.fileoutputcommitter.algorithm.version: "2"
     spark.sql.extensions: io.delta.sql.DeltaSparkSessionExtension
     spark.sql.catalog.spark_catalog: org.apache.spark.sql.delta.catalog.DeltaCatalog
     spark.sql.catalogImplementation: hive

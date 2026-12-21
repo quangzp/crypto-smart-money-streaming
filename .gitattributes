@@ -1,0 +1,5 @@
+# Script và file build chạy trong Linux: luôn dùng LF, kể cả khi checkout trên Windows
+*.sh text eol=lf
+*.env text eol=lf
+Dockerfile* text eol=lf
+infra/images/** text eol=lf
