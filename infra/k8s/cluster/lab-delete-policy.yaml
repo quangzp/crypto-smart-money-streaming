@@ -1,0 +1,35 @@
+# RBAC không lọc được theo nhãn mà pod của Hive Metastore có tên ngẫu nhiên, nên Role của Lab cho delete pods
+# và luật này chặn lại: chỉ xóa được pod thuộc các tầng dùng để thử lỗi.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: lab-delete-pods
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["DELETE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: chi-tai-khoan-lab
+      expression: "request.userInfo.username == 'system:serviceaccount:smart-money:lab'"
+  variables:
+    - name: labels
+      expression: "has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}"
+  validations:
+    - expression: >-
+        variables.labels[?'app.kubernetes.io/name'].orValue('') in
+        ['kafka', 'minio', 'cassandra', 'redis', 'hive-metastore'] ||
+        (variables.labels[?'sparkoperator.k8s.io/app-name'].orValue('') == 'smart-money-stream' &&
+        variables.labels[?'spark-role'].orValue('') == 'driver')
+      message: "Lab chỉ được tắt pod kafka, minio, cassandra, redis, hive-metastore và driver smart-money-stream"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: lab-delete-pods
+spec:
+  policyName: lab-delete-pods
+  validationActions: ["Deny"]

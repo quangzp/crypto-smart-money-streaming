@@ -45,7 +45,10 @@ data:
         "~^grafana:POST:/login" $viewer_ip;
         "~^airflow:POST:/auth/(login|token)" $viewer_ip;
         "~^minio:POST:/api/v1/login" $viewer_ip;
+        "~^eth:POST:/api/lab/login" $viewer_ip;
     }
+    # Lab điều khiển hệ thống thật: chỉ vào được qua link HTTPS, không qua http://<IP>
+    map "$edge_ok:$site" $lab_ok { default 0; "1:eth" 1; }
     map $edge_ok $proto { default http; 1 https; }
     map $http_upgrade $connection_upgrade { default upgrade; "" ""; }
 
@@ -53,6 +56,16 @@ data:
         listen 8080;
         absolute_redirect off;   # không chèn http://...:8080 vào chuyển hướng
         location = /edge-healthz { access_log off; return 200 "ok\n"; }
+        location ^~ /api/lab/ {
+            if ($lab_ok = 0) { return 404; }
+            limit_req zone=login burst=5 nodelay;
+            set $lab lab.smart-money.svc.cluster.local:80;
+            proxy_pass http://$lab;
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Forwarded-For $viewer_ip;
+            proxy_set_header X-Origin-Key "";
+        }
         location / {
             if ($blocked) { return 404; }
             limit_req zone=login burst=10 nodelay;

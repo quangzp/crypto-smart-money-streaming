@@ -129,6 +129,10 @@ CREATE DATABASE airflow OWNER airflow;
         info "airflow-secrets"
     fi
 
+    if ! _has_secret "$NS" lab-auth; then
+        kubectl create secret generic lab-auth -n "$NS" --from-literal=password="$(_rand 20)" >/dev/null
+        info "lab-auth"
+    fi
     if ! _has_secret "$NS" smbatch-postgres; then
         kubectl create secret generic smbatch-postgres -n "$NS" --from-literal=password="$(_rand)" >/dev/null
         info "smbatch-postgres"

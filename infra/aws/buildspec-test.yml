@@ -1,0 +1,28 @@
+# CodeBuild: chạy toàn bộ test trên AWS, không dùng máy cá nhân (gọi bằng ./scripts/aws.sh test)
+version: 0.2
+env:
+  shell: bash
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+      java: corretto17
+      nodejs: 22
+    commands:
+      - pip install -q -e "./platform[ingest,serve,notify,spark,dev]" -e "./simulator[dev]"
+  build:
+    commands:
+      - |
+        spark="tests/test_fast_alerts.py tests/test_gold_spark.py tests/test_stream_faults.py tests/test_drills.py"
+        pids=()
+        (cd platform && python -m pytest -p no:cacheprovider $spark) >spark.log 2>&1 & pids+=($!)
+        (cd platform && python -m pytest -p no:cacheprovider tests $(printf -- '--ignore=%s ' $spark)) >platform.log 2>&1 & pids+=($!)
+        (cd simulator && python -m pytest -p no:cacheprovider) >simulator.log 2>&1 & pids+=($!)
+        (cd platform/web && npm ci --no-audit --no-fund && npm run build) >web.log 2>&1 & pids+=($!)
+        (ruff check platform/src platform/tests simulator/src simulator/tests && ruff format --check platform/src/smplatform/lab platform/tests/test_lab*.py) >ruff.log 2>&1 & pids+=($!)
+        rc=0; i=0; names=(spark platform simulator web ruff)
+        for p in "${pids[@]}"; do
+          if wait "$p"; then s=OK; else s=FAIL; rc=1; fi
+          echo "=== ${names[$i]}: $s"; tail -40 "${names[$i]}.log"; i=$((i + 1))
+        done
+        exit $rc

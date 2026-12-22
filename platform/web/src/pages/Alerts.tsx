@@ -13,14 +13,20 @@ export default function Alerts() {
   if (loading || !data) return <Loading />;
   const funds = [...new Set(data.items.map((a) => a.from_entity))].sort();
   const items = fund ? data.items.filter((a) => a.from_entity === fund) : data.items;
+  const finalized = data.finalized_through != null;
 
   return (
     <>
       <h1>Whale-to-Exchange Alerts</h1>
       <p className="muted">
-        Quỹ / market maker (FUND_MM) chuyển ≥ $1M lên sàn (CEX) — dấu hiệu chuẩn bị bán. CRITICAL ≥ $10M. Chuyển nội bộ
+        Quỹ / market maker (FUND_MM) chuyển ≥ $1M lên sàn (CEX) — dấu hiệu chuẩn bị bán. CRITICAL ≥ $5M. Chuyển nội bộ
         cùng thực thể đã bị loại.
       </p>
+      {!finalized && (
+        <p className="muted" style={{ fontSize: 12.5 }}>
+          Các cảnh báo này do luồng thời gian thực phát hiện, chưa được job batch đối soát lại.
+        </p>
+      )}
 
       <div className="toolbar">
         <select className="control" value={fund} onChange={(e) => setFund(e.target.value)}>
@@ -50,7 +56,7 @@ export default function Alerts() {
                 <tr key={`${a.tx_hash}:${a.log_index}`}>
                   <td>
                     <span className={`chip ${a.severity}`}>{a.severity}</span>
-                    {a.signal_state === "provisional" && <div className="muted">tạm thời</div>}
+                    {finalized && a.signal_state === "provisional" && <div className="muted">tạm thời</div>}
                     {a.signal_state === "retracted" && (
                       <div className="muted" title={a.retract_reason ?? undefined}>
                         đã rút lại

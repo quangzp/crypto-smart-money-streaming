@@ -9,7 +9,7 @@ from smplatform.serving.repositories.memory import MemoryRepository
 from smplatform.serving.service import MetricsService
 
 
-def _client(labels) -> TestClient:
+def _client(labels, *, reserve_relative: bool = True) -> TestClient:
     rows = []
     for day in range(10):
         for h in range(24):
@@ -20,7 +20,9 @@ def _client(labels) -> TestClient:
     events = enrich(rows, labels)
     points = compute_points(events)
     points[("price", "all", "1h")] = {T0 + i * 3600: 2000.0 + i for i in range(240)}
-    repo = MemoryRepository(points, alerts(events), wallet_views(events, labels))
+    repo = MemoryRepository(
+        points, alerts(events), wallet_views(events, labels), reserve_relative=reserve_relative
+    )
     return TestClient(create_app(MetricsService(repo, labels), web_dir="/nonexistent"))
 
 
@@ -75,3 +77,29 @@ def test_funds_filter_and_whales(labels):
     whales = c.get("/api/v1/whales?limit=3").json()
     assert len(whales) == 3 and whales[0]["entity_name"] == "Binance"
     assert c.get("/api/v1/whales?type=FUND_MM").json()[0]["entity_type"] == "FUND_MM"
+
+
+def test_exchange_reserve_relative_vs_absolute(labels):
+    rel_body = _client(labels, reserve_relative=True).get("/api/v1/assets/eth/summary").json()
+    rel = next(m for m in rel_body["metrics"] if m["id"] == "exchange_reserve")
+    assert rel["relative"] is True
+    assert rel["status"] == NEUTRAL
+    assert rel["change_24h_pct"] is None
+    assert "ETH trong 7 ngày" in rel["status_reason"]
+
+    abs_body = _client(labels, reserve_relative=False).get("/api/v1/assets/eth/summary").json()
+    abs_row = next(m for m in abs_body["metrics"] if m["id"] == "exchange_reserve")
+    assert abs_row["relative"] is False
+    assert abs_row["change_24h_pct"] is not None
+    assert "%" in abs_row["status_reason"]
+
+
+def test_quiet_24h_counts_as_zero_not_missing(labels):
+    ts = [T0 + h * 3600 for h in range(240)]
+    events = enrich([transfer(RETAIL, BINANCE_HOT, 5, t) for t in ts], labels)
+    repo = MemoryRepository(compute_points(events), alerts(events), wallet_views(events, labels))
+    rows = {m["id"]: m for m in MetricsService(repo, labels).summary()["metrics"]}
+    assert rows["fund_to_exchange"]["value"] == 0
+    assert rows["whale_alerts"]["value"] == 0 and rows["whale_alerts"]["status"] == BULLISH
+    empty = MetricsService(MemoryRepository({}, [], wallet_views([], labels)), labels).summary()
+    assert next(m for m in empty["metrics"] if m["id"] == "whale_alerts")["value"] is None

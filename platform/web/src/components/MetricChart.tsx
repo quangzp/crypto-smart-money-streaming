@@ -10,9 +10,10 @@ interface Props {
   unit: string;
   name: string;
   height?: number;
+  barColor?: string;
 }
 
-export default function MetricChart({ points, price, kind, unit, name, height = 440 }: Props) {
+export default function MetricChart({ points, price, kind, unit, name, height = 440, barColor }: Props) {
   const series: object[] = [
     {
       name,
@@ -20,12 +21,12 @@ export default function MetricChart({ points, price, kind, unit, name, height = 
       yAxisIndex: 0,
       data: points.map(([t, v]) =>
         kind === "bar"
-          ? { value: [t * 1000, v], itemStyle: { color: v >= 0 ? "#2ebd85" : "#f6465d" } }
+          ? { value: [t * 1000, v], itemStyle: { color: barColor ?? (v >= 0 ? "#2ebd85" : "#f6465d") } }
           : [t * 1000, v],
       ),
       symbol: "none",
       lineStyle: { width: 1.6, color: "#7b6cff" },
-      itemStyle: { color: "#7b6cff" },
+      itemStyle: { color: kind === "bar" && barColor ? barColor : "#7b6cff" },
       barMaxWidth: 10,
     },
   ];

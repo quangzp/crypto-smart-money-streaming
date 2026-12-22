@@ -8,7 +8,7 @@ env:
   - name: AIRFLOW_VAR_SPARK_IMAGE
     value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark:3.5.9-3
   - name: AIRFLOW_VAR_SPARK_JOBS_IMAGE
-    value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark-jobs:0.3.0-6
+    value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/spark-jobs:0.3.0-8
   - name: AIRFLOW_VAR_SMBATCH_IMAGE
     value: asia-southeast1-docker.pkg.dev/PROJECT_ID/smart-money/smbatch:0.1.0-1
 

@@ -32,6 +32,10 @@ spec:
     spark.cassandra.auth.username: cassandra
     spark.cassandra.output.consistency.level: LOCAL_QUORUM
     spark.dynamicAllocation.shuffleTracking.enabled: "true"
+    # Lô 15 giây bình thường xong dưới 10 giây: chỉ tăng executor khi dữ liệu dồn thật
+    spark.dynamicAllocation.schedulerBacklogTimeout: "10s"
+    spark.dynamicAllocation.sustainedSchedulerBacklogTimeout: "10s"
+    spark.dynamicAllocation.executorIdleTimeout: "60s"
     spark.decommission.enabled: "true"
     spark.storage.decommission.enabled: "true"
     spark.storage.decommission.rddBlocks.enabled: "true"
@@ -56,13 +60,13 @@ spec:
       - name: CASSANDRA_PASSWORD
         valueFrom: { secretKeyRef: { name: cassandra-credentials, key: cassandra-password } }
       - { name: METRICS_PORT, value: "9110" }
-      - { name: MAX_OFFSETS_PER_TRIGGER, value: "20000" }
+      - { name: MAX_OFFSETS_PER_TRIGGER, value: "100000" }
       - { name: SHUFFLE_PARTITIONS, value: "12" }
   executor:
     cores: 2
     coreRequest: 500m
     memory: 1g
-    priorityClassName: smart-money-streaming
+    priorityClassName: smart-money-stream-executor
     env:
       - name: AWS_ACCESS_KEY_ID
         valueFrom: { secretKeyRef: { name: lakehouse-s3, key: access-key } }

@@ -134,9 +134,12 @@ def alert_candidates(
         transfers.where(F.col("tx_hash").isNotNull() & (F.col("amount_d") > 0))
         # Bỏ sớm dòng nhỏ trước khi join: phần lớn giao dịch dưới ngưỡng.
         .where(F.col("value_usd") >= threshold)
-        .withWatermark("ts", watermark)
-        .dropDuplicatesWithinWatermark(KEY)
     )
+    # dropDuplicatesWithinWatermark chỉ chạy trên streaming; dữ liệu tĩnh dùng dropDuplicates.
+    if transfers.isStreaming:
+        base = base.withWatermark("ts", watermark).dropDuplicatesWithinWatermark(KEY)
+    else:
+        base = base.dropDuplicates(KEY)
     return (
         enrich(base, labels)
         .where(cond)

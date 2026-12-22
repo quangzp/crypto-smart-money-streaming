@@ -21,7 +21,7 @@ case "${1:-help}" in setup|load|watch|reset|dashboard) ;; *) usage; exit 0 ;; es
 need kubectl
 ctx="$(kubectl config current-context)"
 if [ "$1" = setup ]; then
-    [[ "$ctx" == kind-* ]] || die "setup chỉ dành cho kind; trên GKE poller + KEDA đã cài sẵn qua gcp.sh deploy (context: $ctx)"
+    [[ "$ctx" == kind-* ]] || die "setup chỉ dành cho kind; trên EKS poller + KEDA đã cài sẵn qua aws.sh deploy (context: $ctx)"
 fi
 
 prom() {

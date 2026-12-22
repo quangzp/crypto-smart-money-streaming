@@ -74,7 +74,10 @@ class MetricsService:
                 return hourly[-1][1]
             earlier = self.repo.points(m.id, entity, "1h", end - 30 * DAY, end)
             return earlier[-1][1] if earlier else None
-        return _agg([v for _, v in hourly], m.agg) if hourly or m.agg == "sum" else None
+        if hourly:
+            return _agg([v for _, v in hourly], m.agg)
+        tracked = m.agg == "sum" and m.source == "onchain"
+        return 0.0 if tracked and self.repo.latest_ts("exchange_netflow") else None
 
     def _daily_history(self, m: MetricDef, entity: str, end: int, days: int = 30) -> list[float]:
         start = end - days * DAY
@@ -133,7 +136,18 @@ class MetricsService:
             "status_reason": signal.reason,
         }
         if m.id == "exchange_reserve":
-            row["relative"] = bool(getattr(self.repo, "reserve_relative", False))
+            relative = bool(getattr(self.repo, "reserve_relative", False))
+            row["relative"] = relative
+            if relative:
+                row["change_24h_pct"] = None
+                row["status"] = "neutral"
+                if value is None or week_ago is None:
+                    row["status_reason"] = "chưa đủ 7 ngày dữ liệu"
+                else:
+                    delta = value - week_ago
+                    row["status_reason"] = (
+                        f"{delta:+,.0f} ETH trong 7 ngày (tính trên ví đang theo dõi)"
+                    )
         return row
 
     def summary(self) -> dict:

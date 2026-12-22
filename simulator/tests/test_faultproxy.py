@@ -109,3 +109,30 @@ def test_control_endpoints(proxy):
     proxy.get("/v3/transfers", params={"from_block": 100})
     assert proxy.get("/_proxy/stats").json()["delayed"] == 1
     assert proxy.post("/_proxy/reset").json()["reorder"] is False
+
+
+def test_corrupt_rate_appends_fake_usdt_deterministically():
+    originals = [
+        {
+            "tx_hash": f"0x{i:064x}",
+            "log_index": 0,
+            "block_number": i,
+            "token_symbol": "ETH",
+            "token_address": None,
+        }
+        for i in range(100)
+    ]
+    page = {"transfers": originals, "next_cursor": None}
+    faults = Faults(corrupt_rate=0.1, seed=7)
+    stats = Counter()
+    first = mutate_page(page, faults, random.Random(7), None, None, stats)
+    second = mutate_page(page, faults, random.Random(7), None, None)
+    assert first == second and stats["corrupted"] > 0
+    rows = first["transfers"]
+    assert len(rows) == len(originals) + stats["corrupted"]
+    assert rows[: len(originals)] == originals
+    for bad in rows[len(originals) :]:
+        assert bad["tx_hash"].startswith("0x") and len(bad["tx_hash"]) == 66
+        assert bad["tx_hash"] not in {r["tx_hash"] for r in originals}
+        assert bad["token_symbol"] == "USDT" and bad["token_address"] == "0x" + "0" * 39 + "1"
+    assert originals[0]["token_symbol"] == "ETH"

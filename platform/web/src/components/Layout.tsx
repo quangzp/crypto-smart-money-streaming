@@ -107,6 +107,9 @@ function Sidebar({ catalog }: { catalog: MetricDef[] }) {
         <NavLink to="/wallet" className={cls}>
           Wallet Check
         </NavLink>
+        <NavLink to="/lab" className={cls}>
+          Lab
+        </NavLink>
       </div>
     </aside>
   );
@@ -146,6 +149,9 @@ export default function Layout({ children }: { children: ReactNode }) {
           </NavLink>
           <NavLink to="/wallet" className={cls}>
             Wallet Check
+          </NavLink>
+          <NavLink to="/lab" className={cls}>
+            Lab
           </NavLink>
         </nav>
         <span className="spacer" />

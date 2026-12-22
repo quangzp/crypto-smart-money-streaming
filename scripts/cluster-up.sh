@@ -21,7 +21,7 @@ else
     ctx="$(kubectl config current-context)"
     [[ "$ctx" != kind-* ]] || die "ENV=prod nhưng context hiện tại là '$ctx'"
     [ "$REGISTRY" != "localhost:5001" ] || die "prod cần REGISTRY=<Artifact Registry> (terraform output registry)"
-    info "context: $ctx · registry: $REGISTRY (image build bằng ./scripts/gcp.sh build)"
+    info "context: $ctx · registry: $REGISTRY (image build bằng ./scripts/aws.sh build)"
 fi
 
 step "kiểm tra tag image overlay khớp infra/versions.env"

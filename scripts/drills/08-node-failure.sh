@@ -24,8 +24,12 @@ mark_t0
 if [ "$ENV_NAME" = staging ]; then
     docker stop "$node" >/dev/null
 else
-    inst_zone="$(gcloud compute instances list --filter="name=$node" --format='value(zone.basename())')"
-    gcloud compute instances stop "$node" --zone "$inst_zone" --quiet >/dev/null
+    # EKS: tắt máy EC2 của node; tạm dừng ASG thay máy "hỏng" để bật lại đúng máy này
+    region="${AWS_REGION:-ap-southeast-2}"
+    inst="$(kubectl get node "$node" -o jsonpath="{.spec.providerID}")"; inst="${inst##*/}"
+    asg="$(aws autoscaling describe-auto-scaling-instances --region "$region" --instance-ids "$inst" --query "AutoScalingInstances[0].AutoScalingGroupName" --output text)"
+    aws autoscaling suspend-processes --region "$region" --auto-scaling-group-name "$asg" --scaling-processes HealthCheck ReplaceUnhealthy
+    aws ec2 stop-instances --region "$region" --instance-ids "$inst" >/dev/null
 fi
 wait_until 180 "node $node NotReady" bash -c "kubectl get node $node --no-headers | grep -q NotReady"
 sleep 20
@@ -41,7 +45,11 @@ wait_until 120 "Redis có master khả dụng" bash -c "m=\$(kubectl exec -n $NS
     && checks=$((checks+1))
 
 step "khôi phục node"
-if [ "$ENV_NAME" = staging ]; then docker start "$node" >/dev/null; else gcloud compute instances start "$node" --zone "$inst_zone" --quiet >/dev/null; fi
+if [ "$ENV_NAME" = staging ]; then docker start "$node" >/dev/null; else
+    aws ec2 start-instances --region "$region" --instance-ids "$inst" >/dev/null
+    aws ec2 wait instance-running --region "$region" --instance-ids "$inst"
+    aws autoscaling resume-processes --region "$region" --auto-scaling-group-name "$asg" --scaling-processes HealthCheck ReplaceUnhealthy
+fi
 wait_until 300 "node $node Ready" bash -c "kubectl get node $node --no-headers | grep -qw Ready"
 for s in kafka-controller cassandra minio redis-node; do
     wait_until 900 "statefulset $s đủ Ready" sts_ready "$s"

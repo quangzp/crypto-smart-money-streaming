@@ -4,6 +4,7 @@ import Layout from "./components/Layout";
 import Alerts from "./pages/Alerts";
 import Exchanges from "./pages/Exchanges";
 import Funds from "./pages/Funds";
+import Lab from "./pages/Lab";
 import MetricPage from "./pages/MetricPage";
 import Summary from "./pages/Summary";
 import Wallet from "./pages/Wallet";
@@ -22,6 +23,7 @@ export default function App() {
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/wallet" element={<Wallet />} />
         <Route path="/wallet/:address" element={<Wallet />} />
+        <Route path="/lab" element={<Lab />} />
         <Route path="*" element={<Navigate to="/asset/eth/summary" replace />} />
       </Routes>
     </Layout>

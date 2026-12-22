@@ -22,3 +22,12 @@ value: 1000
 globalDefault: false
 preemptionPolicy: Never
 description: "Batch layer — chờ tài nguyên, không preempt pod khác"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: smart-money-stream-executor
+value: 100000
+globalDefault: false
+preemptionPolicy: Never
+description: "Executor streaming — không đuổi pod khác (Prometheus bị đuổi 22/12); thiếu chỗ thì chờ máy Spot"

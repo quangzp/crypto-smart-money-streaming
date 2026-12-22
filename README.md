@@ -81,7 +81,7 @@ Delta trên MinIO (bucket `lakehouse`): luồng Real-time ghi `lake/{bronze,silv
 | Messaging | Apache Kafka 4.0 KRaft (`transfers.v1`, `market.v1`, DLQ, audit) — luồng Real-time |
 | Compute | Spark 3.5 (Structured Streaming + PySpark, MLlib, GraphFrames) · Delta 3.3.2 · Java 17 |
 | Storage | Delta Lake trên MinIO (S3A) · Cassandra 5 · Redis · Postgres 17 · SQLite (simulator) · Hive Metastore |
-| Platform | Kubernetes (kind staging, GKE prod) · Helm · kustomize · Spark Operator · Airflow 3 |
+| Platform | Kubernetes (kind staging, EKS prod) · Helm · kustomize · Spark Operator · Airflow 3 |
 | Observability | kube-prometheus-stack · Loki · Alloy · Grafana |
 
 ## Cấu trúc repo
@@ -91,7 +91,7 @@ Delta trên MinIO (bucket `lakehouse`): luồng Real-time ghi `lake/{bronze,silv
 ├── platform/           # Luồng Real-time + serving + web (smplatform, Dockerfile, dags/)
 ├── batch/              # Luồng Batching (smbatch, pyproject, Dockerfile*, compose.batch.yml)
 ├── config/             # seed_addresses.yaml, gold.yaml, manual_labels.yaml, synthetic ground truth
-├── infra/              # helm values, k8s (kustomize base/overlays), images, gcp terraform
+├── infra/              # helm values, k8s (kustomize base/overlays), images, aws (eksctl, CloudFormation, CodeBuild)
 ├── Doc/                # kiến trúc K8s, app, GCP, drills
 ├── docs/design/        # thiết kế luồng dữ liệu: architecture · boundary-contract · ingestion · gold · local-run · versions
 ├── tasks/              # plan · todo · changelog · merge-plan-dev

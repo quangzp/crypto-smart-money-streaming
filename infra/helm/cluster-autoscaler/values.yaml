@@ -1,0 +1,32 @@
+# Cluster Autoscaler trên EKS: chỉ quản lý nhóm máy Spot batch-spot (0–1 máy).
+# Job Spark batch xin executor mà 6 máy data hết chỗ → bật 1 máy Spot; máy rảnh 10 phút → tắt.
+# 6 máy data không có tag khớp nên không bao giờ bị thêm/bớt. Quyền IAM: infra/aws/eksctl-cluster.yaml.
+cloudProvider: aws
+awsRegion: ap-southeast-2
+
+autoDiscovery:
+  clusterName: smart-money
+  tags:
+    - eks:cluster-name=smart-money
+    - eks:nodegroup-name=batch-spot
+
+rbac:
+  serviceAccount:
+    # eksctl tạo ServiceAccount gắn IAM role (IRSA)
+    create: false
+    name: cluster-autoscaler
+
+extraArgs:
+  scale-down-unneeded-time: 10m
+  scale-down-delay-after-add: 5m
+  # executor Spark dùng emptyDir; không cho phép thì máy không bao giờ được tắt
+  skip-nodes-with-local-storage: false
+  expander: least-waste
+  balance-similar-node-groups: false
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 200Mi
+  limits:
+    memory: 400Mi

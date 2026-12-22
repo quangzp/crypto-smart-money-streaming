@@ -119,7 +119,10 @@ def netflow_10m(
 
 
 def start_ingest(spark: SparkSession) -> list:
-    transfers = parse_transfers(source(spark, "transfers.v1"))
+    # Bỏ bản ghi thử của lab trước bronze/netflow_10m; fast_alerts đọc luồng riêng vẫn giữ.
+    transfers = parse_transfers(source(spark, "transfers.v1")).where(
+        F.col("source").isNull() | (F.col("source") != "lab")
+    )
     queries = [
         _query(
             "bronze", transfers.writeStream.format("delta").outputMode("append").partitionBy("date")
@@ -246,10 +249,13 @@ def start_refine(spark: SparkSession):
             gold.vacuum(spark, OWNED_TABLES, VACUUM_RETAIN_HOURS)
             state["vacuumed_at"] = time.monotonic()
 
-    return _query(
-        "silver_gold",
-        spark.readStream.format("delta").load(BRONZE).writeStream.foreachBatch(process),
-    ).start()
+    # Giao dịch giả của scale_spark chỉ để tạo tải: qua bronze/netflow, không vào silver/gold
+    bronze = (
+        spark.readStream.format("delta")
+        .load(BRONZE)
+        .where(F.col("source").isNull() | (F.col("source") != "synthetic"))
+    )
+    return _query("silver_gold", bronze.writeStream.foreachBatch(process)).start()
 
 
 def rebuild(spark: SparkSession) -> None:

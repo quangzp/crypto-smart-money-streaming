@@ -16,6 +16,8 @@ sentinel:
     tag: 8.2.1-debian-12-r0
   masterSet: mymaster
   quorum: 2
+  # mặc định 60s: pod chết quay lại trước khi Sentinel kịp nhận ra nên không bao giờ đổi master
+  downAfterMilliseconds: 10000
 replica:
   replicaCount: 3
   podAntiAffinityPreset: hard

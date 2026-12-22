@@ -11,6 +11,7 @@ và simulator, chuyển tiếp mọi request rồi **tiêm lỗi** theo cấu h�
                     đó lần nữa (gửi trùng trang; mỗi trang tối đa một lần — không lặp vô hạn)
 ``reorder``         đảo thứ tự bản ghi trong trang
 ``drift_rate``      thêm field lạ vào một phần bản ghi (schema drift ⇒ ``unexpected_field``)
+``corrupt_rate``    chép thêm bản ghi USDT sai contract (⇒ DLQ ``token_contract_mismatch``)
 ``drop_blocks``     giấu bản ghi trong các dải block (giả lập reorg: block đã thấy rồi biến mất)
 ==================  =====================================================================
 
@@ -51,6 +52,7 @@ class Faults(BaseModel):
     replay_rate: float = Field(0.0, ge=0, le=1)
     reorder: bool = False
     drift_rate: float = Field(0.0, ge=0, le=1)
+    corrupt_rate: float = Field(0.0, ge=0, le=1)
     drop_blocks: list[tuple[int, int]] = Field(default_factory=list)
     seed: int = 0
 
@@ -106,6 +108,17 @@ def mutate_page(
             if isinstance(record, dict) and rng.random() < faults.drift_rate:
                 record[DRIFT_FIELD] = rng.randint(0, 1 << 30)
                 stats["drifted"] += 1
+    if faults.corrupt_rate:
+        corrupted = []
+        for record in records:
+            if isinstance(record, dict) and rng.random() < faults.corrupt_rate:
+                bad = copy.deepcopy(record)
+                bad["tx_hash"] = f"0x{rng.getrandbits(256):064x}"
+                bad["token_symbol"] = "USDT"
+                bad["token_address"] = "0x" + "0" * 39 + "1"
+                corrupted.append(bad)
+                stats["corrupted"] += 1
+        records.extend(corrupted)
     if faults.duplicate_rate:
         dups = [copy.deepcopy(r) for r in records if rng.random() < faults.duplicate_rate]
         records.extend(dups)

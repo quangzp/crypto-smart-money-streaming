@@ -11,6 +11,36 @@ metadata:
 
 iam:
   withOIDC: true
+  serviceAccounts:
+    # Cluster Autoscaler chỉ được đổi số máy của nhóm batch-spot (xem infra/helm/cluster-autoscaler)
+    - metadata:
+        name: cluster-autoscaler
+        namespace: kube-system
+      attachPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+              - autoscaling:DescribeAutoScalingGroups
+              - autoscaling:DescribeAutoScalingInstances
+              - autoscaling:DescribeLaunchConfigurations
+              - autoscaling:DescribeScalingActivities
+              - autoscaling:DescribeTags
+              - ec2:DescribeImages
+              - ec2:DescribeInstanceTypes
+              - ec2:DescribeLaunchTemplateVersions
+              - ec2:GetInstanceTypesFromInstanceRequirements
+              - eks:DescribeNodegroup
+            Resource: "*"
+          - Effect: Allow
+            Action:
+              - autoscaling:SetDesiredCapacity
+              - autoscaling:TerminateInstanceInAutoScalingGroup
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:ResourceTag/eks:cluster-name: smart-money
+                aws:ResourceTag/eks:nodegroup-name: batch-spot
 
 # 3 AZ tạo 3 failure domain thật cho Kafka/Cassandra (RF=3) và MinIO (EC:2)
 availabilityZones:
@@ -82,6 +112,8 @@ managedNodeGroups:
     maxSize: 1
     desiredCapacity: 0
     volumeSize: 50
+    # Gắn nhãn/taint lên ASG để Cluster Autoscaler biết máy mới nhận được pod nào khi nhóm đang 0 máy
+    propagateASGTags: true
     volumeType: gp3
     labels:
       smart-money.io/pool: batch

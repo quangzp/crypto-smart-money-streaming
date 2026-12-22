@@ -38,6 +38,10 @@ RESOURCES = k8s.V1ResourceRequirements(
     requests={"cpu": "500m", "memory": "1536Mi"},
     limits={"cpu": "2", "memory": "2560Mi"},
 )
+# Cho phép chạy trên máy Spot: 6 máy data hết chỗ thì Cluster Autoscaler bật máy batch-spot
+SPOT_TOLERATIONS = [
+    k8s.V1Toleration(key="smart-money.io/spot", operator="Equal", value="true", effect="NoSchedule")
+]
 
 DEFAULTS = {
     "retries": 3,
@@ -67,6 +71,7 @@ with DAG(
             env_from=[k8s.V1EnvFromSource(secret_ref=k8s.V1SecretEnvSource(name="smbatch-env"))],
             env_vars={"SPARK_MASTER": "local[2]", "AIRFLOW_RUN_ID": "{{ run_id }}"},
             container_resources=RESOURCES,
+            tolerations=SPOT_TOLERATIONS,
             pool="lake_writer" if writes_lake else "default_pool",
             retries=0 if name in NO_RETRY else DEFAULTS["retries"],
             get_logs=True,

@@ -149,7 +149,7 @@ Telegram Bot API. Offset chỉ commit sau khi Telegram xác nhận (không mất
 (`HIGH` ≥ $1M | `CRITICAL` ≥ $10M), `DASHBOARD_URL`. `scripts/local-streaming.sh telegram-test` gửi tin thử;
 `up` tự chạy notifier khi đã có token.
 
-**Trên cluster:** `./scripts/cluster-up.sh` (staging) hoặc `./scripts/gcp.sh deploy` (GKE) — dashboard:
+**Trên cluster:** `./scripts/cluster-up.sh` (staging) hoặc `./scripts/aws.sh deploy` (EKS) — dashboard:
 `kubectl -n smart-money port-forward svc/metrics-api 8080:80`.
 
 ## 5. Đã kiểm chứng (13/10/2026, máy local)

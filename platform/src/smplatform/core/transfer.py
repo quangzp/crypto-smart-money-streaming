@@ -12,7 +12,7 @@ TOKEN_CONTRACTS = {
     "USDC": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
     "WBTC": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
 }
-SOURCES = ("etherscan", "rpc", "synthetic", "replay")
+SOURCES = ("etherscan", "rpc", "synthetic", "replay", "lab")
 
 _ADDRESS_PATTERN = r"^0x[0-9a-f]{40}$"
 _TX_HASH_PATTERN = r"^0x[0-9a-f]{64}$"
@@ -41,7 +41,7 @@ class Transfer(BaseModel):
     amount_raw: str = Field(pattern=_DECIMAL_DIGITS_PATTERN)
     price_usd: float = Field(ge=0)
     value_usd: float = Field(ge=0)
-    source: Literal["etherscan", "rpc", "synthetic", "replay"]
+    source: Literal["etherscan", "rpc", "synthetic", "replay", "lab"]
 
     @field_validator("amount", mode="before")
     @classmethod

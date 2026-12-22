@@ -11,3 +11,4 @@ printf '%-12s %-28s %-10s %s\n' "Postgres" "localhost:31432" "postgres" "$(secre
 printf '%-12s %-28s %-10s %s\n' "Redis" "(trong cluster)" "-" "$(secret_value "$NS" redis-credentials redis-password)"
 printf '%-12s %-28s %-10s %s\n' "Headlamp" "http://localhost:4466" "token" "$(kubectl create token headlamp -n "$MON_NS" --duration=24h 2>/dev/null || echo '(chưa cài)')"
 printf '%-12s %-28s %-10s %s\n' "Chỉ xem" "Grafana/Airflow/MinIO/Spark" "viewer" "$(secret_value "$NS" dashboard-viewer viewer-password 2>/dev/null || echo '(chưa expose)')"
+printf '%-12s %-28s %-10s %s\n' "Lab" "tab Lab trên dashboard ETH" "-" "$(secret_value "$NS" lab-auth password 2>/dev/null || echo '(chưa cài)')"

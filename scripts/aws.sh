@@ -5,9 +5,11 @@
 #   infra      Tạo EKS cluster (eksctl) + áp StorageClass gp3 mặc định
 #   ecr        Tạo 7 ECR repository (giữ 3 image gần nhất)
 #   build      Build + push 7 image trên AWS CodeBuild (không cần Docker ở máy)
+#   test       Chạy toàn bộ test (platform, simulator, web) trên AWS CodeBuild
 #   deploy     Cập nhật kubeconfig và chạy ./scripts/cluster-up.sh prod
 #   pause      Scale toàn bộ node về 0 (giữ EBS, control plane EKS vẫn chạy)
 #   resume     Bật lại 6 node data (2/AZ) và đặt batch-spot desired=0
+#   autoscaler Cài Cluster Autoscaler cho nhóm batch-spot (IAM role + Helm); deploy tự gọi
 #   expose     Mở 6 giao diện ra Internet bằng HTTPS (CloudFront), trang quản trị phải đăng nhập; chạy lại sau resume
 #   unexpose   Đóng hết link công khai, xóa CloudFront + load balancer và trả Elastic IP
 #   dashboards Mở Grafana, Airflow, Spark UI, MinIO, Headlamp trên localhost
@@ -88,7 +90,69 @@ release_public_ip() {
     warn "chưa trả được Elastic IP $alloc (vẫn tính tiền) — chạy lại: ./scripts/aws.sh unexpose"
 }
 
-if [[ "${1:-help}" =~ ^(preflight|infra|ecr|build|deploy|pause|resume|expose|unexpose|dashboards|cost|destroy)$ ]]; then
+# Đóng gói mã nguồn (cả thay đổi chưa commit) lên S3 và chuẩn bị project CodeBuild
+codebuild_prepare() {
+    set_registry
+    bucket="$CB_PROJECT-$ACCOUNT-$AWS_REGION"
+    log_arn="arn:aws:logs:$AWS_REGION:$ACCOUNT:log-group:/aws/codebuild/$CB_PROJECT"
+
+    step "đóng gói mã nguồn → s3://$bucket/source.zip"
+    aws s3api head-bucket --bucket "$bucket" --region "$AWS_REGION" >/dev/null 2>&1 \
+        || aws s3api create-bucket --bucket "$bucket" --region "$AWS_REGION" \
+            --create-bucket-configuration "LocationConstraint=$AWS_REGION" >/dev/null
+    aws s3api put-bucket-tagging --bucket "$bucket" --region "$AWS_REGION" --tagging 'TagSet=[{Key=project,Value=smart-money}]'
+    # Index tạm: lấy cả thay đổi chưa commit, vẫn theo .gitignore và không đụng tới index thật
+    index="$TMP_DIR/build.index"
+    cp "$(git -C "$ROOT" rev-parse --absolute-git-dir)/index" "$index"
+    paths=(.dockerignore batch config platform simulator infra/images infra/versions.env infra/aws/buildspec.yml infra/aws/buildspec-test.yml scripts pyproject.toml)
+    GIT_INDEX_FILE="$index" git -C "$ROOT" -c core.safecrlf=false add -- "${paths[@]}"
+    tree="$(GIT_INDEX_FILE="$index" git -C "$ROOT" write-tree)"
+    git -C "$ROOT" -c core.autocrlf=false archive --format=zip "$tree" -- "${paths[@]}" \
+        | aws s3 cp - "s3://$bucket/source.zip" --region "$AWS_REGION"
+
+    export MSYS_NO_PATHCONV=1   # Git Bash không đổi "/aws/codebuild/..." thành đường dẫn Windows
+    export PYTHONUTF8=1 PYTHONIOENCODING=utf-8   # log có ký tự ngoài bảng mã Windows
+    step "quyền IAM + project CodeBuild $CB_PROJECT"
+    if ! aws iam get-role --role-name "$CB_PROJECT" >/dev/null 2>&1; then
+        aws iam create-role --role-name "$CB_PROJECT" --tags Key=project,Value=smart-money \
+            --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"codebuild.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"'"$ACCOUNT"'"}}}]}' >/dev/null
+    fi
+    aws iam put-role-policy --role-name "$CB_PROJECT" --policy-name build --policy-document '{"Version":"2012-10-17","Statement":[
+        {"Effect":"Allow","Action":["logs:CreateLogGroup","logs:CreateLogStream","logs:PutLogEvents"],"Resource":["'"$log_arn"'","'"$log_arn"':*"]},
+        {"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion"],"Resource":"arn:aws:s3:::'"$bucket"'/source.zip"},
+        {"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},
+        {"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:CompleteLayerUpload","ecr:DescribeImages","ecr:GetDownloadUrlForLayer","ecr:InitiateLayerUpload","ecr:PutImage","ecr:UploadLayerPart"],"Resource":"arn:aws:ecr:'"$AWS_REGION:$ACCOUNT"':repository/smart-money/*"}]}'
+    sleep 15   # IAM cần vài giây để áp quyền; chạy ngay sẽ bị ACCESS_DENIED
+    action=create-project
+    [ "$(aws codebuild batch-get-projects --names "$CB_PROJECT" --region "$AWS_REGION" --query 'length(projects)' --output text)" = 0 ] || action=update-project
+    aws codebuild "$action" --name "$CB_PROJECT" --region "$AWS_REGION" \
+        --source "type=S3,location=$bucket/source.zip,buildspec=infra/aws/buildspec.yml" \
+        --artifacts type=NO_ARTIFACTS \
+        --environment "type=LINUX_CONTAINER,image=aws/codebuild/amazonlinux-x86_64-standard:5.0,computeType=BUILD_GENERAL1_MEDIUM,privilegedMode=true,environmentVariables=[{name=REGISTRY,value=$ECR_HOST}]" \
+        --service-role "arn:aws:iam::$ACCOUNT:role/$CB_PROJECT" --timeout-in-minutes 90 \
+        --tags key=project,value=smart-money >/dev/null
+}
+codebuild_run() {
+    local id status
+    id="$(aws codebuild start-build --project-name "$CB_PROJECT" --region "$AWS_REGION" \
+        "$@" --query build.id --output text)"
+    info "build id: $id"
+    status=IN_PROGRESS
+    while [ "$status" = IN_PROGRESS ]; do
+        sleep 15
+        status="$(aws codebuild batch-get-builds --ids "$id" --region "$AWS_REGION" --query 'builds[0].buildStatus' --output text)"
+    done
+    info "kết quả: $status"
+    if [ "$status" != SUCCEEDED ]; then
+        aws codebuild batch-get-builds --ids "$id" --region "$AWS_REGION" \
+            --query 'builds[0].phases[].contexts[].message' --output text >&2 || true
+        aws logs get-log-events --log-group-name "/aws/codebuild/$CB_PROJECT" --log-stream-name "${id#*:}" \
+            --region "$AWS_REGION" --limit "${LOG_LINES:-60}" --query 'events[].message' --output text >&2 || true
+        die "build lỗi — log đầy đủ: CloudWatch Logs /aws/codebuild/$CB_PROJECT"
+    fi
+}
+
+if [[ "${1:-help}" =~ ^(preflight|infra|ecr|build|test|deploy|pause|resume|expose|unexpose|dashboards|cost|destroy)$ ]]; then
     need aws
 fi
 
@@ -158,68 +222,39 @@ ecr)
     done
     ;;
 build)
-    set_registry
-    bucket="$CB_PROJECT-$ACCOUNT-$AWS_REGION"
-    log_arn="arn:aws:logs:$AWS_REGION:$ACCOUNT:log-group:/aws/codebuild/$CB_PROJECT"
-
-    step "đóng gói mã nguồn → s3://$bucket/source.zip"
-    aws s3api head-bucket --bucket "$bucket" --region "$AWS_REGION" >/dev/null 2>&1 \
-        || aws s3api create-bucket --bucket "$bucket" --region "$AWS_REGION" \
-            --create-bucket-configuration "LocationConstraint=$AWS_REGION" >/dev/null
-    aws s3api put-bucket-tagging --bucket "$bucket" --region "$AWS_REGION" --tagging 'TagSet=[{Key=project,Value=smart-money}]'
-    # Index tạm: lấy cả thay đổi chưa commit, vẫn theo .gitignore và không đụng tới index thật
-    index="$TMP_DIR/build.index"
-    cp "$(git -C "$ROOT" rev-parse --absolute-git-dir)/index" "$index"
-    paths=(.dockerignore batch config platform simulator infra/images infra/versions.env infra/aws/buildspec.yml scripts)
-    GIT_INDEX_FILE="$index" git -C "$ROOT" -c core.safecrlf=false add -- "${paths[@]}"
-    tree="$(GIT_INDEX_FILE="$index" git -C "$ROOT" write-tree)"
-    git -C "$ROOT" -c core.autocrlf=false archive --format=zip "$tree" -- "${paths[@]}" \
-        | aws s3 cp - "s3://$bucket/source.zip" --region "$AWS_REGION"
-
-    export MSYS_NO_PATHCONV=1   # Git Bash không đổi "/aws/codebuild/..." thành đường dẫn Windows
-    step "quyền IAM + project CodeBuild $CB_PROJECT"
-    if ! aws iam get-role --role-name "$CB_PROJECT" >/dev/null 2>&1; then
-        aws iam create-role --role-name "$CB_PROJECT" --tags Key=project,Value=smart-money \
-            --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"codebuild.amazonaws.com"},"Action":"sts:AssumeRole","Condition":{"StringEquals":{"aws:SourceAccount":"'"$ACCOUNT"'"}}}]}' >/dev/null
-    fi
-    aws iam put-role-policy --role-name "$CB_PROJECT" --policy-name build --policy-document '{"Version":"2012-10-17","Statement":[
-        {"Effect":"Allow","Action":["logs:CreateLogGroup","logs:CreateLogStream","logs:PutLogEvents"],"Resource":["'"$log_arn"'","'"$log_arn"':*"]},
-        {"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion"],"Resource":"arn:aws:s3:::'"$bucket"'/source.zip"},
-        {"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},
-        {"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:CompleteLayerUpload","ecr:DescribeImages","ecr:GetDownloadUrlForLayer","ecr:InitiateLayerUpload","ecr:PutImage","ecr:UploadLayerPart"],"Resource":"arn:aws:ecr:'"$AWS_REGION:$ACCOUNT"':repository/smart-money/*"}]}'
-    sleep 15   # IAM cần vài giây để áp quyền; chạy ngay sẽ bị ACCESS_DENIED
-    action=create-project
-    [ "$(aws codebuild batch-get-projects --names "$CB_PROJECT" --region "$AWS_REGION" --query 'length(projects)' --output text)" = 0 ] || action=update-project
-    aws codebuild "$action" --name "$CB_PROJECT" --region "$AWS_REGION" \
-        --source "type=S3,location=$bucket/source.zip,buildspec=infra/aws/buildspec.yml" \
-        --artifacts type=NO_ARTIFACTS \
-        --environment "type=LINUX_CONTAINER,image=aws/codebuild/amazonlinux-x86_64-standard:5.0,computeType=BUILD_GENERAL1_MEDIUM,privilegedMode=true,environmentVariables=[{name=REGISTRY,value=$ECR_HOST}]" \
-        --service-role "arn:aws:iam::$ACCOUNT:role/$CB_PROJECT" --timeout-in-minutes 90 \
-        --tags key=project,value=smart-money >/dev/null
-
+    codebuild_prepare
     step "build trên AWS (image đã có trên ECR thì bỏ qua; FORCE=1 để build lại)"
-    id="$(aws codebuild start-build --project-name "$CB_PROJECT" --region "$AWS_REGION" \
-        --environment-variables-override "name=FORCE,value=${FORCE:-0}" --query build.id --output text)"
-    info "build id: $id"
-    status=IN_PROGRESS
-    while [ "$status" = IN_PROGRESS ]; do
-        sleep 15
-        status="$(aws codebuild batch-get-builds --ids "$id" --region "$AWS_REGION" --query 'builds[0].buildStatus' --output text)"
-    done
-    info "kết quả: $status"
-    if [ "$status" != SUCCEEDED ]; then
-        aws codebuild batch-get-builds --ids "$id" --region "$AWS_REGION" \
-            --query 'builds[0].phases[].contexts[].message' --output text >&2 || true
-        aws logs get-log-events --log-group-name "/aws/codebuild/$CB_PROJECT" --log-stream-name "${id#*:}" \
-            --region "$AWS_REGION" --limit 60 --query 'events[].message' --output text >&2 || true
-        die "build lỗi — log đầy đủ: CloudWatch Logs /aws/codebuild/$CB_PROJECT"
-    fi
+    codebuild_run --environment-variables-override "name=FORCE,value=${FORCE:-0}"
+    ;;
+test)
+    codebuild_prepare
+    step "chạy toàn bộ test trên AWS"
+    codebuild_run --buildspec-override infra/aws/buildspec-test.yml
     ;;
 deploy)
     set_registry
     step "cập nhật kubeconfig + triển khai prod lên EKS"
     aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
     REGISTRY="$ECR_HOST/smart-money" "$ROOT/scripts/cluster-up.sh" prod
+    "$0" autoscaler
+    ;;
+autoscaler)
+    need eksctl
+    need helm
+    step "Cluster Autoscaler cho nhóm batch-spot (0–1 máy Spot)"
+    # Tạo IAM role + ServiceAccount; đã có thì eksctl bỏ qua
+    eksctl create iamserviceaccount -f "$CFG" --approve
+    asg=$(aws eks describe-nodegroup --cluster-name "$CLUSTER_NAME" --nodegroup-name batch-spot \
+        --region "$AWS_REGION" --query 'nodegroup.resources.autoScalingGroups[0].name' --output text)
+    # Nhóm tạo trước khi có propagateASGTags: gắn nhãn/taint lên ASG để scale từ 0 máy
+    aws autoscaling create-or-update-tags --region "$AWS_REGION" --tags \
+        "ResourceId=$asg,ResourceType=auto-scaling-group,Key=k8s.io/cluster-autoscaler/node-template/label/smart-money.io/pool,Value=batch,PropagateAtLaunch=false" \
+        "ResourceId=$asg,ResourceType=auto-scaling-group,Key=k8s.io/cluster-autoscaler/node-template/taint/smart-money.io/spot,Value=true:NoSchedule,PropagateAtLaunch=false"
+    helm repo add autoscaler https://kubernetes.github.io/autoscaler --force-update >/dev/null
+    helm upgrade --install cluster-autoscaler autoscaler/cluster-autoscaler \
+        --version "$CHART_CLUSTER_AUTOSCALER" -n kube-system \
+        -f "$ROOT/infra/helm/cluster-autoscaler/values.yaml" --wait --timeout 5m >/dev/null
+    info "xong: kubectl -n kube-system logs deploy/cluster-autoscaler-aws-cluster-autoscaler"
     ;;
 pause)
     need eksctl
@@ -371,6 +406,6 @@ destroy)
     fi
     ;;
 *)
-    sed -n '2,17p' "$0"
+    sed -n '2,18p' "$0"
     ;;
 esac

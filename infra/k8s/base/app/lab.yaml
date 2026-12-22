@@ -1,0 +1,149 @@
+# Lab: chạy kịch bản demo từ dashboard (/lab). faultproxy đứng giữa poller và simulator; bình thường chuyển tiếp
+# nguyên vẹn, chỉ tiêm lỗi khi Lab bật. Nhờ vậy Lab không cần quyền sửa workload nào.
+apiVersion: v1
+kind: Service
+metadata:
+  name: faultproxy
+  labels: { app.kubernetes.io/name: faultproxy }
+spec:
+  selector: { app.kubernetes.io/name: faultproxy }
+  ports:
+    - { name: http, port: 8100 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: faultproxy
+  labels: { app.kubernetes.io/name: faultproxy }
+spec:
+  replicas: 1   # cấu hình lỗi nằm trong bộ nhớ: nhiều bản sao sẽ lệch nhau
+  selector:
+    matchLabels: { app.kubernetes.io/name: faultproxy }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: faultproxy, app.kubernetes.io/part-of: smart-money-app }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: faultproxy
+          image: smart-money/simulator
+          command: ["python", "-m", "simulator.faultproxy", "--upstream", "http://simulator:8000", "--port", "8100"]
+          ports:
+            - { name: http, containerPort: 8100 }
+          readinessProbe:
+            httpGet: { path: /_proxy/stats, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /_proxy/stats, port: http }
+            initialDelaySeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lab
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]   # delete bị giới hạn theo nhãn: infra/k8s/cluster/lab-delete-policy.yaml
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    resourceNames: ["keda-hpa-poller", "metrics-api"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: lab }
+subjects:
+  - { kind: ServiceAccount, name: lab }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab
+  labels: { app.kubernetes.io/name: lab }
+spec:
+  selector: { app.kubernetes.io/name: lab }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab
+  labels: { app.kubernetes.io/name: lab }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }   # không để hai bản cùng điều khiển hệ thống
+  selector:
+    matchLabels: { app.kubernetes.io/name: lab }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: lab, app.kubernetes.io/part-of: smart-money-app }
+    spec:
+      serviceAccountName: lab
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: lab
+          image: smart-money/platform
+          command: ["python", "-m", "smplatform.lab"]
+          env:
+            - name: LAB_PASSWORD
+              valueFrom: { secretKeyRef: { name: lab-auth, key: password } }
+            - { name: KAFKA_BOOTSTRAP, value: "kafka:9092" }
+            - { name: REDIS_SENTINEL, value: "redis:26379" }
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: redis-credentials, key: redis-password } }
+            - { name: FAULTPROXY_URL, value: "http://faultproxy:8100" }
+            - { name: METRICS_API_URL, value: "http://metrics-api" }
+            - { name: PROMETHEUS_URL, value: "http://kube-prometheus-stack-prometheus.monitoring.svc:9090" }
+            - { name: CASSANDRA_HOSTS, value: "cassandra" }
+            - { name: CASSANDRA_USER, value: "cassandra" }
+            - name: CASSANDRA_PASSWORD
+              valueFrom: { secretKeyRef: { name: cassandra-credentials, key: cassandra-password } }
+            - { name: S3_ENDPOINT, value: "http://minio:9000" }
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: { secretKeyRef: { name: lakehouse-s3, key: access-key } }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: lakehouse-s3, key: secret-key } }
+            - { name: AIRFLOW_URL, value: "http://airflow-api-server:8080" }
+            - { name: AIRFLOW_USER, value: "admin" }
+            - name: AIRFLOW_PASSWORD
+              valueFrom: { secretKeyRef: { name: airflow-secrets, key: admin-password } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }

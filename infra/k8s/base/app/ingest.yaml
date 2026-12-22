@@ -32,7 +32,7 @@ spec:
           image: smart-money/platform
           command: ["python", "-m", "smplatform.ingestion.poller"]
           env:
-            - { name: DATA_API_URL, value: "http://simulator:8000" }
+            - { name: DATA_API_URL, value: "http://faultproxy:8100" }
             - { name: KAFKA_BOOTSTRAP, value: "kafka:9092" }
             - { name: REDIS_SENTINEL, value: "redis:26379" }
             - name: REDIS_PASSWORD
