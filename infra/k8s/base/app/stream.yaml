@@ -41,6 +41,9 @@ spec:
     spark.storage.decommission.rddBlocks.enabled: "true"
     spark.storage.decommission.shuffleBlocks.enabled: "true"
     spark.sql.streaming.stateStore.providerClass: org.apache.spark.sql.execution.streaming.state.RocksDBStateStoreProvider
+    # State nằm trên RAM và đĩa executor; cuối lô chỉ gửi phần thay đổi lên MinIO, bản chụp đầy đủ gửi ở nền
+    spark.sql.streaming.stateStore.rocksdb.changelogCheckpointing.enabled: "true"
+    spark.sql.streaming.stateStore.rocksdb.trackTotalNumberOfRows: "false"
     spark.sql.adaptive.enabled: "false"
     spark.scheduler.mode: FAIR
     spark.ui.prometheus.enabled: "true"
@@ -48,6 +51,8 @@ spec:
     cores: 1
     coreRequest: 250m
     memory: 1g
+    # Pod 2 GB: bộ nhớ driver tăng dần, tràn mức 1,4 GB khi VACUUM chạy sau 24 giờ (23/12)
+    memoryOverhead: 1g
     serviceAccount: spark
     priorityClassName: smart-money-streaming
     ports:
