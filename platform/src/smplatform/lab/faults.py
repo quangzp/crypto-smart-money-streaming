@@ -640,9 +640,13 @@ def run_spark_driver(ctx: RunContext, clients: Clients) -> ScenarioOutcome:
     with ctx.step("verify") as s:
         consumer = clients.kafka.open_consumer("alerts.v1", alert_offsets)
         try:
-            first = poll_alerts(ctx, consumer, tx_hash, 180.0, stop_on_first=True)
+            first = poll_alerts(ctx, consumer, tx_hash, 180.0, stop_on_first=True, spark_only=True)
             alert_s = round(max(0.0, first[0][1] - killed_mono), 1) if first else None
-            rest = poll_alerts(ctx, consumer, tx_hash, 20.0, stop_on_first=False) if first else []
+            rest = (
+                poll_alerts(ctx, consumer, tx_hash, 20.0, stop_on_first=False, spark_only=True)
+                if first
+                else []
+            )
         finally:
             consumer.close()
 

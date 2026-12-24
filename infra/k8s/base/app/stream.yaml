@@ -32,8 +32,8 @@ spec:
     spark.cassandra.auth.username: cassandra
     spark.cassandra.output.consistency.level: LOCAL_QUORUM
     spark.dynamicAllocation.shuffleTracking.enabled: "true"
-    # Lô 15 giây bình thường xong dưới 10 giây: chỉ tăng executor khi dữ liệu dồn thật
-    spark.dynamicAllocation.schedulerBacklogTimeout: "10s"
+    # Việc phải xếp hàng liên tục 120 giây mới tăng executor: tải bình thường giữ ở 1
+    spark.dynamicAllocation.schedulerBacklogTimeout: "120s"
     spark.dynamicAllocation.sustainedSchedulerBacklogTimeout: "10s"
     spark.dynamicAllocation.executorIdleTimeout: "60s"
     spark.decommission.enabled: "true"

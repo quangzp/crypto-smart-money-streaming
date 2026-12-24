@@ -6,7 +6,7 @@
 |---|---|---|
 | Cluster | EKS `1.35` tại `ap-southeast-2`, `withOIDC: true` | Hỗ trợ IRSA cho EBS CSI; control plane tính **$0.10/giờ** liên tục khi cluster tồn tại |
 | Node dữ liệu | `data-a`, `data-b`, `data-c`: 6 × `m7i-flex.large` (2 vCPU / 8 GB), **1 nodegroup 2 máy mỗi AZ** (Free plan chặn `m6i.xlarge`) | 3 failure domain thật cho Kafka/Cassandra (RF=3), MinIO (EC:2); EBS zonal gắn lại đúng node sau `pause`/`resume` |
-| Node batch | `batch-spot`: Spot (`m7i-flex.large`), `0 → 1`, taint `smart-money.io/spot` | Khớp toleration trong `platform/dags/spark/batch_job.yaml` cho job Spark batch |
+| Node batch | `batch-spot`: Spot (`m7i-flex.large`), `0 → 3`, taint `smart-money.io/spot` | Khớp toleration trong `platform/dags/spark/batch_job.yaml` cho job Spark batch |
 | Mạng | Public subnet (`privateNetworking: false`), **tắt NAT Gateway** | Tránh phí NAT Gateway (~$0.045/giờ + phí dữ liệu); API server mở cả public + private |
 | Đĩa | `gp3` mặc định (`ebs.csi.aws.com`, `WaitForFirstConsumer`, mã hóa, tag `project=smart-money`) | Tổng PV ~250 GB + 40 GB boot mỗi node |
 | Image | **AWS CodeBuild** (x86, 7 GB RAM) → **Amazon ECR** (7 repo, lifecycle giữ 3 image) | Máy cá nhân không phải build; chỉ tính tiền theo phút build; cùng region `ap-southeast-2` |
@@ -19,7 +19,7 @@
 |---|---|---|---|
 | EKS control plane | $0.10/giờ *(cố định)* | ~$2.40/ngày | ~$2.40/ngày |
 | 6 × `m7i-flex.large` On-Demand | ~$0.72/giờ ($0.1197/máy, AWS Pricing) | ~$0.70–0.72/giờ | $0 |
-| `batch-spot` (0 → 1 Spot) | ~$0.07–0.12/giờ *(ước tính theo giá Spot)* | $0 khi `desired=0` | $0 |
+| `batch-spot` (0 → 3 Spot) | ~$0.07–0.12/giờ mỗi máy *(ước tính theo giá Spot)* | $0 khi `desired=0` | $0 |
 | EBS `gp3` (~250 GB PV + root) | ~$0.096/GB-tháng *(ước tính)* | ~$38/tháng | ~$24/tháng *(chỉ còn PV)* |
 
 **Nguyên tắc:** **luôn `aws.sh pause` khi không làm việc** (tắt EC2, chỉ còn tiền đĩa + control plane $0.10/giờ) và **`aws.sh destroy` ngay khi xong đợt lấy số liệu / demo** để ngắt $2.40/ngày của control plane.
@@ -37,7 +37,7 @@
 3. Tạo thông tin đăng nhập (IAM user/access key có quyền EKS, EC2, VPC, IAM, ECR, Service Quotas) và tự nhập qua `aws configure` (region `ap-southeast-2`), **hoặc** dùng tính năng **"Connect your AI coding agent"** (`aws login`) trên AWS Console. Tuyệt đối không đưa key, email hay account ID vào git.
 4. Kiểm tra và xin tăng **Service Quotas** tại `ap-southeast-2` (tài khoản mới thường mặc định 5 vCPU):
    - `L-1216C47A` (*Running On-Demand Standard instances*): cần tối thiểu **12 vCPU** (6 × `m7i-flex.large`).
-   - `L-34B43A08` (*All Standard Spot Instance Requests*): cần tối thiểu **4 vCPU** (`batch-spot`).
+   - `L-34B43A08` (*All Standard Spot Instance Requests*): cần tối thiểu **6 vCPU** (3 máy `batch-spot`).
 5. Kích hoạt Cost Allocation Tag `project` 1 lần trong **Billing and Cost Management → Cost Allocation Tags** để xem chi phí theo `project = smart-money` trên Cost Explorer.
 
 ## 3. Các bước triển khai

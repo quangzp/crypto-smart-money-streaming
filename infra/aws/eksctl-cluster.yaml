@@ -102,14 +102,14 @@ managedNodeGroups:
     tags:
       project: smart-money
 
-  # Spot cho Spark batch; taint khớp toleration trong platform/dags/spark/batch_job.yaml
+  # Spot cho Spark batch và executor 2–4 của stream (mỗi máy 1 executor); taint khớp toleration trong platform/dags/spark/batch_job.yaml
   - name: batch-spot
     spot: true
     instanceTypes:
       - m7i-flex.large
     privateNetworking: false
     minSize: 0
-    maxSize: 1
+    maxSize: 3
     desiredCapacity: 0
     volumeSize: 50
     # Gắn nhãn/taint lên ASG để Cluster Autoscaler biết máy mới nhận được pod nào khi nhóm đang 0 máy

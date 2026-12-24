@@ -220,11 +220,11 @@ SCENARIOS: list[dict[str, Any]] = [
         "id": "scale_spark",
         "group": "scale",
         "title": "Giao dịch đổ về dồn dập, Spark tự tăng",
-        "summary": "Bơm 600.000 giao dịch giả (nhãn synthetic, không tính vào số liệu) vào Kafka.",
+        "summary": "Bơm 2,4 triệu giao dịch giả (nhãn synthetic, không tính số liệu) vào Kafka.",
         "expect": (
             "Spark tăng thêm executor, xử lý hết phần dồn; giao dịch giả không vào silver/gold."
         ),
-        "duration": "khoảng 3,5 phút (đo trên EKS 22/12)",
+        "duration": "khoảng 10–15 phút (ước tính)",
         "steps": [
             ("load", "Bơm giao dịch giả vào Kafka"),
             ("scale_up", "Spark tăng executor"),

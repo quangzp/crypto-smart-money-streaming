@@ -254,6 +254,7 @@ def poll_alerts(
     timeout_s: float,
     *,
     stop_on_first: bool = True,
+    spark_only: bool = False,
 ) -> list[tuple[dict[str, Any], float]]:
     matches: list[tuple[dict[str, Any], float]] = []
     deadline = ctx.mono() + timeout_s
@@ -267,6 +268,8 @@ def poll_alerts(
                 ctx.sleep(1.0)
             continue
         if msg.error():
+            continue
+        if spark_only and ("producer", b"alert-consumer") in (msg.headers() or ()):
             continue
         try:
             ev = json.loads((msg.value() or b"").decode("utf-8"))

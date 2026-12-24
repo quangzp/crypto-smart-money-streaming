@@ -15,7 +15,8 @@ from smplatform.lab.clients import is_terminating
 log = logging.getLogger("lab.loadgen")
 
 SYNTHETIC_SOURCE = "synthetic"
-LOAD_RECORDS = 600_000
+# 600.000 thì 1 executor tự nuốt hết; mức này mới xếp hàng quá schedulerBacklogTimeout (120 giây)
+LOAD_RECORDS = 2_400_000
 USDT_CONTRACT = TOKEN_CONTRACTS["USDT"]
 STREAM_APP = "smart-money-stream"
 MAX_STREAM_EXECUTORS = 4

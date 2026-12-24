@@ -71,7 +71,7 @@ def _time(ts) -> str:
 def format_alert(alert: dict, cfg: TelegramConfig) -> str:
     e = html.escape
     severity = alert.get("severity", "")
-    source = e(alert.get("from_entity") or "?")
+    source = e(alert.get("from_entity") or "Ví chưa gắn nhãn")
     target = e(alert.get("to_entity") or "?")
     amount = f"{float(alert['amount']):,.2f} {e(alert.get('token', ''))}"
     value = _usd(float(alert["value_usd"]))

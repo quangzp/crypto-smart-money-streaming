@@ -109,3 +109,8 @@ def test_failed_send_is_not_marked_seen():
     with pytest.raises(RuntimeError):
         n.handle(ALERT)
     assert n.handle(ALERT)
+
+
+def test_format_unlabelled_sender():
+    text = format_alert({**ALERT, "from_entity": ""}, cfg())
+    assert "<b>Ví chưa gắn nhãn</b> → <b>OKX</b>" in text

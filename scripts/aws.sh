@@ -166,7 +166,7 @@ preflight)
     step "quota EC2 tại $AWS_REGION"
     QUOTA_LOW=0
     check_quota "L-1216C47A" 12 "Running On-Demand Standard instances (6× m7i-flex.large)"
-    check_quota "L-34B43A08" 4 "All Standard Spot Instance Requests (1× batch-spot)"
+    check_quota "L-34B43A08" 6 "All Standard Spot Instance Requests (3× batch-spot)"
     if [ "$QUOTA_LOW" = 1 ]; then
         warn "Xin tăng quota tại AWS Console → Service Quotas → Amazon EC2 → chọn mã quota → Request increase at account level"
         info "Hoặc CLI: aws service-quotas request-service-quota-increase --service-code ec2 --quota-code <MÃ> --desired-value <VCPU> --region $AWS_REGION"
@@ -241,7 +241,7 @@ deploy)
 autoscaler)
     need eksctl
     need helm
-    step "Cluster Autoscaler cho nhóm batch-spot (0–1 máy Spot)"
+    step "Cluster Autoscaler cho nhóm batch-spot (0–3 máy Spot)"
     # Tạo IAM role + ServiceAccount; đã có thì eksctl bỏ qua
     eksctl create iamserviceaccount -f "$CFG" --approve
     asg=$(aws eks describe-nodegroup --cluster-name "$CLUSTER_NAME" --nodegroup-name batch-spot \
@@ -263,9 +263,9 @@ pause)
         eksctl scale nodegroup --cluster "$CLUSTER_NAME" --region "$AWS_REGION" \
             --name "$ng" --nodes 0 --nodes-min 0 --nodes-max 2
     done
-    # AWS EKS Managed Node Group bắt buộc maxSize >= 1 nên đặt desired=0, min=0, max=1
+    # AWS EKS Managed Node Group bắt buộc maxSize >= 1 nên đặt desired=0, min=0, max=3
     eksctl scale nodegroup --cluster "$CLUSTER_NAME" --region "$AWS_REGION" \
-        --name batch-spot --nodes 0 --nodes-min 0 --nodes-max 1
+        --name batch-spot --nodes 0 --nodes-min 0 --nodes-max 3
     # Mọi node cùng tắt thì pod thay thế không có chỗ chạy, PodDisruptionBudget giữ node lại ~30 phút.
     # Cordon rồi dừng pod trực tiếp (vẫn tắt êm); dữ liệu nằm trên EBS.
     step "dừng pod để node tắt ngay"
@@ -284,7 +284,7 @@ resume)
             --name "$ng" --nodes 2 --nodes-min 0 --nodes-max 2
     done
     eksctl scale nodegroup --cluster "$CLUSTER_NAME" --region "$AWS_REGION" \
-        --name batch-spot --nodes 0 --nodes-min 0 --nodes-max 1
+        --name batch-spot --nodes 0 --nodes-min 0 --nodes-max 3
     ;;
 expose)
     need kubectl

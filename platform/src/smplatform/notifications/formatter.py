@@ -112,12 +112,19 @@ def format_discord_message(event: AlertEventV1, config: NotificationConfig) -> t
         f"• Dataset: {event.dataset_id}"
     )
 
+    demo_desc = (
+        "Phát hiện ví lớn chuyển tài sản lên sàn giao dịch.\n"
+        "*(Lưu ý: Nạp tài sản lên sàn, không đồng nghĩa giao dịch đã được bán ngay)*"
+    )
+    whale_desc = (
+        "Phát hiện quỹ chuyển tài sản lên sàn giao dịch.\n"
+        "*(Lưu ý: Quỹ nạp tài sản lên sàn, không đồng nghĩa giao dịch đã được bán ngay)*"
+    )
+    description = demo_desc if event.rule_version.endswith("any_to_exchange") else whale_desc
+
     embed = {
         "title": "🚨 Cảnh báo Cá voi nạp sàn (Whale-to-Exchange)",
-        "description": (
-            "Phát hiện quỹ chuyển tài sản lên sàn giao dịch.\n"
-            "*(Lưu ý: Quỹ nạp tài sản lên sàn, không đồng nghĩa giao dịch đã được bán ngay)*"
-        ),
+        "description": description,
         "color": color,
         "fields": fields,
         "footer": {"text": footer_text},

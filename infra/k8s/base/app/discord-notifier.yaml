@@ -58,6 +58,7 @@ spec:
             - { name: KAFKA_ALERT_DLQ_TOPIC, value: "alerts.discord.dlq.v1" }
             - { name: NOTIFICATION_MODE, value: "live" }
             - { name: NOTIFICATION_DATASET_ID, value: "ethereum-mainnet" }
+            - { name: DISCORD_MIN_USD, value: "1000000" }
             - name: NOTIFICATION_DRY_RUN
               valueFrom:
                 configMapKeyRef:

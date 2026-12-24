@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from smplatform.infra.config import load_registry
 from smplatform.lab.app import create_app
 from smplatform.lab.clients import Clients
+from smplatform.lab.helpers import poll_alerts
 from smplatform.lab.runner import LabRunner, ScenarioOutcome
 
 
@@ -181,6 +182,7 @@ class FakeMsg:
     _value: bytes
     _partition: int = 0
     _offset: int = 0
+    _headers: list[tuple[str, bytes]] | None = None
 
     def error(self) -> None:
         return None
@@ -193,6 +195,9 @@ class FakeMsg:
 
     def offset(self) -> int:
         return self._offset
+
+    def headers(self) -> list[tuple[str, bytes]] | None:
+        return self._headers
 
 
 class FakeKafka:
@@ -680,3 +685,30 @@ def test_scale_poller_pass_and_timeout_fail() -> None:
     assert runner2.wait_idle(2.0)
     assert client2.get(f"/api/lab/runs/{r2.json()['id']}").json()["status"] == "failed"
     assert clients2.proxy.reset_calls >= 1
+
+
+def test_poll_alerts_spark_only_skips_alert_consumer() -> None:
+    clock = FakeClock()
+
+    class _Ctx:
+        mono = clock.monotonic
+        sleep = clock.sleep
+
+        def check_stop(self) -> None:
+            pass
+
+    tx_hash = "0x" + "a" * 64
+    msgs = [
+        FakeMsg(
+            json.dumps({"tx_hash": tx_hash, "tag": "consumer"}).encode(),
+            _headers=[("producer", b"alert-consumer")],
+        ),
+        FakeMsg(json.dumps({"tx_hash": tx_hash, "tag": "spark"}).encode()),
+    ]
+
+    class _Consumer:
+        def poll(self, _timeout: float) -> FakeMsg | None:
+            return msgs.pop(0) if msgs else None
+
+    kept = poll_alerts(_Ctx(), _Consumer(), tx_hash, 5.0, stop_on_first=False, spark_only=True)
+    assert [ev["tag"] for ev, _ts in kept] == ["spark"]
